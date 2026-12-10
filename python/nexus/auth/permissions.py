@@ -47,20 +47,32 @@ def media_containment_edges_sql() -> str:
     return "SELECT source_media_id AS parent_media_id, media_id AS child_media_id FROM media_parts"
 
 
+def media_eligible_sql(
+    media_expr: str, *, viewer_param: str | None = None, include_tearing_down: bool = False
+) -> str:
+    """Read liveness for an existing media id. Authority belongs to the caller."""
+    predicates = []
+    if viewer_param is not None:
+        predicates.append(f"""NOT EXISTS (
+            SELECT 1 FROM user_media_deletions d
+            WHERE d.media_id = {media_expr} AND d.user_id = {viewer_param}
+        )""")
+    if not include_tearing_down:
+        predicates.append(f"""NOT EXISTS (
+            SELECT 1 FROM media_teardown_intents ti WHERE ti.media_id = {media_expr}
+        )""")
+    return " AND ".join(predicates) or "TRUE"
+
+
 def contained_media_ids_cte_sql(
     roots_sql: str, *, viewer_param: str | None = None, include_tearing_down: bool = False
 ) -> str:
     """roots and their contained pieces, with viewer tombstones at every step."""
-    eligible = "SELECT m.id FROM media m WHERE TRUE"
-    if viewer_param is not None:
-        eligible += f""" AND NOT EXISTS (
-            SELECT 1 FROM user_media_deletions d
-            WHERE d.media_id = m.id AND d.user_id = {viewer_param})"""
-    if not include_tearing_down:
-        eligible += """ AND NOT EXISTS (
-            SELECT 1 FROM media_teardown_intents ti WHERE ti.media_id = m.id)"""
+    eligible = media_eligible_sql(
+        "m.id", viewer_param=viewer_param, include_tearing_down=include_tearing_down
+    )
     return f"""
-        WITH RECURSIVE eligible AS ({eligible}),
+        WITH RECURSIVE eligible AS (SELECT m.id FROM media m WHERE {eligible}),
         containment AS ({media_containment_edges_sql()}),
         reached(media_id) AS (
             SELECT roots.media_id FROM ({roots_sql}) roots
@@ -91,24 +103,19 @@ def visible_media_ids_cte_sql(*, include_tearing_down: bool = False) -> str:
 
 def requested_media_ids_cte_sql(*, include_tearing_down: bool = False) -> str:
     """Point-read authority; this relation never enrolls catalogue episodes in a collection."""
-    teardown = (
-        ""
-        if include_tearing_down
-        else """AND NOT EXISTS (
-        SELECT 1 FROM media_teardown_intents ti WHERE ti.media_id = pe.media_id)"""
-    )
+    eligible = media_eligible_sql("pe.media_id", include_tearing_down=include_tearing_down)
     return f"""
         SELECT media_id FROM ({visible_media_ids_cte_sql(include_tearing_down=include_tearing_down)}) workspace
         UNION
         SELECT pe.media_id FROM podcast_episodes pe
         JOIN media m ON m.id = pe.media_id AND m.kind = 'podcast_episode'
-        WHERE TRUE {teardown}
+        WHERE {eligible}
         UNION
         SELECT pe.media_id FROM ({feed_publication_media_ids_sql()}) pe
-        WHERE TRUE {teardown}
+        WHERE {eligible}
         UNION
         SELECT pe.media_id FROM ({unpublished_feed_media_ids_sql()}) pe
-        WHERE TRUE {teardown}
+        WHERE {eligible}
     """
 
 

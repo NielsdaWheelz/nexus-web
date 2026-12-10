@@ -23,13 +23,17 @@ from nexus.schemas.collection_index import CollectionIndex
 from nexus.schemas.feed import OpmlImportSummaryOut
 from nexus.schemas.import_history import HistoryEntry, SafeFailureCode, Stage
 from nexus.schemas.media_sources import EmailProvenance, SourceProgress
-from nexus.schemas.media_summary import MediaSummaryOut
+from nexus.schemas.media_summary import (
+    MediaSummaryOut,
+    RepairSearchOffer,
+    RepairSourceOffer,
+    RetrySourceOffer,
+)
 from nexus.schemas.metadata_enrichment import MetadataEnrichmentView
 from nexus.schemas.source_issues import SourceIssue
 
 Classification = Literal["Active", "NeedsAttention", "Complete"]
 WaitingReason = Literal["Queue", "Capacity", "RetryBackoff", "AwaitingUploadConfirmation"]
-SourceRecoveryInput = Literal["StoredSource", "RefetchSource"]
 RecoveryRestriction = Literal[
     "NotOwner", "SameSourceTerminal", "SourceNotReacquirable", "UploadRejected"
 ]
@@ -38,26 +42,6 @@ RecoveryRestriction = Literal[
 class RetryUploadOffer(Closed):
     kind: Literal["RetryUpload"] = "RetryUpload"
     input: Literal["ChooseOriginalFile"] = "ChooseOriginalFile"
-
-
-class RetrySourceOffer(Closed):
-    kind: Literal["RetrySource"] = "RetrySource"
-    expected_attempt_id: UUID
-    input: SourceRecoveryInput
-
-
-class RepairSourceOffer(Closed):
-    kind: Literal["RepairSource"] = "RepairSource"
-    expected_attempt_id: UUID
-    expected_job_id: UUID
-    input: SourceRecoveryInput
-
-
-class RepairSearchOffer(Closed):
-    kind: Literal["RepairSearch"] = "RepairSearch"
-    expected_revision: int = Field(ge=0)
-    expected_job_id: UUID
-    input: Literal["PublishedContent"] = "PublishedContent"
 
 
 class ImportObligation(Closed):

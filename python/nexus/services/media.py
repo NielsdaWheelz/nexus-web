@@ -10,7 +10,7 @@ settlement; otherwise a dead current job reads ``suspended`` (I2). Current lexic
 publication independently derives ``text_search_ready``. A piece uses its source's
 current lexical index and partition; repair remains an action on the source. Capabilities
 and metadata eligibility read the persisted status, and a document reads from its
-ready reader publication.
+ready reader publication. A summary carries the viewer's verb facts, decided from its row.
 """
 
 from __future__ import annotations
@@ -29,13 +29,8 @@ from nexus.auth.permissions import (
     personal_media_removal_allowed_sql,
     requested_media_ids_cte_sql,
 )
-from nexus.db.models import MediaKind
+from nexus.db.models import MediaKind, TranscriptState
 from nexus.errors import ApiErrorCode, InvalidRequestError, NotFoundError
-from nexus.schemas.imports import (
-    RepairSearchOffer,
-    RepairSourceOffer,
-    RetrySourceOffer,
-)
 from nexus.schemas.media import (
     CapabilitiesOut,
     ExtensionItemOut,
@@ -53,10 +48,17 @@ from nexus.schemas.media_summary import (
     MediaDurationOut,
     MediaPartSourceOut,
     MediaProcessingStatus,
+    MediaRecoveryOut,
+    MediaRefreshAdmittedOut,
+    MediaRefreshBlockedOut,
     MediaShowOut,
     MediaSummaryOut,
+    MediaVerbsOut,
     PublisherDateOut,
     PublisherTimestampOut,
+    RepairSearchOffer,
+    RepairSourceOffer,
+    RetrySourceOffer,
 )
 from nexus.schemas.metadata_enrichment import MetadataEnrichmentView
 from nexus.schemas.x_source import XArticleContent
@@ -160,7 +162,11 @@ _ROWS_SQL = f"""
         mts.transcript_state, mts.transcript_coverage, mts.transcript_origin,
         pls.position_ms, pls.duration_ms AS listened_ms, pe.duration_seconds AS feed_seconds,
         pe.media_id AS episode_media_id,
-        show_row.id AS show_id, show_row.title AS show_title, show_row.image_url AS show_image_url
+        show_row.id AS show_id, show_row.title AS show_title, show_row.image_url AS show_image_url,
+        CASE WHEN m.kind <> 'podcast_episode'
+                  AND NOT EXISTS (SELECT 1 FROM feed_entries fe WHERE fe.media_id = m.id) THEN 'None'
+             WHEN m.id IN ({library_entries.all_membership_rows_sql()}) THEN 'InAll'
+             ELSE 'NotInAll' END AS feed_entry
     FROM media m
     JOIN visible_media vm ON vm.media_id = m.id
     JOIN users viewer ON viewer.id=:viewer_id
@@ -237,6 +243,21 @@ def _summaries(
         elif media_id in estimates:
             duration = MediaDurationOut(modality="Read", estimate=estimates[media_id])
         state = states[media_id]
+        article = articles.get(media_id)
+        source, search, refreshable, refresh_authorized = _recovery(
+            row, is_creator=row.is_creator, article_content=article
+        )
+        creator_source, creator_search = (
+            _recovery(row, is_creator=True, article_content=article)[:2]
+            if source == "NotOwner" or search == "NotOwner"
+            else (None, None)
+        )
+        recovery: list[MediaRecoveryOut] = []
+        for own, creator in ((source, creator_source), (search, creator_search)):
+            if own is not None and not isinstance(own, str):
+                recovery.append(MediaRecoveryOut(offer=own, blocked=None))
+            elif creator is not None and not isinstance(creator, str):
+                recovery.append(MediaRecoveryOut(offer=creator, blocked="PermissionDenied"))
         summaries[media_id] = MediaSummaryOut(
             media_id=media_id,
             media_kind=kind,
@@ -260,7 +281,7 @@ def _summaries(
             processing_status=_status(row),
             consumption=ConsumptionOut(state=state.state, progress=state.progress),
             duration=duration,
-            x_article_content=articles.get(media_id),
+            x_article_content=article,
             can_play=episode_playback_source(
                 kind=row.kind,
                 has_episode=row.episode_media_id is not None,
@@ -270,6 +291,28 @@ def _summaries(
                 provider_id=row.provider_id,
             )
             is not None,
+            verbs=MediaVerbsOut(
+                can_delete=row.can_delete,
+                acquisition_revision=str(row.acquisition_revision),
+                progress_resettable=state.resettable,
+                has_file=row.has_file,
+                source_url=row.canonical_source_url,
+                downloadable=(row.external_playback_url or "").startswith("https://")
+                if kind == MediaKind.podcast_episode
+                else _reading(row, pdf_quote_text_ready=False)[0],
+                transcript=TranscriptState(row.transcript_state or "not_requested")
+                if row.kind in _TRANSCRIPT_KINDS
+                else None,
+                feed_entry=row.feed_entry,
+                refresh=None
+                if row.attempt_id is None
+                else MediaRefreshAdmittedOut(expected_attempt_id=row.attempt_id)
+                if refreshable
+                else MediaRefreshBlockedOut(
+                    reason="TemporarilyUnavailable" if refresh_authorized else "PermissionDenied"
+                ),
+                recovery=recovery,
+            ),
         )
     return summaries
 
@@ -294,8 +337,9 @@ def get_extension_item(db: Session, viewer_id: UUID, media_id: UUID) -> Extensio
     if row.kind not in ("web_article", "pdf", "epub"):
         raise InvalidRequestError(ApiErrorCode.E_INVALID_KIND, "Unsupported extension media")
     states = projection.media_read_states(db, viewer_id=viewer_id, media_ids=[media_id])
+    summary = _summaries(db, viewer_id, rows, states)[media_id]
     return ExtensionItemOut(
-        summary=_summaries(db, viewer_id, rows, states)[media_id],
+        summary=summary,
         has_readable_copy=publication_readable(
             row.kind, has_file=row.has_file, publication_ready=row.publication_ready
         ),
@@ -307,7 +351,7 @@ def get_extension_item(db: Session, viewer_id: UUID, media_id: UUID) -> Extensio
         placements=library_entries.list_item_libraries(
             db, viewer_id=viewer_id, target=library_entries.media_target(media_id)
         ),
-        acquisition_revision=str(row.acquisition_revision),
+        acquisition_revision=summary.verbs.acquisition_revision,
     )
 
 
@@ -398,12 +442,12 @@ def _pdf_readiness(db: Session, rows: dict[UUID, Row[Any]]) -> dict[UUID, bool]:
     return batch_pdf_quote_text_ready(db, pdfs) if pdfs else {}
 
 
-def _reading(row: Row[Any], pdf_ready: dict[UUID, bool]) -> tuple[bool, bool, bool]:
+def _reading(row: Row[Any], *, pdf_quote_text_ready: bool) -> tuple[bool, bool, bool]:
     return reading_capabilities(
         row.kind,
         has_file=row.has_file,
         publication_ready=row.publication_ready,
-        pdf_quote_text_ready=pdf_ready.get(row.id, False),
+        pdf_quote_text_ready=pdf_quote_text_ready,
         transcript_state=row.transcript_state,
         transcript_coverage=row.transcript_coverage,
     )
@@ -412,7 +456,9 @@ def _reading(row: Row[Any], pdf_ready: dict[UUID, bool]) -> tuple[bool, bool, bo
 def _capabilities(
     row: Row[Any], pdf_ready: dict[UUID, bool], article_content: XArticleContent | None
 ) -> CapabilitiesOut:
-    can_read, can_highlight, can_quote = _reading(row, pdf_ready)
+    can_read, can_highlight, can_quote = _reading(
+        row, pdf_quote_text_ready=pdf_ready.get(row.id, False)
+    )
     source, _, _, _ = _recovery(row, is_creator=row.is_creator, article_content=article_content)
     return CapabilitiesOut(
         can_read=can_read,
@@ -433,9 +479,7 @@ class MediaFacts:
     """A podcast episode's https enclosure: what Android downloads for offline listening."""
     transcript_state: str | None
     has_file: bool
-    is_creator: bool
     can_read: bool
-    can_search: bool
     can_play: bool
     can_delete: bool
     progress_resettable: bool
@@ -463,10 +507,8 @@ def media_facts(
     states = projection.media_read_states(db, viewer_id=viewer_id, media_ids=list(rows))
     summaries = _summaries(db, viewer_id, rows, states)
     metadata = metadata_enrichment_views(db, viewer_id=viewer_id, media_ids=list(rows))
-    pdf_ready = _pdf_readiness(db, rows)
     facts: dict[UUID, MediaFacts] = {}
     for media_id, row in rows.items():
-        can_read, _, can_quote = _reading(row, pdf_ready)
         article_content = summaries[media_id].x_article_content
         source, search, refreshable, refresh_authorized = _recovery(
             row, is_creator=row.is_creator, article_content=article_content
@@ -481,9 +523,7 @@ def media_facts(
             audio_url=enclosure if enclosure and enclosure.startswith("https://") else None,
             transcript_state=row.transcript_state,
             has_file=row.has_file,
-            is_creator=row.is_creator,
-            can_read=can_read,
-            can_search=can_quote and _retrieval_status(row) == "ready",
+            can_read=_reading(row, pdf_quote_text_ready=False)[0],
             can_play=row.external_playback_url is not None
             and (row.kind in _TRANSCRIPT_KINDS or row.persisted_status == "ready_for_reading"),
             can_delete=row.can_delete,
@@ -593,6 +633,7 @@ def get_media_for_viewer(db: Session, viewer_id: UUID, media_id: UUID) -> MediaO
         reader_generation=row.reader_generation,
         feed_content_extent=row.feed_content_extent,
         consumption=summary.consumption,
+        verbs=summary.verbs,
         last_engaged_at=projection.engagement_recency(
             db, viewer_id=viewer_id, media_ids=[media_id]
         ).get(media_id),

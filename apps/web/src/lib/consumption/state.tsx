@@ -212,7 +212,9 @@ function createConsumptionCommands(
         if (scope === null) return;
         const response = await withProgressFence([mediaId], () => lifetime !== scope || scope.signal.aborted ? Promise.resolve(null) : apiFetch<ApiJson<"/media/{media_id}/unread", "post">>(`/api/media/${mediaId}/unread`, { method: "POST", signal: scope.signal }));
         if (lifetime !== scope || scope.signal.aborted || response === null) return;
-        collections.supersede([{ mediaId, revision: response.data.override_revision }]);
+        // null: the media has no register, so unread wrote nothing to supersede.
+        const revision = response.data.override_revision;
+        if (revision !== null) collections.supersede([{ mediaId, revision }]);
         publishChange("Consumption", "Feeds");
       },
       async resetProgress(mediaId: string, episode: { title: string; playable: boolean } | null): Promise<void> {

@@ -79,6 +79,8 @@ class LibraryOut(BaseModel):
     is_default: bool
     role: LibraryRole
     order_revision: OrderRevision
+    # a named, non-system library: one that can be renamed, managed and deleted at all.
+    mutable: bool
     can_add_content: bool
     # rename, file, reorder and manage members: an admin of a named, non-system library.
     can_manage: bool

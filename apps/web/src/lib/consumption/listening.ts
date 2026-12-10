@@ -323,6 +323,11 @@ export function episodeReadState(episode: EffectiveEpisode): "Finished" | "InPro
   return (episode.position_ms ?? 0) > 0 ? "InProgress" : "Unread";
 }
 
+/** Mirror of projection.py's progress_resettable for an episode. */
+export function episodeResettable(episode: EffectiveEpisode): boolean {
+  return episode.status !== null || (episode.position_ms ?? 0) > 0;
+}
+
 const knownDuration = (episode: EffectiveEpisode) =>
   episode.duration_ms !== null && episode.duration_ms > 0 ? episode.duration_ms : null;
 

@@ -117,15 +117,15 @@ this is the whole catalog: each kind's verbs in slot order, with the fact that s
 | keep | undo … | device | the runtime's consumption undo items for this thing. offline → blocked; sending → blocked |
 | keep | add to lectern · remove from lectern | set | the lectern store. unread → blocked: `checking the lectern.` failed → blocked: `the lectern did not load.` pending → blocked: `busy.` |
 | keep | libraries… | chooser | always |
-| keep | add to all | set | an episode not in the default library (`verbs.feed_entry = "NotInAll"`) |
+| keep | add to all | set | `media_kind = "podcast_episode"` and `verbs.feed_entry = "NotInAll"`. a non-episode with `"NotInAll"` gets neither add to all nor remove from nexus… |
 | keep | download · download transcript · remove download · retry download · retry update · retry missing content · cancel download | device | `verbs.downloadable` and the pin row, word by pin state as `projectDownloadActions` does today (`project.tsx:955-967`). loading → blocked; unsupported on this device → blocked; offline → blocked |
 | make | ask the librarian · share… | create · chooser | the scheme's capability |
 | about | metadata… | chooser | always. retry metadata moves inside it |
 | about | open source · download original | navigate | `verbs.source_url` · `verbs.has_file` |
-| about | refresh source | create | `verbs.refresh`. its `blocked` dims it. a pending admission shows `retry`, or `reload` for a stale build (`project.tsx:670-691`) |
+| about | refresh source | create | `verbs.refresh`. its `"Blocked"` arm dims it with the given reason. a pending admission shows `retry`, or `reload` for a stale build (`project.tsx:670-691`) |
 | about | retry source · repair source · repair search | create | `verbs.recovery`. a creator's offer is shown blocked |
 | danger | reset progress… | destroy | `verbs.progress_resettable` |
-| danger | remove from all… | chooser | a feed entry in the default library (`verbs.feed_entry = "InAll"`). it opens the existing `RemoveFeedEntry` dialog, which reads its own facts and asks |
+| danger | remove from all… | chooser | a feed entry in the viewer's All (`verbs.feed_entry = "InAll"`). it opens the existing `RemoveFeedEntry` dialog, which reads its own facts and asks |
 | danger | remove from nexus… | destroy | not a feed entry. without `verbs.can_delete` → blocked: `only its owner can remove it.` |
 
 **external media** (a search result not yet in nexus). record: `MediaSubject` `External`. it has no `go`. keep: add to lectern (acquires first) and libraries…, as `useMediaActions` offers today; a continuation in flight → blocked.
@@ -452,21 +452,23 @@ export function perform(choice: Choice, ctx: ActionContext): Promise<Outcome>;  
 - **`MediaSummaryOut.verbs: MediaVerbsOut`.** the fields are:
   - `can_delete`, `acquisition_revision` (a string, as on the wire today), `progress_resettable`, `has_file`;
   - `source_url`, `downloadable`, `transcript`;
-  - `feed_entry`: `"None" | "InAll" | "NotInAll"`. an entry is any `podcast_episode` or `EXISTS feed_entries`, as `actions.py:152` decides today. in-all is membership of the viewer's default library;
-  - `refresh`: `{expected_attempt_id, blocked} | null`;
+  - `feed_entry`: `"None" | "InAll" | "NotInAll"`. an entry is any `podcast_episode` or `EXISTS feed_entries`, as `_ROWS_SQL` decides (`services/media.py:107`). in-all means filed in any of the viewer's non-system libraries (All);
+  - `refresh`: `{kind: "Admitted", expected_attempt_id} | {kind: "Blocked", reason: "PermissionDenied" | "TemporarilyUnavailable"} | null`;
   - `recovery`: the discriminated offers.
 
   all are computed set-based in `services/media.py`'s `_ROWS_SQL` read, which 12 callers share. activation and metadata retry are not in the record.
   - **gate:** s measures the p50 of a 200-item library listing before and after. a fact that costs more than +20% moves to its chooser, and the pr records which.
 - **`LibraryOut.mutable`** (`schemas/library.py`), so a blocked delete is told apart from an absent one.
-- **`FeedVerbsOut{subscribed, has_entries, feed_url, website_url}`** goes on `FeedIndexItemOut`, `FeedDetailOut` and `FeedActionCanonicalResolutionOut`, which also gains `title` (`schemas/feed.py`). it is read from `feed_states`.
-- **`finish` and `unread`** (`services/consumption/state.py`).
+- **`FeedVerbsOut{subscribed, has_entries, feed_url, website_url}`** goes on `FeedIndexItemOut`, `FeedDetailOut` and `FeedActionCanonicalResolutionOut`, which also gains `title` and loses its own `subscribed`. `verbs.subscribed` is the one fact. the record is read from `feed_states`.
+- **`finish` and `unread`** (`services/consumption/state.py:167,236`).
   - when `consumption.state`, the shown state, already holds, they skip the override write and its fence. a finish still applies `leave_lectern` (`MediaPaneBody.tsx:966`).
-  - a no-op finish answers a `Finish` whose `prior_status` is `"finished"`, so its undo changes nothing. the wire is unchanged, and `Finish` is still undo's body (`state.py:183`).
+  - unread answers `UnreadOut` with a nullable `override_revision`. null means the item was already unread and has no override row.
+  - a no-op finish answers a `Finish` whose `prior_status` is `"finished"`, so its undo only restores the lectern row if it removed one. `Finish` is still undo's body (`state.py:193`).
 - **no change to lectern or library membership writes.** the lectern store holds the current revision. a 409 there means another device moved the lectern since this tab read it; the line says so, and the lectern revalidates.
 - **no chat change.** `ChatRunResponse` already carries `can_retry` and `can_delete` (`schemas/chat.py:194-195`).
 - **`/feeds/action-facts/resolve` survives.** it is the record source for discovered podcasts.
 - **deleted in z:** `GET /resource-items/{ref}/actions`, `ResourceActionsOut` and its action union, `services/resource_items/actions.py` (285 lines), and `highlight_action_facts` and `message_action_facts`, whose only callers are there. `media_facts` stays: the imports read it (`imports.py:575`).
+- **offline catalog.** format 6 carries media verbs, library mutability and feed verbs. saved format 5 catalogs require an online rebuild.
 - **wire revision.** `WIRE_REVISION` (`api/edge.py:35`) moved to 29 on 2026-12-08 (`efe294bfa`), after `android-v0.3.22` (2026-12-06). s and z ride 29 unless a release intervenes, in which case the first change after it moves the revision. the android apk (`apps/android/app/build.gradle.kts:58`) and the extension (`extension/nexusClient.ts:5`) bake the revision in, so they are rebuilt after any move.
 
 **composition.** construction runs one way:
@@ -577,7 +579,7 @@ ranks run in order. prs of one rank share no file, and every crossing is named. 
 - **the server owns facts and authority; the client owns verbs.** the 285-line python policy and the action union leave the wire. cost: blocked-reason logic is re-expressed in typescript once. the server still enforces every write.
 - **the subject carries the record the row rendered, and its reader.** there is no registry and no menu cache. cost: every surface changes to one hook call and passes its read's `revalidate`. a chip without a record offers `go` and `link to…` only.
 - **verbs are absolute; only media removal and order carry a premise.**
-  - the first review's blocker was wrong: `mark unread` advances revisions and keeps the bookmark (`state.py:221-231`, `reader_cursor.py:548-558`). `reset progress` is the destroyer (`state.py:234-251`), and it turns over.
+  - the first review's blocker was wrong: a transition to unread advances the revision and keeps the bookmark (`state.py:236`, `reader_cursor.py:548-558`). `reset progress` is the destroyer (`state.py:256`), and it turns over.
   - **the premise is narrow.** `acquisition_revision` moves only when an item is filed or acquired again (`library_entries.py:290`). a removal from a menu that is stale about anything else proceeds. other destroys (library, note, page, highlight, turn, upload) carry no premise; the turn-over guards them.
   - **last write wins on sets.** a resent or stale set overrides another device's change to the same fact.
 - **the lectern keeps its revision.** cost: a rare refusal when another device moved the lectern since this tab read it. no server change.

@@ -52,7 +52,7 @@ export function feedActionFacts(
   gate: { readonly kind: "Resolving" } | { readonly kind: "Failed"; readonly error: ApiError; readonly retry: () => void; readonly retrying: boolean } | null,
 ): FeedActionFacts {
   const result = read.status === "ready" ? read.data.get(feedTargetKey(target)) : undefined;
-  const observedSubscribed = result?.resolution.kind === "Canonical" ? result.resolution.subscribed
+  const observedSubscribed = result?.resolution.kind === "Canonical" ? result.resolution.verbs.subscribed
     : result?.resolution.kind === "Discovery" ? false : null;
   if (gate?.kind === "Failed") return { ...gate, observedSubscribed };
   const error = read.status === "loading" ? null : read.error;
