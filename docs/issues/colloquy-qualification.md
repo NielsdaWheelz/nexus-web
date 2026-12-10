@@ -16,23 +16,27 @@ signed-in `93ac2e8b0` passed all six room comparisons, running head, editor
 custody, menus and source ink. a real worker preserved the released reader's
 line through an unchanged citation settlement. the degraded settlement case
 reached the notice, but an ambiguous selector stopped before its position
-assertion. the phone and 552 density samples missed their floors. the replay
-now restores the approved 48-word paragraph and the product uses the
-specimen's 3px table padding. replay those floors without relaxing them.
+assertion. the phone and 552 density samples initially missed their floors.
+the next replay at `7ab2c6797` passed all three density floors, with the exact
+approved paragraph restored and 3px table padding. the signed-in receipt
+case passed at the same revision.
 
 the disposable android apk built and installed, but the webview debug
 connection did not attach in time. the avd was removed. no handset behavior
-was asserted. two real model openers and five followed citations were recorded
-before a synthesized third-question attachment failed admission. the literal
-capture was verified separately. five remaining prompts need evidence.
+was asserted in that run.
+
+all seven real model openers passed across two runs of the same prompt.
+eleven citations opened. these are observed outputs, not a promise about
+every future answer. the owner explicitly left opus signoff open.
 
 resolve with the end-to-end evidence specified in [the contract](../colloquy.md),
-including the before/after plate and room measurements, scrolling and menu
-custody, real-worker settlement and scripted rare states, model opening probes,
-and the cold/warm timing samples. include exact revision and cleanup receipt.
+including the outstanding before/after plates, real-worker settlement and
+scripted rare states, and the cold/warm timing samples. include exact revision
+and cleanup receipt.
 qualified physical handset evidence is tracked in
 [release-colloquy](release-colloquy.md). keep fixture and environment failures
 separate from behavioral red.
 
-the branch grew rather than shrinking fivefold. publish the exact final
-line and branch comparison with the release decision.
+at product revision `ee5f2fc0e` the changed handwritten files grew from
+6,533 to 7,151 lines. the syntax count adds 156 web and 14 python branches.
+the requested fivefold reduction was not met.
