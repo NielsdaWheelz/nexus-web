@@ -28,5 +28,53 @@ a cold open at phone width resumed one chapter late in this measurement.
 its scope is unknown. the emulator, desk width, a second book and a bisect
 remain untried for this defect.
 
+## the position's measurement, 2026-12-11
+
+on `6ce325a19`, unthrottled, a second book (46-paragraph chapters) saved at chapter
+7, paragraph 40, about 85% into its chapter, opened cold: it painted chapter 8,
+paragraph 10 on the android 16 emulator, 8.12 on desk chromium 156 at 390 × 844 and
+8.7 at 1440 × 900. that is 27 of 27 valid probes: 10 of 10, 10 of 10 and 7 of 7. the
+other three 1440 runs hit-tested a second reader pane left from earlier runs. the
+evidence is `~/.local/state/nexus-web/reader/position-0-measure/` (`a/runs/emulator-deep-*`,
+`desk-deep390-*`, `desk-deep1440-*`; `sha256sums` beside them).
+
+each open made one restore write per pane, and nothing else wrote. one scroll
+anchoring shift followed the write when the running head's inset went from 60 to
+112 px: −57 px on the emulator, −163 px at desk 390. it is small and is not the
+cause; the eighteen-paragraph error has no movement to show it. the target's stale
+rect sat on the reading line (+0 to +1 px) with `checkVisibility` false on the
+emulator and at desk 390; the 1440 probe did not record either. desk 390 had both
+literata faces before the restore and still failed, so a late face is not needed.
+
+the target unit collapses from its rendered height to its estimate. rendered (chapter
+8 standing in): 18,063 px on the emulator, 19,332 at desk 390, 19,424 at desk 1440;
+the estimate is 11,529 px on the emulator and at desk 390 and 13,664 at desk 1440.
+the emulator's scroll height rise at realize gives chapter 7 about 18,117 px.
+
+**the layer.** the text surface's placement path realises the target unit
+(`TextSurface.tsx:198`, content-visibility set visible at `geometry.ts:257`),
+measures arrival while it is forced visible, and releases it in its `finally`
+(`TextSurface.tsx:227`, `geometry.ts:261`) with no check afterwards; arrival was
+already accepted. the anchor path (`TextSurface.tsx:209-221`) gives the browser a
+frame at the realised size and checks after the release. at its estimate the
+collapsed unit lies wholly above the viewport, the browser skips it, and the next
+chapter slides under the reading line. a later reflow re-realises the unit, finds it
+`Unchanged` and releases it again.
+
+**inferred, not probed.** `contain-intrinsic-block-size: auto`
+(`documentReader.module.css:196`) should have remembered the rendered size. the
+release runs in a `requestAnimationFrame` continuation (`scrollport.ts:308-311`),
+before that update's layout, resize-observer step and paint, so the unit was likely
+never laid out or painted at its realised size; the anchor path waits one more
+frame, which is likely why it is not exposed. one probe of the unit's box before the
+release and a frame after it settles this. the condition it implies: the target's
+offset inside its unit exceeds the unit's estimated height, roughly 60-70% into a
+chapter at these ratios of rendered to estimated height (1.42-1.68). the measurement's
+other fixture, a target at 6.200 in a 400-paragraph unit, sits below that and never
+failed. a depth sweep and a bisect remain untried.
+
+this is fixed in its own small pull request before the position's pr 2 begins, so
+pr 2's journeys land on painted text.
+
 resolved when a cold open paints the saved paragraph on the reading line,
 proved by hit-testing a painted glyph.
