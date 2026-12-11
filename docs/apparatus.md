@@ -228,6 +228,8 @@ a half sheet. a hover card. a line from entry to words. folding footnotes: their
 - the arrival journeys verified one-time reveal, reload of a saved closed pane, and closed handset arrivals.
 - [reload before workspace metadata save](issues/workspace-reload-before-metadata-save.md) can restore the previous layout after a very fast close and reload.
 - [the fivefold size reduction](issues/apparatus-size-target.md) remains open.
+- [two-quote link completion](issues/librarian-quote-link-latency.md) exceeds 400 ms after acknowledgement.
+- [spoken quote and link qualification](issues/apparatus-spoken-qualification.md) remains open.
 - closed by their journeys: [connections quote fold deferred and highlight row reads excerpt twice (4), librarian passage reference opens without revealing (9), selection swallows in-pane link clicks (10)](#proof).
 - amended by pr 4: [forced colours flatten highlights](issues/forced-colours-flatten-highlights.md).
 - rust migration rows 49, 52 and 78 gain a line each when pr 7 lands: the link's passage capture, what librarian creation means, the nested ends of a receipt.
