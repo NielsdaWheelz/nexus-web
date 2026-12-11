@@ -1,5 +1,6 @@
 // The Nexus input grammar: raw text becomes one typed intent plus the owned-search query.
 import type { ClipboardEvent } from "react";
+import { askTheLibrarian } from "@/lib/actions/labels";
 import * as Icon from "@/lib/ui/icons";
 import { normalizeWorkspaceHref } from "@/lib/workspace/workspaceHref";
 import { extractLinks } from "@/lib/extractLinks";
@@ -37,7 +38,7 @@ export const NEXUS_COMMANDS: Record<
     action: (title) => ({ kind: "Available", target: { kind: "CreateTitledPage", title } }),
   },
   "Nexus.Quick.Chat": {
-    label: "ask", aliases: ["/c", "/a"], argumentLabel: "message", icon: Icon.Chat,
+    label: askTheLibrarian, aliases: ["/c", "/a"], argumentLabel: "message", icon: Icon.Chat,
     keywords: ["librarian", "ask", "messages"],
     action: (text) => ({ kind: "Available", target: { kind: "Ask", text } }),
   },

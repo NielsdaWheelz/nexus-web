@@ -141,7 +141,7 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
   if (command !== null && reason === null) {
     const legendVerbs: Record<NexusCommandId | "today", string> = {
       "Nexus.Quick.Note": argument || controller.held ? "note to today" : "open today at a new line",
-      "Nexus.Quick.Chat": "ask the librarian",
+      "Nexus.Quick.Chat": NEXUS_COMMANDS["Nexus.Quick.Chat"].label,
       "Nexus.Quick.Import": "open import", today: "open today",
       "Nexus.Quick.Page": argument ? "new page with this title" : "new page",
       "Nexus.Quick.Library": argument ? "new library with this name" : "new library", "Nexus.Quick.Browse": "browse…",

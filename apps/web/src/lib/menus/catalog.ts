@@ -1,3 +1,4 @@
+import { askTheLibrarian, closePane, openPaneAlone, selectItem, shelvePane } from "@/lib/actions/labels";
 import * as Icon from "@/lib/ui/icons";
 import type { TodoChoice } from "@/lib/notes/work";
 
@@ -92,7 +93,7 @@ export const VERBS = {
   ResumeReviewing: acknowledged(verb("Keep", "Set", "resume reviewing"), "reviewing resumed."),
   MakeTodo: acknowledged(verb("Keep", "Set", "make todo"), "made a todo."),
   MakeHabit: acknowledged(verb("Keep", "Set", "make daily habit"), "made a daily habit."),
-  Chat: verb("Make", "Navigate", "ask the librarian"),
+  Chat: verb("Make", "Navigate", askTheLibrarian),
   Share: verb("Make", "Chooser", "share…", Icon.Share),
   LinkTo: verb("Make", "Chooser", "link to…", Icon.Link),
   Metadata: verb("About", "Chooser", "metadata…"),
@@ -132,7 +133,7 @@ export const VERBS = {
   OpenChecked: verb("Here", "Navigate", "open"),
   OpenCheckedBeside: verb("Here", "Navigate", "open beside"),
   AnswerToParent: verb("Here", "Set", "answer above"),
-  SelectItem: verb("Here", "Device", "select item"),
+  SelectItem: verb("Here", "Device", selectItem),
   Collapse: verb("Here", "Device", "collapse"),
   Expand: verb("Here", "Device", "expand"),
   RemoveFromPage: verb("Here", "Set", "remove from page"),
@@ -179,9 +180,9 @@ export const VERBS = {
   ShowAsRows: { slot: "Here", class: "Set", word: "show as rows", glyph: Icon.Rows },
   ShowAsWall: { slot: "Here", class: "Set", word: "show as wall", glyph: Icon.Wall },
   ReaderSettings: { slot: "Here", class: "Chooser", word: "reader settings…", popup: "dialog" },
-  ShelvePane: verb("Here", "Navigate", "shelve pane"),
-  OpenPaneAlone: verb("Here", "Navigate", "open pane alone"),
-  ClosePane: verb("Here", "Navigate", "close pane"),
+  ShelvePane: verb("Here", "Navigate", shelvePane),
+  OpenPaneAlone: verb("Here", "Navigate", openPaneAlone),
+  ClosePane: verb("Here", "Navigate", closePane),
   SharePlace: { slot: "Here", class: "Chooser", word: "share place…", popup: "dialog" },
   ImportHere: verb("Here", "Navigate", "import here"),
   NewLibrary: verb("Here", "Chooser", "new library…"),

@@ -1,3 +1,4 @@
+import { askTheLibrarian, closePane, openPaneAlone, selectItem, shelvePane } from "@/lib/actions/labels";
 import type { PlatformKind } from "@/lib/renderEnvironment/types";
 
 // fixed app shortcuts; each feature owns when its action is available.
@@ -10,7 +11,7 @@ export const SHORTCUTS = {
     alt: false,
   },
   "Nexus.Ask": {
-    label: "ask the librarian",
+    label: askTheLibrarian,
     description: "sends the command argument to the librarian, or opens the librarian when it is empty.",
     key: "Enter",
     shift: false,
@@ -52,14 +53,14 @@ export const SHORTCUTS = {
     alt: false,
   },
   "pane-shelve": {
-    label: "Shelve pane",
+    label: shelvePane,
     description: "Shelves the current pane, except while typing or using a menu or dialog.",
     key: "ArrowDown",
     shift: true,
     alt: false,
   },
   "pane-alone": {
-    label: "Open pane alone",
+    label: openPaneAlone,
     description: "Shelves every other pane, except while typing or using a menu or dialog.",
     key: "ArrowUp",
     shift: true,
@@ -91,15 +92,9 @@ export const SPINE_SHORTCUTS = [
   },
   {
     id: "PaneSpine.Close",
-    title: "Close shelved pane",
-    description: "Closes the focused spine's pane once per press. Focus moves to the next spine.",
-    meta: "Delete",
-  },
-  {
-    id: "PaneSpine.MiddleClose",
-    title: "Close with a middle press",
-    description: "A middle press on a spine closes its pane without opening it.",
-    meta: "Middle-click",
+    title: closePane,
+    description: "Closes the focused pane once per key press and focuses the next spine. A middle press closes that spine without opening it.",
+    meta: "Delete / Backspace / Middle-click",
   },
 ] as const;
 
@@ -116,7 +111,7 @@ export function outlineShortcuts(platform: PlatformKind): readonly {
     {id: "Outline.Move", title: "Move items up or down", description: "Moves the item, or every selected item, past its neighbouring sibling in one step; the caret keeps its place. At the first or last sibling nothing moves.", meta: meta ? "⌘⇧↑ / ⌘⇧↓" : "Alt+Shift+↑ / Alt+Shift+↓"},
     {id: "Outline.Collapse", title: "Collapse or expand", description: "Hides or shows the children of the item, or of every selected item, for this session; the caret stays. An item without children is unchanged, and a branch still being written stays open.", meta: meta ? "⌘↑ / ⌘↓" : "Alt+↑ / Alt+↓"},
     {id: "Outline.Delete", title: "Join or remove items", description: "Backspace at the start joins the item into the one above, Delete at the end pulls the next sibling in, and an empty item or a selected branch is removed from this outline; the resources remain. An item with children refuses until they are removed or joined, and a held key stops at the item's edge.", meta: "Backspace / Delete"},
-    {id: "Outline.Select", title: "Select items", description: "Escape from item text or Space on its bullet selects the item; on touch, hold the bullet and release to choose Select item. Shift-click extends the range from the anchor, or starts one.", meta: "Esc / Space / Shift-click"},
+    {id: "Outline.Select", title: selectItem, description: `Escape from item text or Space on an ordinary bullet selects the item. On touch, hold the bullet and release to choose “${selectItem}”. Shift-click extends the range from the anchor, or starts one.`, meta: "Esc / Space / Shift-click"},
     {id: "Outline.SelectFromText", title: "Select from the text", description: "Shift+Up from the first line or Shift+Down from the last selects the item and extends to its neighbour. Inside the text they extend the text selection as usual.", meta: meta ? "⇧↑ / ⇧↓" : "Shift+↑ / Shift+↓"},
     {id: "Outline.SelectAll", title: "Select all", description: "Selects the item's text; again, the item itself; a third time, every item shown in this outline. Items not yet shown are not selected.", meta: meta ? "⌘A" : "Ctrl+A"},
     {id: "Outline.History", title: "Undo or redo", description: "Undoes or redoes the last change in this outline, including writing and item changes.", meta: meta ? "⌘Z / ⌘⇧Z" : "Ctrl+Z / Ctrl+Shift+Z"},
