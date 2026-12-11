@@ -10,9 +10,9 @@ webview's behavior.
 the baseline's native mac `./scripts/test` hit the documented
 [host-specific wasm comparison](helper-bundle-is-reproducible-on-one-platform.md).
 the unchanged command passed on macbook's x86_64 gnu linux container at
-exact product revisions `ee5f2fc0e` and `de2be6566`. eight retrospectively
-assembled row trees also passed with only their declared predecessors. this
-establishes separate static checks, not merge-time enforcement or signoff.
+exact product revision `b978cdf50`. eight retrospectively assembled row
+trees also passed with only their declared predecessors. this establishes
+separate static checks, not merge-time enforcement or signoff.
 
 signed-in `93ac2e8b0` passed all six room comparisons, running head, editor
 custody, menus and source ink. at `ee5f2fc0e` a real worker preserved the
