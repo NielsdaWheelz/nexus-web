@@ -234,6 +234,11 @@ export function createPainter(
         ? activePassage.anchor
         : null;
       inspection = sourceInspection?.identity === identity ? sourceInspection : null;
+      const paints = new Set((decorations?.marks ?? []).flatMap(mark => mark.anchor.kind === "text" ? [`hl-${mark.color}`, "hl-hover", "hl-focus"] : []));
+      if (passage) paints.add("hl-hover").add("hl-focus");
+      if (inspection?.anchors.some(anchor => anchor.kind === "text")) paints.add(inspection.precision === "exact" ? "source-inspection" : "source-inspection-coarse");
+      const value = [...paints].sort().join(" ");
+      if ((scrollport.dataset.paints ?? "") !== value) scrollport.dataset.paints = value;
       for (const unit of new Set([...painted.keys(), ...near])) paintUnit(unit);
     },
     hit(x, y) {
