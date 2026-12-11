@@ -90,6 +90,7 @@ export function useReaderChrome(input: {
           subject: { kind: "Stored" as const, summary },
           knownDescriptor: media.playerDescriptor,
         },
+        head: isMobile ? navigation : undefined,
         query: find.controller !== null || (!input.gone && !documentFailed && readable)
           ? { kind: "Find" as const, session: find }
           : undefined,
@@ -113,7 +114,7 @@ export function useReaderChrome(input: {
           onChange: (value: string) => setStep(parseStep(value)),
         }] : undefined,
       }),
-      [summary, documentFailed, find, id, input.gone, isMobile, media, pdf, readable, step],
+      [summary, documentFailed, find, id, input.gone, isMobile, media, navigation, pdf, readable, step],
     ),
   );
   usePaneLayout(
