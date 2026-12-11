@@ -302,6 +302,8 @@ the installed kernel at `8129edabd` passed both journey 7 emulator repetitions o
 
 the same k head passed 34 signed chromium cases. the worst warm desktop press, right-click and key were 20.4, 21.8 and 30.3 ms respectively, each usable in frame one. warm touch taps and holds were at most 53.0 and 21.4 ms from completion. the minimum measured highlight contrast was 1.314:1 across 36 samples. the assets, check and cleanup are in `k-browser-final-8129edabd` on macbook.
 
+the integrated `7e9639573` also passed all 34 timing, gesture and material cases on macbook. the retained five warm samples per desktop input peaked at 22.0 ms for press, 29.7 ms for right-click and 24.6 ms for the opening key. both touch repetitions retained five warm samples per input. touch taps peaked at 50.6 ms and holds at 18.3 ms after completion. the minimum contrast was 1.3144:1 over 36 samples. `integrated-browser-7e9639573-v12/timing` holds the samples. the browser suite and installed qualification have their own reports.
+
   `WordsHold` and `Still` hold by the design's construction. their mutations show each property is sensitive to its guard, which is the point.
 
 ## contracts
