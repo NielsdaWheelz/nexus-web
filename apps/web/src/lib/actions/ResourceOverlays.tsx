@@ -14,7 +14,7 @@ import FeedLibrariesOverlay from "@/components/feeds/FeedLibrariesOverlay";
 import PodcastTranscriptDialog from "@/components/podcasts/PodcastTranscriptDialog";
 import PodcastSettingsOverlay from "@/components/podcasts/PodcastSettingsOverlay";
 import type { ReturnFocusTarget } from "@/lib/ui/overlay";
-import type { Overlay } from "@/lib/actions/ResourceActionsProvider";
+import type { MountedOverlay } from "@/lib/actions/ResourceActionsProvider";
 import { PaneReturnVisitScope } from "@/lib/workspace/paneReturnMemento";
 import { useLatestWorkspace } from "@/lib/workspace/store";
 import { activateTargetAnchor } from "@/lib/panes/targetLinkActivation";
@@ -37,15 +37,7 @@ export function ResourceOverlays({
   overlay,
   close,
 }: {
-  readonly overlay:
-    | (Overlay & {
-        readonly key: number;
-        readonly open: boolean;
-        readonly anchor: ReturnFocusTarget;
-        readonly focusFallback: ReturnFocusTarget;
-        readonly positionRect: DOMRectReadOnly | null;
-      })
-    | null;
+  readonly overlay: MountedOverlay | null;
   readonly close: () => void;
 }) {
   const workspace = useLatestWorkspace();
@@ -82,20 +74,19 @@ export function ResourceOverlays({
             key={overlay.key}
             open={overlay.open}
             subject={overlay.subject}
-            returnFocusTo={() =>
-              overlay.returnFocusTo?.isConnected
-                ? overlay.returnFocusTo
-                : overlay.fallback()
-            }
-            returnFocusFallback={overlay.fallback}
+            returnFocusTo={() => {
+              const anchor = overlay.anchor();
+              return anchor?.isConnected ? anchor : overlay.focusFallback();
+            }}
+            returnFocusFallback={overlay.focusFallback}
             skipReturnFocus={() => navigated.current === overlay.key}
             onClose={close}
           />
         </div>
       ) : null}
       {overlay?.kind === "CollectionConsumption" ? <CollectionConsumptionDialog key={overlay.key} selection={overlay.selection} desiredState={overlay.desiredState} title={overlay.title} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
-      {overlay?.kind === "CollectionLectern" ? <CollectionLecternDialog key={overlay.key} target={overlay.target} title={overlay.title} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
-      {overlay?.kind === "FeedLibraries" ? <FeedLibrariesOverlay key={overlay.key} target={overlay.target} feedKind={overlay.feedKind} title={overlay.title} successFocus={overlay.successFocus} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} positionRect={overlay.positionRect} onClose={close} /> : null}
+      {overlay?.kind === "AddUnfinishedToLectern" ? <CollectionLecternDialog key={overlay.key} target={overlay.target} title={overlay.title} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
+      {overlay?.kind === "FeedLibraries" ? <FeedLibrariesOverlay key={overlay.key} target={overlay.target} feedKind={overlay.feedKind} title={overlay.title} successFocus={overlay.focusFallback} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} positionRect={overlay.positionRect} onClose={close} /> : null}
       {overlay?.kind === "TranscribePodcastEpisodes" ? <PodcastTranscriptDialog key={overlay.key} podcastId={overlay.podcastId} title={overlay.title} state={overlay.state} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
       {overlay?.kind === "LibrarySettings" ? (
         <LibrarySettingsDialog
@@ -113,7 +104,7 @@ export function ResourceOverlays({
       ) : null}
       {overlay?.kind === "SubscribeFeed" ? <FeedAcquisitionDialog key={overlay.key} mode="follow" target={overlay.target} feedKind={overlay.feedKind} title={overlay.title} libraryId={overlay.libraryId} onAccepted={overlay.onAccepted} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
       {overlay?.kind === "RemoveFeedEntry" ? <FeedEntryRemovalDialog key={overlay.key} mediaId={overlay.mediaId} title={overlay.title} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
-      {overlay?.kind === "UnsubscribeFeed" ? <FeedStopDialog key={overlay.key} feedId={overlay.feedId} feedKind={overlay.feedKind} title={overlay.title} libraryId={overlay.libraryId} items="keep" successFocus={overlay.successFocus} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
+      {overlay?.kind === "UnsubscribeFeed" ? <FeedStopDialog key={overlay.key} feedId={overlay.feedId} feedKind={overlay.feedKind} title={overlay.title} libraryId={overlay.libraryId} items="keep" successFocus={overlay.successFocus ?? overlay.focusFallback} returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
       {overlay?.kind === "RemoveFeedItems" ? <FeedStopDialog key={overlay.key} feedId={overlay.feedId} feedKind={overlay.feedKind} title={overlay.title} libraryId={null} items="remove" returnFocusTo={overlay.anchor} returnFocusFallback={overlay.focusFallback} onClose={close} /> : null}
     </PaneReturnVisitScope>
   );

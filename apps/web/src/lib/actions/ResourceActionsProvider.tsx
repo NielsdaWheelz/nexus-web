@@ -73,27 +73,33 @@ export type Overlay =
   | {readonly kind: "LinkItem"; readonly source: import("@/lib/resourceGraph/links").ItemLinkSource}
   | {readonly kind:"HabitHistory"; readonly ref:string; readonly local_date:string; readonly history:OutlineHistory}
   | {readonly kind:"TodoChooser"; readonly chooser:TodoChooser}
-  | {
-      readonly kind: "Metadata";
-      readonly subject: MetadataSubject;
-      readonly returnFocusTo: HTMLElement | null;
-      readonly fallback: ReturnFocusTarget;
-    }
+  | ReviewOverlay;
+
+export type ReviewOverlay =
+  | { readonly kind: "Metadata"; readonly subject: MetadataSubject }
   | { readonly kind: "CollectionConsumption"; readonly selection: CollectionSelection; readonly desiredState: "finished" | "unread"; readonly title: string }
-  | { readonly kind: "CollectionLectern"; readonly target: CollectionTarget; readonly title: string }
+  | { readonly kind: "AddUnfinishedToLectern"; readonly target: CollectionTarget; readonly title: string }
   | { readonly kind: "TranscribePodcastEpisodes"; readonly podcastId: string; readonly title: string; readonly state: EpisodeState }
   | { readonly kind: "LibrarySettings"; readonly libraryId: string }
   | { readonly kind: "PodcastSettings"; readonly podcastId: string }
-  | { readonly kind: "FeedLibraries"; readonly target: FeedTarget; readonly feedKind: "podcast" | "article"; readonly title: string; readonly successFocus?: ReturnFocusTarget }
+  | { readonly kind: "FeedLibraries"; readonly target: FeedTarget; readonly feedKind: "podcast" | "article"; readonly title: string }
   | { readonly kind: "SubscribeFeed"; readonly target: FeedTarget; readonly feedKind: "podcast" | "article"; readonly title: string; readonly libraryId: string | null; readonly onAccepted?: () => void }
   | { readonly kind: "RemoveFeedEntry"; readonly mediaId: string; readonly title: string }
   | { readonly kind: "UnsubscribeFeed"; readonly feedId: string; readonly feedKind: "podcast" | "article"; readonly title: string; readonly libraryId: string | null; readonly successFocus?: ReturnFocusTarget }
   | { readonly kind: "RemoveFeedItems"; readonly feedId: string; readonly feedKind: "podcast" | "article"; readonly title: string };
 
 type OverlayOrigin = Readonly<{
-  anchor: ReturnFocusTarget;
+  anchor: () => HTMLElement | null;
   returnFocusFallback: ReturnFocusTarget;
   positionRect?: DOMRectReadOnly | null;
+}>;
+
+export type MountedOverlay = Overlay & Readonly<{
+  key: number;
+  open: boolean;
+  anchor: OverlayOrigin["anchor"];
+  focusFallback: ReturnFocusTarget;
+  positionRect: DOMRectReadOnly | null;
 }>;
 
 /** Everything a verb reads or calls; it changes only when one of those facts does. */
@@ -278,10 +284,7 @@ export default function ResourceActionsProvider({
     subscribe: destinationCreation.subscribe,
     read: () => ({ changed: false, unconfirmed: destinationCreation.readUnconfirmed(), stopsBrowserWork: false }),
   }), [workGuard, destinationCreation]);
-  const [overlay, setOverlay] = useState<
-    (Overlay & { key: number; open: boolean; anchor: ReturnFocusTarget; focusFallback: ReturnFocusTarget;
-      positionRect: DOMRectReadOnly | null }) | null
-  >(null);
+  const [overlay, setOverlay] = useState<MountedOverlay | null>(null);
 
   // One overlay at a time; the metadata overlay closes through its exit.
   const open = useCallback((next: Overlay, options?: OverlayOrigin) => {
@@ -446,7 +449,7 @@ export default function ResourceActionsProvider({
   const consumptionReviewKey = overlay?.kind === "CollectionConsumption"
     ? consumption.commands.pendingCollection(overlay.selection.kind === "Feed"
       ? { kind: "Feed", feed_id: overlay.selection.feed_id, feed_kind: overlay.selection.feed_kind } : overlay.selection)?.commandKey : undefined;
-  const lecternReview = overlay?.kind === "CollectionLectern" && lectern.collectionPending !== null &&
+  const lecternReview = overlay?.kind === "AddUnfinishedToLectern" && lectern.collectionPending !== null &&
     (overlay.target.kind === "Library" && lectern.collectionPending.target.kind === "Library"
       ? overlay.target.library_id === lectern.collectionPending.target.library_id
       : overlay.target.kind === "Feed" && lectern.collectionPending.target.kind === "Feed" &&

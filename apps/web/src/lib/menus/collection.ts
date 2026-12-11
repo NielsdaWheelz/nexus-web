@@ -44,5 +44,5 @@ export function collectionRows(target: CollectionTarget, title: string, words: S
   const selection = target.kind === "Feed" ? { ...target, state: "all" as const } : target;
   for (const desiredState of ["finished", "unread"] as const)
     add(words[desiredState], { act: "Review", overlay: { kind: "CollectionConsumption", selection, desiredState, title } }, reason);
-  add("AddUnfinishedToLectern", { act: "Review", overlay: { kind: "CollectionLectern", target, title } }, reason);
+  add("AddUnfinishedToLectern", { act: "Review", overlay: { kind: "AddUnfinishedToLectern", target, title } }, reason);
 }

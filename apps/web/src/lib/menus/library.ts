@@ -11,7 +11,7 @@ export function libraryChoices({ library }: LibraryThing, device: Device, add: A
   undoRows(device, "Library", id, documentCollectionWords.undo, choose, remote);
   choose("Chat", { act: "Chat" }, remote);
   choose("Share", { act: "Share" }, remote);
-  choose("Metadata", { act: "Metadata", subject: { kind: "Library", libraryId: id }, remote: true }, remote);
+  choose("Metadata", { act: "Review", overlay: { kind: "Metadata", subject: { kind: "Library", libraryId: id } } }, remote);
   if (library.can_leave)
     choose("LeaveLibrary", { act: "LibraryExit", verb: "LeaveLibrary", libraryId: id },
       busyReason(device, "LeaveLibrary", remote));

@@ -1,8 +1,7 @@
 import { ResourceActionFailure, type ActionId, type ActionCommand } from "@/lib/actions/command";
-import type { ActionContext, Overlay } from "@/lib/actions/ResourceActionsProvider";
+import type { ActionContext, ReviewOverlay } from "@/lib/actions/ResourceActionsProvider";
 import { performPinMutation } from "@/lib/actions/pinMutation";
 import { settleDeletedResourcePanes } from "@/lib/actions/settleDeletedResource";
-import type { MetadataSubject } from "@/lib/actions/subjects";
 import { admissionRefusal } from "@/lib/api/client";
 import { getLibrarianCommands, sayRefusal } from "@/lib/chat/commands";
 import { launchChatDraft } from "@/lib/chat/readerIntent";
@@ -17,21 +16,8 @@ import type { WorkspacePaneEntry } from "@/lib/workspace/targetActivation";
 import type { MenuOrigin } from "../subject";
 
 export type Run = (command: ActionCommand) => Promise<void> | void;
-const reviewActions = {
-  CollectionLectern: "AddUnfinishedToLectern",
-  LibrarySettings: "LibrarySettings",
-  TranscribePodcastEpisodes: "TranscribePodcastEpisodes",
-  PodcastSettings: "PodcastSettings",
-  FeedLibraries: "FeedLibraries",
-  SubscribeFeed: "SubscribeFeed",
-  UnsubscribeFeed: "UnsubscribeFeed",
-  RemoveFeedItems: "RemoveFeedItems",
-  RemoveFeedEntry: "RemoveFeedEntry",
-} as const satisfies Partial<Record<Overlay["kind"], ActionId>>;
-type Review = Extract<Overlay, { kind: "CollectionConsumption" | keyof typeof reviewActions }>;
 type ChoiceOperands = {
-  Review: { readonly overlay: Review };
-  Metadata: { readonly subject: MetadataSubject; readonly remote: boolean };
+  Review: { readonly overlay: ReviewOverlay };
   OpenLink: { readonly id: "OpenSource" | "OpenFeed"; readonly href: string; readonly invalid: string };
   Chat: unknown;
   Share: unknown;
@@ -78,8 +64,12 @@ export function menuCommands(ctx: ActionContext, run: Run, origin: MenuOrigin,
   };
 }
 
-type ResourceRuntime = ReturnType<typeof menuCommands> & { readonly ctx: ActionContext; readonly origin: MenuOrigin };
+type ResourceRuntime = ReturnType<typeof menuCommands> & { readonly ctx: ActionContext };
 const collectionActions = { finished: "MarkCollectionFinished", unread: "MarkCollectionUnread" } as const;
+const metadataRequiresAdmission = {
+  Media: true, Feed: true, Library: true,
+  DiscoveryPodcast: false, DiscoveryPodcastPreview: false,
+} as const;
 const membership = {
   Ensure: { write: "ensure", fact: "added to lectern." },
   Remove: { write: "remove", fact: "removed from lectern." },
@@ -88,17 +78,10 @@ const leave = { DeleteLibrary: deleteLibrary, LeaveLibrary: leaveLibrary };
 
 const resourceActions: { [K in Act]: (choice: ResourceChoice<K>, runtime: ResourceRuntime) => ReturnType<Run> } = {
   Review: ({ overlay }, { command, ctx, focus }) => {
-    const id = overlay.kind === "CollectionConsumption" ? collectionActions[overlay.desiredState] : reviewActions[overlay.kind];
-    return command(id, () => ctx.overlays.open(
-      overlay.kind === "FeedLibraries" || overlay.kind === "UnsubscribeFeed"
-        ? { ...overlay, successFocus: focus.returnFocusFallback }
-        : overlay,
-      focus,
-    ), { remote: true });
+    const id = overlay.kind === "CollectionConsumption" ? collectionActions[overlay.desiredState] : overlay.kind;
+    const remote = overlay.kind !== "Metadata" || metadataRequiresAdmission[overlay.subject.kind];
+    return command(id, () => ctx.overlays.open(overlay, focus), { remote });
   },
-  Metadata: ({ subject, remote }, { command, ctx, focus, origin }) => command("Metadata", () => ctx.overlays.open({
-    kind: "Metadata", subject, returnFocusTo: origin.opener, fallback: focus.returnFocusFallback,
-  }, focus), { remote }),
   OpenLink: ({ id, href, invalid }, { command }) => command(id, () => {
     if (!/^https?:\/\//i.test(href)) throw new ResourceActionFailure({ fact: invalid });
     window.location.assign(href);
@@ -148,5 +131,5 @@ const resourceActions: { [K in Act]: (choice: ResourceChoice<K>, runtime: Resour
 };
 
 export function performResource<A extends Act>(choice: ResourceChoice<A>, ctx: ActionContext, run: Run, origin: MenuOrigin): ReturnType<Run> {
-  return resourceActions[choice.act](choice, { ctx, origin, ...menuCommands(ctx, run, origin, choice.ref) });
+  return resourceActions[choice.act](choice, { ctx, ...menuCommands(ctx, run, origin, choice.ref) });
 }

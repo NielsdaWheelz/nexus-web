@@ -71,7 +71,7 @@ export function feedChoices(thing: FeedThing | FeedReadThing | DiscoveryThing, d
     if (facts.kind === "Failed")
       add("RetryFeedFacts", { kind: "Feed", retry: facts.retry }, facts.retrying ? "in progress." : undefined);
     if ("metadata" in context) {
-      choose("Metadata", { act: "Metadata", subject: context.metadata, remote: false });
+      choose("Metadata", { act: "Review", overlay: { kind: "Metadata", subject: context.metadata } });
       links(context.kind_facts.website_href, context.kind_facts.feed_href);
     }
     return;
@@ -85,7 +85,7 @@ export function feedChoices(thing: FeedThing | FeedReadThing | DiscoveryThing, d
   subscription(verbs.subscribed);
   choose("Chat", { act: "Chat" }, remote);
   choose("Share", { act: "Share" }, remote);
-  choose("Metadata", { act: "Metadata", subject: { kind: "Feed", feedId: id }, remote: true }, remote);
+  choose("Metadata", { act: "Review", overlay: { kind: "Metadata", subject: { kind: "Feed", feedId: id } } }, remote);
   if (kind === "podcast") {
     review("TranscribeAll", { kind: "TranscribePodcastEpisodes", podcastId: id, state: "all", title });
     review("PlaybackDefaults", { kind: "PodcastSettings", podcastId: id });

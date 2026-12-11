@@ -188,7 +188,7 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
 
   resource("Chat", { act: "Chat" }, remote);
   resource("Share", { act: "Share" }, remote);
-  resource("Metadata", { act: "Metadata", subject: { kind: "Media", mediaId: id, jobId: null }, remote: true }, remote);
+  resource("Metadata", { act: "Review", overlay: { kind: "Metadata", subject: { kind: "Media", mediaId: id, jobId: null } } }, remote);
   if (facts.source_url) resource("OpenSource", { act: "OpenLink", id: "OpenSource", href: facts.source_url,
     invalid: "couldn’t open this source." });
   if (facts.has_file) control({ verb: "DownloadOriginal" }, remote);
