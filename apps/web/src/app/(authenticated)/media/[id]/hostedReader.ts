@@ -10,6 +10,7 @@ import { useTransportVerbs } from "@/components/feedback/stage";
 import { TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import type { Line, CommandVerb, Verbs } from "@/components/feedback/stage";
 import { useHeldSaveFailure } from "@/lib/media/admissions";
+import { getMediaFileLink } from "@/lib/media/api";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { publishChange } from "@/lib/api/changes";
 import type { Inspection, Reader } from "@/lib/documentReader/DocumentReader";
@@ -70,11 +71,8 @@ export function hostedSource(mediaId: string): ReaderSource {
       return readerDocument(data, navigation_key);
     },
     async refreshPdf(signal) {
-      const { data } = await apiFetch<ApiJson<"/media/{media_id}/file", "get">>(
-        `/api/media/${mediaId}/file`,
-        { signal, cache: "no-store" },
-      );
-      return { url: data.url, expiresAtMs: Date.parse(data.expires_at) };
+      const { url, expires_at } = await getMediaFileLink(mediaId, signal);
+      return { url, expiresAtMs: Date.parse(expires_at) };
     },
   };
 }

@@ -1,12 +1,12 @@
 import { ResourceActionFailure } from "@/lib/actions/command";
 import type { ActionContext } from "@/lib/actions/ResourceActionsProvider";
 import { settleDeletedResourcePanes } from "@/lib/actions/settleDeletedResource";
-import { apiFetch, isApiError } from "@/lib/api/client";
+import { isApiError } from "@/lib/api/client";
 import { staleBuild } from "@/lib/api/failure";
-import type { ApiJson, Schema } from "@/lib/api/wire";
+import type { Schema } from "@/lib/api/wire";
 import { createRandomId } from "@/lib/createRandomId";
 import { publishImportsInvalidation, recoverMedia } from "@/lib/imports/api";
-import { deleteMedia } from "@/lib/media/mediaLibraries";
+import { deleteMedia, getMediaFileLink, requestTranscript } from "@/lib/media/api";
 import { playbackPhaseFor } from "@/lib/player/playerRuntime";
 import type { QueueHeader } from "@/lib/player/queue";
 import type { MediaThing, MenuOrigin } from "../subject";
@@ -96,9 +96,7 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   Transcribe: openTranscript,
   OpenTranscript: openTranscript,
   RetryTranscript: (_, { command, id, ctx, say }) => command("Transcript", async acknowledge => {
-    await apiFetch<ApiJson<"/media/{media_id}/transcript/request", "post">>(`/api/media/${id}/transcript/request`, {
-      method: "POST", body: JSON.stringify({ reason: "episode_open" }), signal: ctx.sessionSignal(),
-    });
+    await requestTranscript(id, ctx.sessionSignal());
     acknowledge();
     if (ctx.isActive()) publishImportsInvalidation();
     say("transcript queued.");
@@ -111,9 +109,8 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
     ctx.feeds.saveEpisodeInAll(id, title, ctx.feedback, ctx.sessionSignal(), ctx.isActive, () => say("added to all.")),
     { remote: true }),
   DownloadOriginal: (_, { command, ctx, id }) => command("DownloadOriginal", async () => {
-    const response = await apiFetch<ApiJson<"/media/{media_id}/file", "get">>(
-      `/api/media/${id}/file`, { cache: "no-store", signal: ctx.sessionSignal() });
-    if (ctx.isActive()) window.location.assign(response.data.url);
+    const { url } = await getMediaFileLink(id, ctx.sessionSignal());
+    if (ctx.isActive()) window.location.assign(url);
   }, { tracked: false, remote: true }),
   RefreshSource: ({ refresh }, { command, ctx, id, say }) => command("RefreshSource", async () => {
     if (refresh.kind === "Reload") {
