@@ -1,5 +1,6 @@
 .surface {
   position: fixed;
+  pointer-events: none;
   z-index: var(--z-popover);
   inline-size: max-content;
   max-block-size: var(--anchored-max-height, 100dvh);

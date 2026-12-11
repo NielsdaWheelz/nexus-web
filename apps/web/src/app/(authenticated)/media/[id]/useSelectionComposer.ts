@@ -137,13 +137,11 @@ export function useSelectionComposer(input: {
     const moved = (event: Event) => {
       const opened = current.current;
       if (!opened) return;
-      if (event.type === "pointerdown" && event.target instanceof Element && event.target.closest("[data-passive-tooltip]")) return;
       if (event.type === "focusin" || event.type === "blur") attention.current++;
       const inside = event.target instanceof Element && event.target.closest("[data-selection-composer]") !== null;
       if (opened.focus || opened.ownsFocus !== inside) show({ ...opened, focus: false, ownsFocus: inside });
     };
     const attended = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest("[data-passive-tooltip]")) return;
       if (isNavigationAttention(event)) attention.current++;
     };
     for (const event of NAVIGATION_ATTENTION_EVENTS) window.addEventListener(event, attended, { capture: true, passive: true });

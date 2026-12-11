@@ -491,7 +491,7 @@ let scrimPress: Layer | null = null;
 
 function onPointerDown(event: PointerEvent): void {
   const modal = topModal();
-  let target = event.target as Node;
+  const target = event.target as Node;
   scrimPress = null;
   let closed = false;
   for (const layer of layers.toReversed()) {
@@ -500,9 +500,6 @@ function onPointerDown(event: PointerEvent): void {
     if (layer.parent !== modal || kind === "modal" || !inside) continue;
     if (inside().some((element) => element?.contains(target)) || (kind === "transient" && options.containsPoint?.(event))) {
       if (kind === "transient") return;
-      // A caption's portal belongs to the same surface as its trigger.
-      const trigger = options.kind === "tooltip" ? options.trigger() : null;
-      if (trigger && topmost(layer)) target = trigger;
     } else if (options.kind !== "transient" || options.dismissOnOutside !== false) {
       dispatch(layer, "outside");
       if (kind === "transient") closed = true;
