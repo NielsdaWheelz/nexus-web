@@ -302,9 +302,9 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
           const item = root.content.kind === "SourceReference" ? null : root.content.item;
           if (!item) return null;
           const target = root.resolution ? targetOfResolution(root.resolution, doc ?? undefined) : null;
-          return <ResourceOutlineRow key={evidenceRootKey(root)} item={item} incoming={null} occurrenceKey={`capture:${id}:${evidenceRootKey(root)}`}
+          return <ResourceOutlineRow key={evidenceRootKey(root)} item={item} occurrenceKey={`capture:${id}:${evidenceRootKey(root)}`}
             historical={root.direct_facts.some(fact => factFacet(fact) === "citations")}
-            occurrenceLabel="source evidence" details={target ? <button type="button" onClick={() => void reader.inspect({ target, signal: new AbortController().signal })}>view in source</button> : null} />;
+            occurrenceLabel="source evidence" resourceDetails={target ? <button type="button" onClick={() => void reader.inspect({ target, signal: new AbortController().signal })}>view in source</button> : null} />;
         })}
       </ResourceOutlineList>
     </section> : map.status === "failed" ? <button type="button" onClick={map.refetch}>retry evidence</button> : null}
@@ -326,5 +326,5 @@ function CaptureSourceConnections({ captureId, fragment }: { readonly captureId:
   const ref = `fragment:${fragment}`;
   const source = useAuthoredQuery({ kind: "resource", ref });
   if (!source.data?.rows.length) return null;
-  return <ResourceOutlineRow resourceRef={ref} incoming={null} occurrenceKey={`capture-source:${captureId}:${fragment}`} occurrenceLabel="source connections" />;
+  return <ResourceOutlineRow resourceRef={ref} occurrenceKey={`capture-source:${captureId}:${fragment}`} occurrenceLabel="source connections" />;
 }

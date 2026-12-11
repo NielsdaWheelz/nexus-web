@@ -866,17 +866,16 @@ function MediaPane({ record, lease, overlay }: {
   findRef.current = find;
 
   // ---- evidence and chrome ----
-  const { noteEdit, annotate, hovered, hover, closeNoteEdit, relocate } = verbs;
+  const { noteEdit, annotate, hover, closeNoteEdit, relocate } = verbs;
   const actions = useMemo<EvidenceActions>(
     () => ({
-      verbs: { noteEdit, annotate, hovered, hover, closeNoteEdit, relocate },
+      verbs: { noteEdit, annotate, hover, closeNoteEdit, relocate },
       mediaLabel: media.title,
-      refresh: store.refresh,
       wantNotes: store.wantNotes,
       pressNote: store.pressNote,
       revalidate: store.revalidateEvidence,
     }),
-    [annotate, closeNoteEdit, hover, hovered, media.title, noteEdit, relocate, store],
+    [annotate, closeNoteEdit, hover, media.title, noteEdit, relocate, store],
   );
   const evidence = useMemo(
     () => (

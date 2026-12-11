@@ -89,7 +89,6 @@ export default function RemoteConnections({ ownerRef, occurrencePrefix, list, on
                 occurrenceKey={`${occurrencePrefix}/${id}`} connection={connection}
                 rootProps={{style, "data-index": rank, "aria-posinset": rank + 1, "aria-setsize": index.count,
                   "data-collection-row-id": id, onFocus: () => setPinned(id)}}
-                incoming={{kind: "edge", edge_id: id, origin: connection.origin, mutation: connection.mutation, creation: connection.creation}}
                 historical={connection.origin === "citation" && connection.ordinal !== null} onChanged={onChanged}
                 revalidate={() => details.revalidate({passive: true})}/>;
           })}

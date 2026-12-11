@@ -106,8 +106,6 @@ export interface OutlineRowChrome {
   ref: string | null;
   resource: ResourceProjection | null;
   kind: "note" | "title" | "reference";
-  depth: number;
-  parent_id: string | null;
   label: string;
   href: string | null;
   parentRef: string;
@@ -119,7 +117,6 @@ export interface OutlineRowChrome {
   returnLine: {kind: "absent"} | {kind: "return"; label: string; target: OutlineTarget};
   terminal: boolean;
   oversized: boolean;
-  selected: boolean;
   /** visible links on the row's resource; 1 when unknown. */
   mirrors: number;
   /** the day the row stands under: its nearest dated ancestor page; null under none. */

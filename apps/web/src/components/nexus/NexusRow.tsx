@@ -227,26 +227,26 @@ const SOURCE_NOUNS: Record<string, string> = { Hybrid: "related matches", Refere
 /** The query's own facts, after its candidates: each failed source where its results would be,
  * then what the query and recent say. A refresh failure over shown data says nothing. */
 export function NexusNotices({ controller, returnFocus, id, set }: {
-  controller: NexusController; returnFocus: () => HTMLElement | null; id: string; set?: "Block" | "Apparatus";
+  controller: NexusController; returnFocus: () => HTMLElement | null; id: string; set: "Block" | "Apparatus";
 }) {
   const { kind, text, action } = controller.searchProgress;
   const { blank, snapshot, readFailure, read } = controller.recentStatus;
+  const block = set === "Block";
   const back = () => returnFocus()?.focus({ preventScroll: true });
   return <section id={id} tabIndex={-1} className={styles.notices} aria-label="nexus notices">
-    {set !== "Apparatus" && controller.localSearchFailures.map(({key, ...failure}) => <AuthoredReadFailure key={key} {...failure} noun="search results" />)}
-    {[...controller.searchFailures].filter(([source]) => set === undefined || (set === "Apparatus") === (source === "Lexical" || source === "Hybrid")).map(([source, failure]) => source === "Reference" && failure.error.code === "E_NOT_FOUND"
+    {block && controller.localSearchFailures.map(({key, ...failure}) => <AuthoredReadFailure key={key} {...failure} noun="search results" />)}
+    {[...controller.searchFailures].filter(([source]) => block !== (source === "Lexical" || source === "Hybrid")).map(([source, failure]) => source === "Reference" && failure.error.code === "E_NOT_FOUND"
       ? <Fact key={source} line={{ fact: "nothing in nexus matches that link." }} speak />
       : <Failed key={source} error={failure.error} noun={SOURCE_NOUNS[source] ?? "search results"}
         retry={isStaleBuild(failure.error) || failure.error.code === "E_INVALID_REQUEST" ? undefined
           : { run: () => controller.retry(source), busy: controller.retrying.has(source) }} />)}
-    {set !== "Apparatus" && controller.lookupGuidance !== null ? <div id={`${id}-guidance`}><Fact line={{ fact: controller.lookupGuidance }} speak /></div> : null}
-    {set === undefined && kind === "Pending" && !controller.groups.some(group => group.id === "Results" && group.rows.length > 0) ? <Ruling /> : null}
-    {set !== "Apparatus" && (kind === "Notice" || set === undefined && kind === "Empty") ? <Fact key={text} line={{ fact: text }} speak verbs={action === null ? undefined : [{ label: SEARCH_ACTION_LABELS[action], commandKey: `search ${action}`, busy: controller.retrying.size > 0, run: () => {
+    {block && controller.lookupGuidance !== null ? <div id={`${id}-guidance`}><Fact line={{ fact: controller.lookupGuidance }} speak /></div> : null}
+    {block && kind === "Notice" ? <Fact key={text} line={{ fact: text }} speak verbs={action === null ? undefined : [{ label: SEARCH_ACTION_LABELS[action], commandKey: `search ${action}`, busy: controller.retrying.size > 0, run: () => {
       if (action === "related") controller.retryRelated();
       else controller.retrySearch();
       back();
     } }]} /> : null}
-    {set === "Apparatus" || !blank ? null
+    {!block || !blank ? null
       : snapshot === null ? readFailure ? <Fact line={{ fact: "couldn’t load recent items." }} speak verbs={[{ label: "retry", commandKey: "retry recent", run: read }]} /> : <Ruling />
       : snapshot.entries.length === 0 ? <Fact line={{ fact: "items you open will appear here." }} /> : null}
   </section>;

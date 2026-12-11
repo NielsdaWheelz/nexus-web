@@ -21,13 +21,9 @@ import { cx } from "@/lib/ui/cx";
 import type { TargetActivationEvent } from "@/lib/ui/targetActivation";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { useLatestWorkspace, useWorkspaceStore } from "@/lib/workspace/store";
-import type { WorkspaceTargetActivationResult } from "@/lib/workspace/targetActivation";
+import type { WorkspaceTarget, WorkspaceTargetDisposition } from "@/lib/workspace/targetActivation";
 import AccountMenu from "./AccountMenu";
-import {
-  isAccountDestinationId,
-  NAV_RAIL,
-  type NavItem,
-} from "./navModel";
+import { isAccountDestinationId, NAV_RAIL } from "./navModel";
 import styles from "./AppNav.module.css";
 
 export default function AppNav() {
@@ -46,7 +42,7 @@ export default function AppNav() {
 
 function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const { unsettled } = useImportIntake();
-  const { state, activateWorkspaceTarget } = useWorkspaceStore();
+  const { state } = useWorkspaceStore();
   const latestWorkspace = useLatestWorkspace();
   const [indicator, setIndicator] = useState<{ top: number; height: number } | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -63,29 +59,22 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
     setIndicator(item ? { top: item.offsetTop, height: item.offsetHeight } : null);
   }, [section, collapsed]);
 
-  function keepSourceFocus(paneId: string) {
+  function openTarget(target: WorkspaceTarget, disposition: WorkspaceTargetDisposition, keepSourceFocus: boolean) {
     const workspace = latestWorkspace();
-    const focus = workspace.pendingPaneFocus;
-    if (focus?.paneId === paneId) workspace.claimPaneFocus(focus);
+    const result = workspace.activateWorkspaceTarget({ originPaneId: workspace.state.active_primary_pane_id, target, disposition });
+    if (result.kind !== "Cancelled" && (result.kind === "Unchanged" || keepSourceFocus)) {
+      const settled = latestWorkspace();
+      const focus = settled.pendingPaneFocus;
+      if (focus?.paneId === result.paneId) settled.claimPaneFocus(focus);
+    }
+    return result;
   }
 
-  function navigate(event: TargetActivationEvent, item: NavItem) {
-    let result = null as WorkspaceTargetActivationResult | null;
-    const handled = activateTargetLink({
-      event,
-      target: { href: item.href },
-      runtime: {
-        activateTarget: ({ target, disposition }) => {
-          return result = activateWorkspaceTarget({
-            originPaneId: state.active_primary_pane_id,
-            target,
-            disposition,
-          });
-        },
-      },
+  function navigate(event: TargetActivationEvent, href: string) {
+    activateTargetLink({
+      event, target: { href },
+      runtime: { activateTarget: ({ target, disposition }) => openTarget(target, disposition, disposition.kind === "Follow") },
     });
-    if (result && result.kind !== "Cancelled" && (result.kind === "Unchanged" || handled === "handled-default"))
-      keepSourceFocus(result.paneId);
   }
 
   const home = NAV_RAIL[0];
@@ -96,8 +85,8 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
           href={home.href}
           className={styles.brandLink}
           aria-label="Nexus — Home"
-          onClick={(event) => navigate(event, home)}
-          onKeyDown={(event) => navigate(event, home)}
+          onClick={(event) => navigate(event, home.href)}
+          onKeyDown={(event) => navigate(event, home.href)}
         >
           <AsterismMark className={styles.brandMark} />
           <span className={styles.brandText}>Nexus</span>
@@ -163,8 +152,8 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
                       className={cx(buttonClassName({}), styles.item)}
                       aria-label={item.label}
                       aria-current={active ? "page" : undefined}
-                      onClick={(event) => navigate(event, item)}
-                      onKeyDown={(event) => navigate(event, item)}
+                      onClick={(event) => navigate(event, item.href)}
+                      onKeyDown={(event) => navigate(event, item.href)}
                     >
                       <Glyph className={styles.icon} size={20} aria-hidden="true" />
                       <span className={styles.label}>{item.label}</span>
@@ -200,12 +189,7 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         />
         <AccountMenu
           activeId={accountActive ? section : null}
-          onNavigate={(target, disposition) => {
-            const workspace = latestWorkspace();
-            const result = workspace.activateWorkspaceTarget({ originPaneId: workspace.state.active_primary_pane_id,
-              target, disposition });
-            if (result.kind === "Unchanged") keepSourceFocus(result.paneId);
-          }}
+          onNavigate={(target, disposition) => openTarget(target, disposition, false)}
           renderTrigger={(trigger, accountMark) => (
             <Tooltip text="account" placement="right" openDelayMs={0}
               disabled={!collapsed}

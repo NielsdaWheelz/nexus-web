@@ -36,7 +36,7 @@ import {isAuthoredStorageFailure} from "@/lib/notes/runtime";
 import type {OutlineAnnotationCapability, OutlineController} from "@/lib/notes/outlineController";
 import {usePaneRuntime} from "@/lib/panes/paneRuntime";
 import {activateTargetLink, workspaceTargetHref} from "@/lib/panes/targetLinkActivation";
-import {type ConnectionMutation, type ResolvedConnection} from "@/lib/resourceGraph/links";
+import type {ResolvedConnection} from "@/lib/resourceGraph/links";
 import {FactRemovalsContext} from "@/lib/resourceGraph/useFactRemovals";
 import {hasAuthoredContent, parseResourceRef} from "@/lib/resourceGraph/resourceRef";
 import {resolveResourceItem} from "@/lib/resources/items";
@@ -63,17 +63,10 @@ import styles from "./ResourceOutline.module.css";
 import factualStyles from "./ResourceContent.module.css";
 
 type Item = Schema<"ResourceItemOut">;
-/** How the occurrence entered its branch: a local user link, a server fact, or a root.
- * The outline rendering a local link owns its unlink: execution, undo, focus, and any
- * failed commit's retry at the outline root, which outlives this row. */
-export type Incoming =
-  | {kind: "link"; linkId: string; parentLabel: string; unlink(): void | Promise<void>}
-  | {kind: "edge"; edge_id: string; origin: ResolvedConnection["origin"]; mutation: ConnectionMutation | null;
-    creation: ResolvedConnection["creation"]}
-  | null;
 type Shared = {
   occurrenceKey: string;
-  incoming: Incoming;
+  /** The rendering outline owns unlink, undo, focus and any failed commit's retry. */
+  incomingLink?: {linkId: string; parentLabel: string; unlink(): void | Promise<void>};
   connection?: ResolvedConnection;
   occurrenceLabel?: string;
   onChanged?: () => void;
@@ -81,7 +74,6 @@ type Shared = {
   /** The host shows this passage already: the row is its quote, with no provenance. */
   inSource?: boolean;
   resourceDetails?: ReactNode;
-  details?: ReactNode;
   rootProps?: Pick<HTMLAttributes<HTMLLIElement>, "hidden" | "style" | "className" | "aria-posinset" | "aria-setsize" |
     "onFocus" | "onBlur" | "onMouseEnter" | "onMouseLeave"> & {
     "data-active"?: boolean; "data-group"?: string; "data-margin-key"?: string; "data-window-key"?: string;
@@ -285,8 +277,8 @@ function AuthoredRow({resource, answered, excerptAlreadyRead, status, ...props}:
   }}/>;
 }
 
-function Occurrence({presentation, occurrenceKey, incoming, connection, onChanged, revalidate,
-  resourceDetails, details, rootProps, rowRef,
+function Occurrence({presentation, occurrenceKey, incomingLink, connection, onChanged, revalidate,
+  resourceDetails, rootProps, rowRef,
   historical = false, annotationFocusRequest = null, onAnnotationClose, openAnnotation, inRow = false, ...props}: Shared & {presentation: Presentation}) {
   const {ref, href, actionRef, external, missing, highlightId, owner} = presentation;
   const parsed = parseResourceRef(ref);
@@ -310,7 +302,7 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
   const outline = useContext(ResourceOutlineContext);
   const branch = useContext(ResourceBranch);
   const disclosureDisabled = outline?.viewLocked ?? false;
-  const enteringEdgeId = incoming?.kind === "link" ? incoming.linkId : incoming?.kind === "edge" ? incoming.edge_id : null;
+  const enteringEdgeId = incomingLink?.linkId ?? connection?.edge_id ?? null;
   const projection = classifyOutlineOccurrence({branch, targetRef: ref, edgeId: enteringEdgeId});
   const terminal = projection.kind === "reference";
   const childrenBranch = useMemo(() => enterOutlineOccurrence({branch, ref, target: {kind: "occurrence", key: occurrenceKey},
@@ -375,7 +367,7 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
   const embeddingOwner = useContext(OutlineEmbeddingOccurrence);
   const parentScope = useContext(ParentOutlineScope);
   const rememberScope = openScopes?.remember;
-  const enteringFact = incoming?.kind === "edge" ? incoming.edge_id : null;
+  const enteringFact = connection?.edge_id ?? null;
   useLayoutEffect(() => {
     if (open && hasChildren && rememberScope) rememberScope(occurrenceKey, {
       ref, label, owner: embeddingOwner, parent: parentScope, entering: enteringFact,
@@ -411,13 +403,13 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
   const noteHome = workspaceTargetHref(presentation.noteHome ?? null);
   if (noteHome && noteHome !== href && runtime) here.push({kind: "Destination", verb: "NoteHome",
     target: {originPaneId: runtime.paneId, target: {href: noteHome}}, beside: {href: noteHome}});
-  if (incoming?.kind === "link" && !historical) here.push({kind: "Available", verb: "UnlinkFrom",
-    word: `unlink from ${quoted(incoming.parentLabel)}`, run: () => incoming.unlink()});
-  if (incoming?.kind === "edge" && incoming.mutation && removals && writing !== null && !historical) {
+  if (incomingLink && !historical) here.push({kind: "Available", verb: "UnlinkFrom",
+    word: `unlink from ${quoted(incomingLink.parentLabel)}`, run: () => incomingLink.unlink()});
+  if (connection?.mutation && removals && writing !== null && !historical) {
     here.push(unsettled ? {kind: "Blocked", verb: "RemoveSuggestion", reason: busy ? "removing." : "it may not have gone through."}
-      : {kind: "Available", verb: "RemoveSuggestion", run: () => removeFact(removals, incoming.edge_id)});
+      : {kind: "Available", verb: "RemoveSuggestion", run: () => removeFact(removals, connection.edge_id)});
   }
-  const made = incoming?.kind === "edge" ? incoming.creation : null;
+  const made = connection?.creation;
   if (made && runtime) {
     const creation = made.message_id
       ? `/librarian?message=${made.message_id}`
@@ -484,8 +476,6 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
           {resourceDetails}
           {connection?.rationale ? <div className={styles.details}><MachineText variant="inline" origin={{label: "librarian"}}>
             {connection.rationale}</MachineText></div> : null}
-          {details}
-
         </div>
         <div className={styles.actions}>{hasMenu ? <OverflowMenuButton {...more} data-row-actions-control=""
           aria-label={`more actions for ${label}`}/> : null}

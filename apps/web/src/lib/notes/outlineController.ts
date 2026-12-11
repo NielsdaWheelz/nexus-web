@@ -2841,9 +2841,9 @@ export class OutlineController {
   }
   chrome(): ReadonlyMap<string, OutlineRowChrome> {
     return new Map([...this.rows.values()].filter(row => !row.root && !row.seed && !row.gap).map(row => [row.row_id, {row_id: row.row_id, ref: row.ref, resource: row.resource, kind: row.kind === "body" ? "note" : row.kind,
-      depth: row.depth, parent_id: row.parent_id, label: this.label(row), href: this.href(row), mirrors: this.mirrors(row),
-      parentRef: row.parent_ref, parentLabel: this.labelOf(row.parent_id), day: this.day(row), oversized: row.oversized === true,
-      childrenAvailable: this.canDisclose(row), returnLine: this.returnLine(row), read: this.branchRead(row.row_id), open: row.open, terminal: row.terminal, selected: this.selected.has(row.row_id),
+      label: this.label(row), href: this.href(row), mirrors: this.mirrors(row), parentRef: row.parent_ref, parentLabel: this.labelOf(row.parent_id),
+      day: this.day(row), oversized: row.oversized === true, childrenAvailable: this.canDisclose(row), returnLine: this.returnLine(row),
+      read: this.branchRead(row.row_id), open: row.open, terminal: row.terminal,
       touchDisclose: this.primaryWriting && this.structuralScope(row) === this.pending.root_id,
       workOwners: owners => this.workOwners.set(row.row_id, owners),
       annotation: row.resource?.kind === "highlight" && !row.oversized && !row.terminal && !this.filter.trim() ? this.annotation(row.row_id) : null,

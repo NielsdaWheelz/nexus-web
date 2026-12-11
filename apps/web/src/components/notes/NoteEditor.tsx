@@ -2609,7 +2609,7 @@ function EmbeddedWholeResource({resourceRef, scope, branch, atomic, inRow, onRev
     {!owned && !item && read.error !== null ? <AuthoredReadFailure {...read} noun="this item"/> : null}
     {owned || item ? atomic ? <ResourceLink item={owned ? authoredItem(owned, readingRef, localResourceHref(owned, {activationRef: readingRef})) : item!}/> : (
       <ResourceOutlineList scope={scope} ariaLabel="Embedded resource" branch={branch} onRevealRoot={onRevealRoot}>
-        <ResourceOutlineRow beforeCollapse={beforeCollapse} editable={false} inRow={inRow} incoming={null} defaultOpen={false} readingRef={readingRef}
+        <ResourceOutlineRow beforeCollapse={beforeCollapse} editable={false} inRow={inRow} defaultOpen={false} readingRef={readingRef}
           {...owned ? {resource: owned} : {item: item!}} occurrenceKey={scope}/>
       </ResourceOutlineList>
      ) : failure !== null ? <Failed error={failure} noun="embedded items" retry={{busy: loading, run: () => setAttempt(value => value + 1)}}/>

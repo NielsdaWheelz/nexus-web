@@ -209,7 +209,7 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
     onChapters={position => {
       const subject = currentSurface.current.playbackSubject;
       if (subject !== null) setPicker({ subject, kind: "Chapters", position });
-    }} onUpNext={openQueue} onOpened={opened} triggerRef={setMoreRef}
+    }} onUpNext={openQueue} runtime={linkRuntime} triggerRef={setMoreRef}
     returnFocusTo={() => returnFocus([moreRef.current])} className={styles.key} />;
 
   const playbackPanel = (surface: "Popup" | "Embedded") => loaded === null || preferences === null || playbackSubject === null ? null

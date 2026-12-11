@@ -277,7 +277,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
   const list = doc === null ? null : <>
     {showPlaced && state.annotations.length ? <ResourceOutlineList scope={`capture-highlights:${mediaId}`} ariaLabel="your highlights">
       {state.annotations.map(entry => entry.display ? <PreparedResourcesContext key={entry.ref} value={entry.display.resources}>
-        <ResourceOutlineRow resource={entry.display.projection} incoming={null} occurrenceKey={`capture-highlight:${entry.ref}`} occurrenceLabel="highlight" />
+        <ResourceOutlineRow resource={entry.display.projection} occurrenceKey={`capture-highlight:${entry.ref}`} occurrenceLabel="highlight" />
       </PreparedResourcesContext> : null)}
     </ResourceOutlineList> : null}
     {!showPlaced && unplaced.length ? <section aria-label="unplaced highlights">

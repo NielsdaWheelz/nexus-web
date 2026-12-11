@@ -1,6 +1,6 @@
 "use client";
 import * as Icon from "@/lib/ui/icons";
-import type { ReactNode, RefObject } from "react";
+import type { RefObject } from "react";
 import { Announcement } from "@/components/feedback/Announcement";
 import { Hold, useOutcome } from "@/components/feedback/Feedback";
 import CreateLibraryPanel from "@/components/switchboard/CreateLibraryPanel";
@@ -16,17 +16,14 @@ import type { NexusController } from "./useNexusController";
 import styles from "@/components/switchboard/Switchboard.module.css";
 
 /** A page's header: back and title. */
-function Header({ title, subtitle, onBack }: { title: string; subtitle?: ReactNode; onBack?: () => void; mobile: boolean }) {
+function Header({ title, onBack }: { title: string; onBack(): void }) {
   return (
     <header className={styles.header}>
-      {onBack ? (
-        <Button iconOnly icon={<Icon.Left />} className={styles.iconButton} aria-label="back" onClick={onBack} />
-      ) : null}
+      <Button iconOnly icon={<Icon.Left />} className={styles.iconButton} aria-label="back" onClick={onBack} />
       <div className={styles.heading}>
         <h2 tabIndex={-1} data-switchboard-heading>
           {title}
         </h2>
-        {subtitle ? <p>{subtitle}</p> : null}
       </div>
     </header>
   );
@@ -44,11 +41,7 @@ function Page({ controller, mobile, scrollRef }: { controller: NexusController; 
       const text = page.kind === "ChooseCreate" ? page.draft : page.query;
       return (
         <section className={styles.page}>
-          <Header
-            title={page.kind === "ChooseCreate" ? "create" : "browse"}
-            onBack={controller.back}
-            mobile={mobile}
-          />
+          <Header title={page.kind === "ChooseCreate" ? "create" : "browse"} onBack={controller.back} />
           {text ? <p className={styles.textPreview}>{text}</p> : null}
           <div className={styles.choices}>
             {controller.choices.map((row) => {
@@ -83,7 +76,7 @@ function Page({ controller, mobile, scrollRef }: { controller: NexusController; 
       );
     }
     case "CaptureWriting":
-      return <CaptureWriting page={page} controller={controller} mobile={mobile} />;
+      return <CaptureWriting page={page} controller={controller} />;
     case "CreateLibrary":
       return (
         <CreateLibraryPanel
@@ -110,7 +103,7 @@ export default function NexusPages({ controller, mobile, scrollRef }: { controll
 }
 
 /** Retain the words and the same local command until the writer acknowledges them. */
-function CaptureWriting({ page, controller, mobile }: { mobile: boolean; page: Extract<NexusPage, { kind: "CaptureWriting" }>; controller: NexusController }) {
+function CaptureWriting({ page, controller }: { page: Extract<NexusPage, { kind: "CaptureWriting" }>; controller: NexusController }) {
   const copy = useCopyFeedback(page.text);
   const { say } = useOutcome();
   const throwLater = useThrowLater();
@@ -125,7 +118,7 @@ function CaptureWriting({ page, controller, mobile }: { mobile: boolean; page: E
   });
   return (
     <section className={styles.page}>
-      <Header title={pageTitle ? "new page" : "note to today"} onBack={controller.back} mobile={mobile} />
+      <Header title={pageTitle ? "new page" : "note to today"} onBack={controller.back} />
       <p>{page.text}</p>
       <Button aria-busy={running || undefined} aria-disabled={page.submit.kind !== "Retryable" || undefined} onClick={retry}>retry</Button>
       {atRisk ? <Hold id={page.id} attempt={failed?.failures} risk line={{ fact: pageTitle ? "this page isn’t saved yet." : "this note isn’t saved yet." }} verbs={[
