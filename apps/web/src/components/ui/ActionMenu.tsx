@@ -14,6 +14,7 @@ import { createPortal, flushSync } from "react-dom";
 import { isStaleBuild } from "@/lib/api/client";
 import { useNavigationIdentity } from "@/lib/host/policy";
 import { useMobileChromeHold } from "@/lib/mobileShell/chrome";
+import { readNativeKeyboardVisibility } from "@/lib/native/client";
 import {
   activateDescriptor,
   projectActionControlState,
@@ -75,7 +76,11 @@ type Invocation = {
   readonly geometry: readonly number[] | null;
   readonly preparedMeaning: string | null;
   readonly preparedGeometry: readonly number[] | null;
-  readonly admission: { phase: "Focus" | "Settling" | "Ready"; timer: ReturnType<typeof setTimeout> | null } | null;
+  readonly admission: {
+    phase: "Focus" | "Settling" | "Ready";
+    timer: ReturnType<typeof setTimeout> | null;
+    readonly quietMs: 0 | typeof MOBILE_ADMISSION_QUIET_MS;
+  } | null;
   readonly side: "above" | "below" | null;
 };
 
@@ -308,7 +313,11 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
       subject: session.subjectKey, title: session.title, mobile: session.mobile, pathname: session.pathname, edge,
       viewport: session.viewport, touch: session.touch, attempt, visible: false, failed: false,
       meaning: null, geometry: null, preparedMeaning: null, preparedGeometry: null, side: null,
-      admission: mobile ? { phase: "Focus", timer: null } : null,
+      admission: mobile ? {
+        phase: "Focus", timer: null,
+        quietMs: readNativeKeyboardVisibility() === false && !isEditableTarget(document.activeElement)
+          ? 0 : MOBILE_ADMISSION_QUIET_MS,
+      } : null,
     });
     if (attempt && source.kind === "Prepared") {
       attempt.timer = setTimeout(() => fail(attempt, null), Math.max(0, attempt.expires - performance.now()));
@@ -338,7 +347,7 @@ export function ActionMenuInvocation({ source, session, placement = "below", ali
       if (current.current?.admission !== admission) return;
       admission.phase = "Ready";
       checks.current.publish();
-    }, MOBILE_ADMISSION_QUIET_MS);
+    }, admission.quietMs);
   };
   const stable = () => {
     const active = current.current;
