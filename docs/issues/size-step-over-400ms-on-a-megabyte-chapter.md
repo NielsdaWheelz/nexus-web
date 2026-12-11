@@ -41,7 +41,9 @@ the unprofiled pairs reproduced fast and slow steps on the same build. the faste
 
 raw trace, both cdp time domains, per-sample unit cpu counters and the five pairs are in the size review's `green/review-3` evidence.
 
-with highlight gates, a 4,898-element port restyle on the megabyte chapter resolves 14,693 pseudo styles and takes 254 ms of renderer thread time with yellow marks, compared with 2 and 143 ms unmarked. opening find alongside those marks raises the same restyle to 24,489 pseudo styles and 306 ms in the emulator traces under `~/.local/state/nexus-web/reader/highlight-cost/green/campaign/`.
+on the android 16 emulator with webview 133, five interleaved megabyte size-step pairs per direction all exceeded 400 ms. the cold wall median and range were 1,007 ms (900–1,127) on main and 591 ms (583–617) with the gate. the warm figures were 811 ms (784–1,182) and 534 ms (522–586).
+
+in single 4,898-element port-restyle samples, yellow marks took 489 ms of renderer thread time on main and 254 ms with the gate, which resolved 14,693 pseudo styles. yellow with find took 461 and 306 ms respectively, with 24,489 pseudo styles behind the gate. the unmarked gated control resolved 2 in 143 ms. the emulator traces are under `~/.local/state/nexus-web/reader/highlight-cost/green/campaign/`.
 
 **owner.** none yet: it needs a design, with reader-position, which owns the port. two shapes are open. blocks inside a unit skip their own layout off screen, by containment with a remembered size, and the port's owner holds the place while the estimates settle. or a long chapter is cut into several units, which changes addresses and what a selection may cross.
 

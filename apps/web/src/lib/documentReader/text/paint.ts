@@ -65,6 +65,7 @@ export function createPainter(
 ): Painter {
   const id = `reader${(instances += 1)}`;
   const near = new Set<string>();
+  const paints = new Set<string>();
   const painted = new Map<string, readonly string[]>();
   const index = new Map<string, Map<Node, Piece[]>>();
   const noteBindings = new Map<string, Map<HTMLAnchorElement, NoteBinding>>();
@@ -234,7 +235,7 @@ export function createPainter(
         ? activePassage.anchor
         : null;
       inspection = sourceInspection?.identity === identity ? sourceInspection : null;
-      const paints = new Set((decorations?.marks ?? []).flatMap(mark => mark.anchor.kind === "text" ? [`hl-${mark.color}`, "hl-hover", "hl-focus"] : []));
+      for (const mark of decorations?.marks ?? []) if (mark.anchor.kind === "text") paints.add(`hl-${mark.color}`).add("hl-hover").add("hl-focus");
       if (passage) paints.add("hl-hover").add("hl-focus");
       if (inspection?.anchors.some(anchor => anchor.kind === "text")) paints.add(inspection.precision === "exact" ? "source-inspection" : "source-inspection-coarse");
       const value = [...paints].sort().join(" ");
