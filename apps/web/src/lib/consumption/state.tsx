@@ -28,7 +28,6 @@ import { ProgressPreparationError, PROGRESS_PREPARATION_FACT } from "@/lib/consu
 import { invalidateReads, publishChange } from "@/lib/api/changes";
 import type { ApiJson } from "@/lib/api/wire";
 import { remoteReady } from "@/lib/native/admission";
-import type { CollectionTarget } from "./api";
 import { observeConsumption, type EpisodeConsumptionObservation } from "./listening";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
 
@@ -64,12 +63,8 @@ export async function withProgressFence<T>(mediaIds: readonly string[], write: (
 
 export interface ConsumptionUndo {
   readonly commandKey: string;
-  readonly target: { kind: "Media"; mediaId: string } | CollectionTarget;
-  readonly title: string;
-  readonly actionLabel: string;
+  readonly subject: `${"media" | "library" | "feed"}:${string}`;
   readonly appliedState: "finished" | "unread";
-  readonly scopeLabel: string | null;
-  readonly changedCount: number;
   readonly phase: "Available" | "Sending" | "Unconfirmed";
 }
 
@@ -104,8 +99,7 @@ function createConsumptionCommands(
   const publish = () => {
     snapshot = {
       undoItems: [...entries.values()].map<ConsumptionUndo>(entry => ({ commandKey: entry.commandKey,
-        target: { kind: "Media", mediaId: entry.mediaId }, title: entry.title, actionLabel: "Undo finish", appliedState: "finished",
-        scopeLabel: null, changedCount: 1, phase: entry.status === "Offered" ? "Available" : entry.status })),
+        subject: `media:${entry.mediaId}`, appliedState: "finished", phase: entry.status === "Offered" ? "Available" : entry.status })),
       holds: [...entries.values()].flatMap((entry): HeldWrite[] => entry.unconfirmed === 0 ? [] : [{
         key: entry.commandKey, occurrence: entry, attempt: entry.unconfirmed - 1,
         line: { fact: `not sure undoing “${entry.title}” saved.`, reason: UNKNOWN_OUTCOME_REASON },

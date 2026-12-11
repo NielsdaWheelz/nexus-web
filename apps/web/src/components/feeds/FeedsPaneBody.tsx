@@ -25,7 +25,8 @@ import { useServerValue, type Visit } from "@/lib/api/serverState";
 import { requirePaneRuntime, usePaneIsActive, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { admissionReason, BLOCKED_COPY } from "@/lib/actions/command";
-import { quoted, verbDefinition } from "@/lib/menus/catalog";
+import { verbDefinition } from "@/lib/menus/catalog";
+import { feedLibraryRemoval } from "@/lib/feeds/libraryRemoval";
 import { remoteReady } from "@/lib/native/admission";
 import {
   matchesPaneFilterQuery,
@@ -252,15 +253,10 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
         ariaLabel={`subscribed ${noun}`}
         anchorKey={text}
         renderRow={library !== null && !library.is_default ? props => {
-          const label = { verb: "RemoveFromLibrary", word: `remove from ${quoted(library.name)}…` } as const;
-          const reason = !ctx.online ? admissionReason() : blocked !== null ? BLOCKED_COPY[blocked]
-            : library.can_add_content ? null : "a library admin must remove this subscription.";
-          return <CollectionRow {...props} occurrenceActions={[reason !== null ? { ...label, kind: "Blocked", reason } : {
-            ...label, kind: "Available", run: ({ opener, returnFocus }) => ctx.overlays.open({
-              kind: "UnsubscribeFeed", feedId: props.row.id, feedKind: kind, title: props.row.title.text,
-              libraryId: library.id, successFocus: props.afterRemoval,
-            }, { anchor: () => opener, returnFocusFallback: returnFocus }),
-          }]} />;
+          const reason = !ctx.online ? admissionReason() : blocked === null ? undefined : BLOCKED_COPY[blocked];
+          return <CollectionRow {...props} occurrenceActions={[feedLibraryRemoval(ctx.overlays.open,
+            { id: props.row.id, kind, title: props.row.title.text },
+            { id: library.id, name: library.name, canRemove: library.can_add_content }, reason, props.afterRemoval)]} />;
         } : undefined}
         empty={<Fact line={{ fact: emptyTitle }} verbs={text ? undefined
           : filtered ? [{ label: "clear filters", commandKey: "clear podcast filters", run: () => replaceView({ filter: null, library_id: null }) }]

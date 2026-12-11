@@ -110,9 +110,7 @@ export function verbs(subject: Subject, device: Device): Menu | null {
     case "Contributor":
     case "OracleReading": {
       const ref = `${thing.kind === "Contributor" ? "contributor" : "oracle_reading"}:${thing.id}`;
-      const { title } = subject.head;
-      add("Chat", { kind: "Resource", ref, title, act: "Chat" }, device.admissionReason);
-      add("Share", { kind: "Resource", ref, title, act: "Share" }, device.admissionReason);
+      resourceRows(add, ref, subject.head.title).chatAndShare(device.admissionReason);
       break;
     }
     case "Authored": authoredChoices(thing, subject.head.title, device, add, block); break;
@@ -152,7 +150,7 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
   const remote = online ? undefined : offline;
   const control = (intent: MediaIntent, reason?: string) => add(intent.verb, { kind: "Media", thing, ...intent }, reason);
   const id = summary.media_id;
-  const resource = resourceRows(add, `media:${id}`, summary.title);
+  const { choose: resource, review, chatAndShare } = resourceRows(add, `media:${id}`, summary.title);
   const playbackReason = busyReason(device, "Playback", undefined);
   const play = () => control({ verb: playback }, playbackReason);
   if (summary.can_play) {
@@ -179,16 +177,15 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
 
   const progress = episode ? episodeProgress : documentProgress;
   control({ verb: progress.mark[summary.consumption.state] }, busyReason(device, "Consumption", remote));
-  undoRows(device, "Media", id, progress.undo, resource, remote);
+  undoRows(device, `media:${id}`, progress.undo, resource, remote);
   lecternRow(device.lectern, (verb, control) => resource(verb, { act: "Lectern", id, control }), block);
   resource("Libraries", { act: "MediaLibraries", id }, remote);
   if (facts.feed_entry === "NotInAll" && episode) control({ verb: "AddToAll" }, busyReason(device, "AddEpisodeToAll", remote));
 
   addPins(`media:${id}`, summary.title, device, facts.downloadable ? { selection: pinSelection(summary.media_kind), blocked: null } : null, add);
 
-  resource("Chat", { act: "Chat" }, remote);
-  resource("Share", { act: "Share" }, remote);
-  resource("Metadata", { act: "Review", overlay: { kind: "Metadata", subject: { kind: "Media", mediaId: id, jobId: null } } }, remote);
+  chatAndShare(remote);
+  review("Metadata", { kind: "Metadata", subject: { kind: "Media", mediaId: id, jobId: null } }, remote);
   if (facts.source_url) resource("OpenSource", { act: "OpenLink", id: "OpenSource", href: facts.source_url,
     invalid: "couldn’t open this source." });
   if (facts.has_file) control({ verb: "DownloadOriginal" }, remote);
@@ -208,6 +205,6 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
   }
   if (facts.progress_resettable) control({ verb: "ResetProgress" }, busyReason(device, "ResetProgress", remote));
   if (facts.feed_entry === "InAll")
-    resource("RemoveFromAll", { act: "Review", overlay: { kind: "RemoveFeedEntry", mediaId: id, title: summary.title } }, remote);
+    review("RemoveFromAll", { kind: "RemoveFeedEntry", mediaId: id, title: summary.title }, remote);
   if (facts.feed_entry === "None") control({ verb: "RemoveFromNexus" }, facts.can_delete ? busyReason(device, "RemoveMedia", remote) : "only its owner can remove it.");
 }

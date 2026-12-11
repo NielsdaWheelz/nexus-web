@@ -52,7 +52,7 @@ export default function CollectionConsumptionDialog({ selection, desiredState, t
   const reviewing = source.status === "loading" || (source.status === "ready" ? source.refreshing : source.retrying);
   const submit = () => {
     if (!armed || source.status !== "ready") return;
-    const outcome = ctx.consumption.submitCollection({ title: source.data.label, scopeLabel,
+    const outcome = ctx.consumption.submitCollection({ title: source.data.label,
       request: { target, desired_state: desiredState, items: source.data.items } });
     if (outcome === "Started") onClose();
   };

@@ -1,4 +1,5 @@
 import type { ActionId } from "@/lib/actions/command";
+import type { ReviewOverlay } from "@/lib/actions/ResourceActionsProvider";
 import type { CollectionTarget } from "@/lib/consumption/api";
 import type { VerbId } from "./catalog";
 import type { ResourceIntent } from "./perform/command";
@@ -9,26 +10,24 @@ export function busyReason({ busy }: Pick<Device, "busy">, action: ActionId, rea
 }
 
 export function resourceRows(add: AddRow, ref: string, title: string) {
-  return (verb: VerbId, intent: ResourceIntent, reason?: string, key?: string) =>
+  const choose = (verb: VerbId, intent: ResourceIntent, reason?: string, key?: string) =>
     add(verb, { kind: "Resource", ref, title, ...intent }, reason, key);
+  return {
+    choose,
+    review: (verb: VerbId, overlay: ReviewOverlay, reason?: string) => choose(verb, { act: "Review", overlay }, reason),
+    chatAndShare(reason?: string) {
+      choose("Chat", { act: "Chat" }, reason);
+      choose("Share", { act: "Share" }, reason);
+    },
+  };
 }
 
-type AddResource = ReturnType<typeof resourceRows>;
+type ResourceRows = ReturnType<typeof resourceRows>;
 type StateWords = Readonly<Record<Device["undo"][number]["appliedState"], VerbId>>;
-type UndoTarget = Device["undo"][number]["target"];
-
-function undoId(target: UndoTarget): string {
-  switch (target.kind) {
-    case "Media": return target.mediaId;
-    case "Library": return target.library_id;
-    case "Feed": return target.feed_id;
-  }
-}
-
-export function undoRows({ undo }: Device, kind: UndoTarget["kind"], id: string, words: StateWords,
-  add: AddResource, reason: string | undefined) {
+export function undoRows({ undo }: Device, subject: Device["undo"][number]["subject"], words: StateWords,
+  add: ResourceRows["choose"], reason: string | undefined) {
   for (const item of undo) {
-    if (item.target.kind === kind && undoId(item.target) === id)
+    if (item.subject === subject)
       add(words[item.appliedState], { act: "Undo", key: item.commandKey },
         item.phase === "Sending" ? "in progress." : reason, item.commandKey);
   }
@@ -40,9 +39,9 @@ export const documentCollectionWords = {
 } as const;
 
 export function collectionRows(target: CollectionTarget, title: string, words: StateWords,
-  add: AddResource, reason: string | undefined) {
+  review: ResourceRows["review"], reason: string | undefined) {
   const selection = target.kind === "Feed" ? { ...target, state: "all" as const } : target;
   for (const desiredState of ["finished", "unread"] as const)
-    add(words[desiredState], { act: "Review", overlay: { kind: "CollectionConsumption", selection, desiredState, title } }, reason);
-  add("AddUnfinishedToLectern", { act: "Review", overlay: { kind: "AddUnfinishedToLectern", target, title } }, reason);
+    review(words[desiredState], { kind: "CollectionConsumption", selection, desiredState, title }, reason);
+  review("AddUnfinishedToLectern", { kind: "AddUnfinishedToLectern", target, title }, reason);
 }

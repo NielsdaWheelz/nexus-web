@@ -15,6 +15,6 @@ export function feedLibraryRemoval(
     ...label, kind: "Available", run: origin => open({
       kind: "UnsubscribeFeed", feedId: feed.id, feedKind: feed.kind, title: feed.title,
       libraryId: library.id, successFocus: afterRemoval,
-    }, { anchor: () => origin.opener, returnFocusFallback: origin.returnFocus, positionRect: origin.menuRect }),
+    }, { anchor: () => origin.opener, returnFocusFallback: origin.returnFocus }),
   };
 }

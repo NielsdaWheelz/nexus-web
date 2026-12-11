@@ -8,6 +8,7 @@ import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 import { highlightSourceHref, localResourceHref, routeFor } from "@/lib/resources/localResource";
 import type { WorkspacePaneEntry } from "@/lib/workspace/targetActivation";
 import { VERBS, type VerbId } from "./catalog";
+import { resourceRows } from "./collection";
 import type { HereChoice } from "./subject";
 import type { AddRow, BlockRow, Device } from "./verbs";
 
@@ -77,8 +78,7 @@ export function authoredChoices(thing: AuthoredThing, title: string, device: Dev
     remove("DeleteHighlight");
     return;
   }
-  add("Chat", { kind: "Resource", ref, title, act: "Chat" }, device.admissionReason);
-  add("Share", { kind: "Resource", ref, title, act: "Share" }, device.admissionReason);
+  resourceRows(add, ref, title).chatAndShare(device.admissionReason);
   if (resource?.kind === "page") {
     edit("EditTitle", { kind: "EditPageTitle", pageId: id });
     remove("DeletePage");
