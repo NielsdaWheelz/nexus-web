@@ -1,7 +1,5 @@
-# local authored search rows still lack their own actions
+# installed search owner verification
 
-search has authoritative local page, note, and highlight records, but the local result row has no menu. the draft carries the library and message action records through their existing readers. focused checks pass for both. their signed browser and android cases are pending.
+search binds its local page, note, and highlight results to the shared authored owner, and carries library and message facts through their existing readers. the signed desktop and touch cases at `ce13af856` verified authored edit and removal against the exact note, with the signed deletion receipt, and the library and message cases. android verified stale media and both installed library and feed repetitions. the installed library and feed receipts preserve the old face and apply on the next open in the same document. the installed note and message proofs remain under test.
 
-bind the local result to its rendered authored record, the shared authored command owner and the store's passive wake. an occurrence's navigation and link identity remain distinct from its action owner.
-
-resolve this when a cold search open has the same own rows as the corresponding library, authored, or message surface, the actions use the exact principal, and a second tab's changes appear on the next open without a menu mutation or legacy actions read. verify the required browser and android runs and count the integrated cutover against its caps.
+resolve this when installed search opens the owned menu on cold entry and after the second reader changes the record, chooses the action on the exact principal, and issues no retired actions request. the integrated count has [its own issue](menus-adoption-budget.md).
