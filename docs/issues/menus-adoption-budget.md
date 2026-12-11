@@ -21,3 +21,5 @@ at `ebdcc0a92`, one feed admission query replaces the two chooser-only reads. th
 at `f3ea66470` on merged k `4cb1a7a97`, the live menu face owns focus and outside presses. the scoped count is 435 decisions and 2,265 code lines, 135 and 315 above the caps. the raw diff removes 2,811 client and 430 server lines. the rebase carried main's footnote note-home link into the shared menu, including its native anchor motions.
 
 at `20cc349b0`, the server removes 451 lines after sharing feed import admission and deleting the retired lectern query. the client removes 2,803 lines after guarding the passage link chooser until authored storage is ready. the remaining raw client gap is 204 lines. the scoped menu counts stand at 435 and 2,265.
+
+at `71fa06b00`, the bounded modal lifetime, honest audio readiness, explicit settings focus return and single drawing control leave 436 decisions and 2,252 code lines. the raw diff from `4cb1a7a97` removes 2,828 client and 451 server lines. the hard gaps are 136 decisions, 302 scoped lines and 179 raw client lines.
