@@ -26,7 +26,8 @@ under `~/.local/state/nexus-web/reader/running-head/red/qualification/`.
 
 a cold open at phone width resumed one chapter late in this measurement.
 its scope is unknown. the emulator, desk width, a second book and a bisect
-remain untried for this defect.
+remain untried for this defect. (2026-12-11: the emulator, desk 1440 and a second
+book were tried below; a bisect and a depth sweep remain.)
 
 ## the position's measurement, 2026-12-11
 
@@ -36,15 +37,18 @@ paragraph 10 on the android 16 emulator, 8.12 on desk chromium 156 at 390 × 844
 8.7 at 1440 × 900. that is 27 of 27 valid probes: 10 of 10, 10 of 10 and 7 of 7. the
 other three 1440 runs hit-tested a second reader pane left from earlier runs. the
 evidence is `~/.local/state/nexus-web/reader/position-0-measure/` (`a/runs/emulator-deep-*`,
-`desk-deep390-*`, `desk-deep1440-*`; `sha256sums` beside them).
+`desk-deep390-*`, `desk-deep1440-*`; `sha256sums` at its root). the error is 16
+paragraphs on the emulator, 18 at desk 390 and 13 at desk 1440.
 
 each open made one restore write per pane, and nothing else wrote. one scroll
 anchoring shift followed the write when the running head's inset went from 60 to
 112 px: −57 px on the emulator, −163 px at desk 390. it is small and is not the
-cause; the eighteen-paragraph error has no movement to show it. the target's stale
+cause; the paragraph error has no movement to show it. the target's stale
 rect sat on the reading line (+0 to +1 px) with `checkVisibility` false on the
-emulator and at desk 390; the 1440 probe did not record either. desk 390 had both
-literata faces before the restore and still failed, so a late face is not needed.
+emulator and at desk 390; the 1440 probe did not record either. in these runs both
+literata faces arrived after the restore's write and after it settled (desk 390: 137
+to 251 ms after the write); the first reproduction above had both loaded and still
+failed, so a late face is not needed.
 
 the target unit collapses from its rendered height to its estimate. rendered (chapter
 8 standing in): 18,063 px on the emulator, 19,332 at desk 390, 19,424 at desk 1440;
@@ -77,4 +81,7 @@ this is fixed in its own small pull request before the position's pr 2 begins, s
 pr 2's journeys land on painted text.
 
 resolved when a cold open paints the saved paragraph on the reading line,
-proved by hit-testing a painted glyph.
+proved by hit-testing a painted glyph, with a target past its unit's estimated
+height: the second book at 7.40, ten cold opens each on the emulator, desk 390 and
+desk 1440 with one reader pane, ten of ten each. the first reproduction's 6.37 is a
+second case; whether it lies past its unit's estimate is not known.

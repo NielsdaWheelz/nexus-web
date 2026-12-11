@@ -8,9 +8,9 @@ on desk chromium 156 at 390 × 844, unthrottled, reloading a reader at a saved p
 
 ## what was not measured
 
-only reload and cold launch were timed. an open inside the running app, a pane switch and a resolved link press were not. the clock stopped at the last port movement, not at "usable", and nothing timed when the reader first answered a gesture. the runs were traced (style and timeline categories on) on a local lab with host load average about 8 and cpu pressure 13-21%, so the figures are indicative. the emulator's figures (4,556 ms cold, 2,423 ms warm) and every figure at four times throttle do not test rule 14: the emulator is not a handset and rule 14 sets no throttle.
+only reload and cold launch were timed. an open inside the running app, a pane switch and a resolved link press were not. the clock stopped at the last port movement, not at "usable", and nothing timed when the reader first answered a gesture. the runs were traced (style and timeline categories on) on a local lab with host load average about 7 to 8 and cpu pressure 5 to 17%, so the figures are indicative. the emulator's figures (4,556 ms cold, 2,423 ms warm) and every figure at four times throttle do not test rule 14: the emulator is not a handset and rule 14 sets no throttle.
 
-evidence: `~/.local/state/nexus-web/reader/position-0-measure/a/runs/desk-C-cold-*`, `desk-C-warm-*`, and `a/analysis/summary.json`; `sha256sums` beside them.
+evidence: `~/.local/state/nexus-web/reader/position-0-measure/a/runs/desk-C-cold-*`, `desk-C-warm-*`, and `a/analysis/summary.json`; `sha256sums` at the evidence root. the nearest older record is [a cap-sized article takes seconds to open](cap-sized-article-takes-seconds-to-open.md), one large article against the same rule.
 
 ## resolved when
 
