@@ -10,4 +10,4 @@ through its activation href and a visit-addressed entry. the implementation is
 changing that policy belongs to global resource actions, not a sidebar-specific
 delete command or a stale focus-history workaround.
 
-investigate whether delete should require resource navigation. prove resolved with an explicit global-action focus contract across that visit transition. verify local same-visit unlink separately. no mocks or auth bypass were used.
+the integrated authored choice captures the exact highlight operation and invokes it from the original visit. the chooser's focus return follows the shared opener and row contract. confirm the signed sidebar preserves its visit and returns focus after the removed row leaves. verify local same-visit unlink separately. no mocks or auth bypass were used in the original observation.

@@ -295,6 +295,8 @@ the host is a reducer, `step(state, event) → {state, effects}`. it replaces si
   - the server's authority checks.
   - the local commit of authored verbs, which is the authored store's own protocol.
 
+the installed kernel at `8129edabd` passed both journey 7 emulator repetitions on macbook, api 35 with webview `124.0.6367.219`. the five warm taps first hit-tested in frame one, at most 48.5 ms from input. the five warm holds hit-tested by frame two, at most 65.0 ms after the hold deadline. the signed input witnesses, apk digest, results and cleanup are in `k-qualification-8129edabd/native-steady-title-output` on macbook. the runner removed the owned device, listeners and lab before reopening the output hashes.
+
   `WordsHold` and `Still` hold by the design's construction. their mutations show each property is sensitive to its guard, which is the point.
 
 ## contracts
