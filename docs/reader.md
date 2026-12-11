@@ -40,11 +40,11 @@ the fore-edge plan (`fore-edge/2-instrument`) claims a turn after page 4 and bef
 | `lib/documentReader/scrollport.ts` | 7, 8 | 2 | — | fore-edge/1-return, fore-edge/2-instrument |
 | `lib/documentReader/runtime.ts` | 7 | 2 | — | — |
 | `lib/documentReader/DocumentReader.tsx` | 3, 4, 6 | 2 | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
-| `lib/documentReader/pdf/PdfSurface.tsx` | 3 | 2 | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk, reader/running-head |
+| `lib/documentReader/pdf/PdfSurface.tsx` | 3 | 2 | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
 | `lib/documentReader/documentReader.module.css` | 2, 3, 4, 6, 8 | — | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
 | `media/[id]/MediaPaneBody.tsx` | 2, 4, 6, 7 | 2, 3, 6 | — | apparatus/3-entries, apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk, feat/footnotes |
 | `x/captures/[id]/CapturePaneBody.tsx` | 4, 7 | 2, 3, 6 | — | — |
-| `media/[id]/chrome.tsx` | 2, 3, 4 | — | — | reader/running-head |
+| `media/[id]/chrome.tsx` | 2, 3, 4 | — | — | — |
 | `settings/reader/SettingsReaderPaneBody.tsx` | 2, 3, 4 | — | — | — |
 | `media/[id]/Transcript.tsx`, `media.module.css` | 6; 4 | — | — | — |
 | `app/s/PublicShareReader.tsx` | 3, 4 | 2, 3 | 5 | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |

@@ -133,6 +133,7 @@
 
 .pageTotal {
   overflow: hidden;
+  padding-inline-end: 0.1em;
   text-overflow: ellipsis;
 }
 
@@ -194,6 +195,15 @@
 @container running-head (inline-size < 23.5rem) {
   .pageWord {
     display: none;
+  }
+
+  .pageTotal {
+    flex-shrink: 0;
+    max-inline-size: calc(100% - var(--control-min-size) - var(--space-1));
+  }
+
+  .zoomState {
+    inline-size: calc(6ch + var(--space-2));
   }
 
   .pageSteps::before {

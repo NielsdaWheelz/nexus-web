@@ -114,7 +114,7 @@ export interface PaneChrome {
   readonly titleRole?: "Pointer";
   readonly header?: PaneHeaderPublication;
   readonly views?: PaneViews;
-  /** The shell draws this after the view row and above the query controls. */
+  /** The phone's outlet after the view row and above the query controls. */
   readonly head?: { readonly label: string; readonly content: ReactNode };
   readonly drawing?: PaneDrawing;
   readonly primaryAction?: PanePrimaryAction;

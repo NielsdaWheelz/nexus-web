@@ -174,6 +174,12 @@ per pr: red on the baseline, green, refactor with line and branch counts, photog
 | one delete statement stays in the device schema | it runs at every store open, on both hosts, and finds nothing after the first. removing it would strand a device upgraded across the gap |
 | inside a book or an essay `k` is the cursor's | it no longer pauses there, as space already does not. in a talk and a pdf it still does |
 | a pdf does not turn | its keys scroll natively and a tap toggles chrome, as now: it has no lines to carry |
+| pdf landings and the page label share 2 css px | while scrolling the label changes up to 2 px early, and changes back when the next page's top leaves that tolerance |
+| the pdf zoom box gives way on narrow phones, then the page field can shrink to its control minimum | at 360–366 px the total fits four digits and can ellipsize at five |
+| an out-of-range pdf entry grows the running head | its message moves the paper down 21 px on a phone, as on a desk |
+| page entry returns focus to the pdf port | the port shows its focus ring until the next tap |
+| the pdf field selects its page number | android raises its selection toolbar and handles over the row |
+| the phone's header and running head retreat together | while shown they cover 112 px of a 360 px landscape viewport |
 | a text with no sections has no folio | it has no running head today and gets none |
 | the folio's percent is gone | minutes replace it; the section gauge still shows progress |
 | hyphenation follows the device class, not the column | a narrow desk pane rags without it |

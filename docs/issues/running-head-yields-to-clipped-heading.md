@@ -3,7 +3,7 @@
 on a coarse-pointer phone, the title can yield while almost all of its matching
 heading is behind pane chrome. neither copy is then readable at rest.
 
-reachable on a phone again with this restoration, after the outlet was absent from `588fc79b5` until this pull request.
+the 2026-12-10 restoration of the phone's running head made this reachable again after `588fc79b5` removed the outlet.
 
 at `68836fa2f`, chromium lab `20261112-231342-4a8321427af7`, 320px viewport:
 the visible band starts at y113; the heading's glyph range spans
