@@ -4,7 +4,8 @@
 \* layout while a claim settles is not modelled: rule 11's settling clause is unchecked.
 \* a layout change holds a place and every movement retires it. with AnchorFresh holding, ApplyLayout never moves the place, so a
 \* model whose ApplyLayout re-reads the place is this one without the check. having no pixels, the model cannot tell a held place
-\* that is dropped from one that follows the port. the code must make it follow; journey 9's fling case checks that.
+\* that is dropped from one that follows the port. journey 4 fails a held place that stays behind; nothing yet fails one that
+\* is dropped (docs/issues/reader-layout-change-fights-a-fling.md).
 EXTENDS Naturals
 CONSTANTS Places, Acts,
           Resettle,        \* a restored session offers its address target as a fresh link (store.tsx:218-225 today)
