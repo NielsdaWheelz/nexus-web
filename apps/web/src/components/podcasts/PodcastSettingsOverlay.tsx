@@ -20,18 +20,20 @@ import { getFeedDetail, type FeedDetail } from "@/lib/feeds/api";
 import { type PodcastSettings } from "@/lib/podcasts/api";
 import { usePodcastSettingsSave } from "@/lib/podcasts/usePodcastSettingsSave";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
-import type { Layer } from "@/lib/ui/overlay";
+import type { Layer, ReturnFocusTarget } from "@/lib/ui/overlay";
 import { useWorkGuard } from "@/lib/unsavedWork";
 import styles from "./PodcastSettingsOverlay.module.css";
 
 interface Props {
   readonly podcastId: string;
   readonly onClose: () => void;
+  readonly returnFocusTo: ReturnFocusTarget;
+  readonly returnFocusFallback: ReturnFocusTarget;
 }
 
 /** An opening read supplies the draft's identity and version; refresh never rebases it. */
 export default function PodcastSettingsOverlay(props: Props) {
-  const { podcastId, onClose } = props;
+  const { podcastId, ...dialog } = props;
   const { accountId } = useAuthenticatedAccount();
   const stamp = useChangeStamp("Feeds");
   const source = usePaneFreeServerValue({
@@ -48,7 +50,7 @@ export default function PodcastSettingsOverlay(props: Props) {
   return source.status === "ready" ? (
     <SettingsForm key={`${accountId}:${podcastId}`} {...props} source={source.data} readError={source.error} />
   ) : (
-    <Dialog open title="playback defaults" onClose={onClose}>
+    <Dialog open title="playback defaults" {...dialog}>
       {source.status === "loading" ? <Ruling />
         : source.error.code === "E_NOT_FOUND" ? <Fact line={{ fact: "this podcast isn’t available." }} speak />
         : <Failed error={source.error} noun="playback defaults" retry={{ run: source.refetch, busy: source.retrying }} />}
@@ -56,7 +58,7 @@ export default function PodcastSettingsOverlay(props: Props) {
   );
 }
 
-function SettingsForm({ podcastId, onClose, source, readError }: Props & {
+function SettingsForm({ podcastId, onClose, source, readError, ...focus }: Props & {
   readonly source: FeedDetail & { readonly playback_settings: PodcastSettings };
   readonly readError: ApiError | null;
 }) {
@@ -122,7 +124,7 @@ function SettingsForm({ podcastId, onClose, source, readError }: Props & {
     : needsCheck ? { fact: "check the saved defaults before saving again." }
     : null;
   const check = { label: "check", commandKey: `check podcast defaults ${podcastId}`, run: save.check };
-  return <Dialog open interactionLayer={interactionLayer} onClose={onClose} title="playback defaults"
+  return <Dialog open interactionLayer={interactionLayer} onClose={onClose} title="playback defaults" {...focus}
     onDismissRequest={() => requestDismiss() ? "accepted" : "blocked"}
     initialFocus={card => card.querySelector<HTMLElement>('input[type="range"]')}>
     <div className={styles.form}>

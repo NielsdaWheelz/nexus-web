@@ -31,7 +31,7 @@ import { deleteLibrary, getLibrary, renameLibrary } from "@/lib/libraries/api";
 import { NAME_REFUSED, refuseLibrary } from "@/lib/libraries/errors";
 import { libraryNameError } from "@/lib/libraries/views";
 import { useLatestWorkspace } from "@/lib/workspace/store";
-import type { Layer } from "@/lib/ui/overlay";
+import type { Layer, ReturnFocusTarget } from "@/lib/ui/overlay";
 import styles from "./LibrarySettingsDialog.module.css";
 
 /** A command whose outcome is unknown: which one, and its failed attempts. */
@@ -54,9 +54,13 @@ interface SettingsDraft {
 export default function LibrarySettingsDialog({
   libraryId,
   onClose,
+  returnFocusTo,
+  returnFocusFallback,
 }: {
   readonly libraryId: string;
   readonly onClose: () => void;
+  readonly returnFocusTo: ReturnFocusTarget;
+  readonly returnFocusFallback: ReturnFocusTarget;
 }) {
   const fail = useThrowLater();
   const feedback = useOutcome();
@@ -171,10 +175,11 @@ export default function LibrarySettingsDialog({
 
   const recovery = unknown !== null ? <Hold id={`library-settings:${libraryId}:${unknown.command}`} attempt={unknown.attempt}
     {...resendFeedback({ line: { fact: "not sure that saved.", reason: UNKNOWN_OUTCOME_REASON }, resend })} /> : null;
+  const frame = { interactionLayer, onClose, onDismissRequest: requestDismiss, returnFocusTo, returnFocusFallback, title: "Library settings" };
 
   if (current === null) {
     return (
-      <Dialog open interactionLayer={interactionLayer} onClose={onClose} onDismissRequest={requestDismiss} title="Library settings">
+      <Dialog open {...frame}>
         {recovery}
         {draft !== null && draft !== baseline ? <><Input aria-label="unsaved library name" value={draft} readOnly />
           <Fact line={{ fact: "your unsaved name is still here to copy." }} /></> : null}
@@ -192,7 +197,7 @@ export default function LibrarySettingsDialog({
     : (renameRequest ? renameRequest.expectedName !== baseline : baseline !== current.name) ? "save my name" : "Save";
 
   return (
-    <Dialog open interactionLayer={interactionLayer} onClose={onClose} onDismissRequest={requestDismiss} title="Library settings">
+    <Dialog open {...frame}>
       <div className={styles.sections}>
         {recovery}
         {deleted ? <Fact line={{ fact: "this library isn’t available.", reason: "your unsaved name is still here to copy." }} speak /> : null}

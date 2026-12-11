@@ -92,6 +92,8 @@ export function ResourceOverlays({
         <LibrarySettingsDialog
           key={overlay.key}
           libraryId={overlay.libraryId}
+          returnFocusTo={overlay.anchor}
+          returnFocusFallback={overlay.focusFallback}
           onClose={close}
         />
       ) : null}
@@ -99,6 +101,8 @@ export function ResourceOverlays({
         <PodcastSettingsOverlay
           key={overlay.key}
           podcastId={overlay.podcastId}
+          returnFocusTo={overlay.anchor}
+          returnFocusFallback={overlay.focusFallback}
           onClose={close}
         />
       ) : null}
