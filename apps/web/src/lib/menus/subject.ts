@@ -92,7 +92,7 @@ type HereAddress = Readonly<{
 export type HereControl = HereAddress & (
   | { readonly kind: "Available"; readonly run: HereChoice["run"] }
   | { readonly kind: "Destination";
-      readonly verb: "Open" | "BrowsePodcasts" | "BrowseFeeds" | "ReviewPosition" | "ReadingRecord" | "Imports" | "Downloads" | "Settings";
+      readonly verb: "Open" | "BrowsePodcasts" | "BrowseFeeds" | "NoteHome" | "ReviewPosition" | "ReadingRecord" | "Imports" | "Downloads" | "Settings";
       readonly target: OpenTarget;
       readonly beside: { readonly href: string | null } | null }
   | { readonly kind: "Blocked"; readonly reason: string }

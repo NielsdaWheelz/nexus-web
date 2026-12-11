@@ -404,10 +404,9 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
     });
   }
   const here: HereRow[] = [];
-  const noteHome = workspaceTargetHref(presentation.noteHome);
-  if (noteHome && noteHome !== href && runtime) here.push({kind: "Available", verb: "NoteHome", run: () => {
-    runtime.activateTarget({target: {href: noteHome}, disposition: {kind: "Follow"}});
-  }});
+  const noteHome = workspaceTargetHref(presentation.noteHome ?? null);
+  if (noteHome && noteHome !== href && runtime) here.push({kind: "Destination", verb: "NoteHome",
+    target: {originPaneId: runtime.paneId, target: {href: noteHome}}, beside: {href: noteHome}});
   if (incoming?.kind === "link" && !historical) here.push({kind: "Available", verb: "UnlinkFrom",
     word: `unlink from ${quoted(incoming.parentLabel)}`, run: () => incoming.unlink()});
   if (incoming?.kind === "edge" && incoming.mutation && removals && writing !== null && !historical) {
