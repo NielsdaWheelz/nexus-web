@@ -36,7 +36,7 @@ samples narrow that wait to the label's path or a stalled frame.
 
 raw frames, keyboard and load are in
 `~/.local/state/nexus-web/reader/running-head/green/review-final/emulator-entry-timeline.jsonl`.
-earlier label misses were 499.1 ms in `emulator-pdf-complete-timing.jsonl` and 470.6 ms in `j11-emulator-ime-result.json`, under `~/.local/state/nexus-web/reader/running-head/green/followup/`.
+earlier label misses were 499.1 ms in `emulator-pdf-complete-timing.jsonl` and 470.6 ms in `emulator-pdf-retry-timing.jsonl`, under `~/.local/state/nexus-web/reader/running-head/green/followup/`.
 
 resolved when every emulator devtools and keypad sample, cold and warm,
 shows the requested page inked at the line and its label correct within
