@@ -328,33 +328,33 @@
   font-size: var(--text-sm);
 }
 
-.frame ::highlight(hl-yellow) {
+.frame [data-paints~="hl-yellow"]::highlight(hl-yellow) {
   background-color: var(--highlight-yellow);
 }
-.frame ::highlight(hl-green) {
+.frame [data-paints~="hl-green"]::highlight(hl-green) {
   background-color: var(--highlight-green);
 }
-.frame ::highlight(hl-blue) {
+.frame [data-paints~="hl-blue"]::highlight(hl-blue) {
   background-color: var(--highlight-blue);
 }
-.frame ::highlight(hl-pink) {
+.frame [data-paints~="hl-pink"]::highlight(hl-pink) {
   background-color: var(--highlight-pink);
 }
-.frame ::highlight(hl-purple) {
+.frame [data-paints~="hl-purple"]::highlight(hl-purple) {
   background-color: var(--highlight-purple);
 }
-.frame ::highlight(hl-hover) {
+.frame [data-paints~="hl-hover"]::highlight(hl-hover) {
   background-color: var(--accent-muted);
 }
-.frame ::highlight(hl-focus) {
+.frame [data-paints~="hl-focus"]::highlight(hl-focus) {
   text-decoration: underline 2px var(--accent);
 }
-.frame ::highlight(source-inspection) {
+.frame [data-paints~="source-inspection"]::highlight(source-inspection) {
   text-decoration: underline var(--accent) solid;
   text-decoration-thickness: 2px;
 }
 
-.frame ::highlight(source-inspection-coarse) {
+.frame [data-paints~="source-inspection-coarse"]::highlight(source-inspection-coarse) {
   text-decoration: underline var(--accent) dotted;
   text-decoration-thickness: 2px;
 }
