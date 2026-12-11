@@ -2,7 +2,7 @@
 
 **promise.** press `…` on anything nexus shows you, right-click it, hold it, or press `shift+F10` on it. its menu is complete in the next frame. nothing in it loads, arrives, moves or closes by itself. a book has one menu: its row, its pane's header, its cover, its queue entry and its citation show the same verbs, in the same order and words, plus the lines that belong to where you are. every verb names the state it makes, so a menu one open out of date still does what it says. a verb that cannot be undone asks first.
 
-**status.** plan, 2026-12-09, no code. baseline main `821835309`. owner answers of 2026-12-09 are marked **(owner)**. models checked. three adversarial reviews; the last two returned HOLD, and their verified findings are folded in (see review). [prototype](https://claude.ai/artifact/3wk8ECkLqvLFoRsQN7fwVS) shows the look and hands, not the timings.
+**status.** implementation and verification, 2026-12-10. baseline main `821835309`. s merged as `da2e4a4b3`. k is in qualification. the integrated a–z cutover still has [budget gates](issues/menus-adoption-budget.md) and [signed browser checks](issues/menus-precutover-browser-build.md) open. owner rulings are marked **(owner)**. the [prototype](https://claude.ai/artifact/3wk8ECkLqvLFoRsQN7fwVS) records the intended look and gestures.
 
 **scope.**
 - every menu on a thing: the surfaces listed under boundaries.
@@ -286,6 +286,7 @@ the host is a reducer, `step(state, event) → {state, effects}`. it replaces si
   | repaint the open menu | `Still`, 5 steps |
   | no read on open | `Revalidates` |
 
+- [HoldClock](models/HoldClock.tla) checks tracked menu presses when either the timer or the frame arrives. `Idle → Waiting` captures a contact. a due wake opens an ordinary menu or moves a draggable press to `Armed`. release of the same held contact can open it. cancellation returns to `Idle`. a release carries the hardware timestamp, so an early release can arrive after the deadline. tlc checked 92 reachable states to depth 11 on macbook. removing the contact match, deadline or waiting guard respectively violates `Current`, `Deliberate` or `OneOpen`. this finite model covers delivered-input safety. browser and device probes measure scheduler progress and wall time.
 - **what it found.** the "install answer" mutation reversed the first draft, which installed write answers. a write now only asks the reader.
 - **what the models abstract.**
   - geometry beyond named positions, wall time beyond gates, and focus.
