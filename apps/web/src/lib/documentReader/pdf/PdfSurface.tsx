@@ -56,6 +56,7 @@ type PdfLink =
 
 const PASSAGE = "data-reader-passage";
 const INSPECTION = "data-reader-inspection";
+const LANDING_TOLERANCE_PX = 2;
 
 /**
  * A host's own range reads as pdf.js's transport, read as pdf.js reads a url:
@@ -215,7 +216,7 @@ export default function PdfSurface({
       first ??= at(bounds.top);
       last = at(bounds.bottom);
       // pdf.js page borders overlap; the later page at the reading line owns that overlap.
-      if (rect.bottom > line && (!primary || rect.top <= line + 1 / window.devicePixelRatio))
+      if (rect.bottom > line && (!primary || rect.top <= line + LANDING_TOLERANCE_PX))
         primary = { page, y: Math.max(0, (line - rect.top) / rect.height) };
     }
     if (!primary || first === null) return null;
@@ -544,7 +545,7 @@ export default function PdfSurface({
         const max = port.scrollHeight - port.clientHeight;
         if (
           off !== null &&
-          (Math.abs(off) <= 1 / window.devicePixelRatio ||
+          (Math.abs(off) <= LANDING_TOLERANCE_PX ||
             (off > 0 && port.scrollTop >= max - 1) ||
             (off < 0 && port.scrollTop <= 0))
         ) {

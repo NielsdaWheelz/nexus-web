@@ -20,8 +20,6 @@ five things move the reader and none knows of the others: the runtime's restore,
 
 no new copy.
 
-the current pdf page is the last page covering the reading line, counting a top at most one device pixel below the line as on it, and capture and landing compare positions on that pixel grid.
-
 ## rules
 
 1. **one commander.** only the owner commands the reader port, and only the surface's positioner carries a command out; one command may take several writes. the user is the other mover. everything else that moved the port becomes a command: the dock lifting a selection into view, a page turn, a cursor step. a movement nobody commanded (a focus, the browser's own find, a capture's footer marker until it is deleted) is observed, not commanded. the pane canvas leaves a reader port alone after a reorder; the owner re-applies its place.
@@ -38,6 +36,7 @@ the current pdf page is the last page covering the reading line, counting a top 
 12. **hidden means hidden.** `visibilitychange` and `pagehide` are away; `blur` is not. hidden lasts until the read that showing starts has answered, as now.
 13. **the positioner answers every command:** landed, with the placement it measured; refused, the target is not in this text; or superseded.
 14. **400 ms** from open, reload, pane switch or a resolved link press to the settled place, usable. bind needs the document and the first read of the saved place, asked for together. a slow read is a slow open, never an open somewhere else first.
+15. **a pdf's current page** is the last page reaching past the reading line whose top is at or above it or within the landing's tolerance below it, so a page-top landing the reader accepts is a place it reads as arrived.
 
 ## the owner
 
