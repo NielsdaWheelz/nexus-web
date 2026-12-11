@@ -23,3 +23,5 @@ at `f3ea66470` on merged k `4cb1a7a97`, the live menu face owns focus and outsid
 at `20cc349b0`, the server removes 451 lines after sharing feed import admission and deleting the retired lectern query. the client removes 2,803 lines after guarding the passage link chooser until authored storage is ready. the remaining raw client gap is 204 lines. the scoped menu counts stand at 435 and 2,265.
 
 at `71fa06b00`, the bounded modal lifetime, honest audio readiness, explicit settings focus return and single drawing control leave 436 decisions and 2,252 code lines. the raw diff from `4cb1a7a97` removes 2,828 client and 451 server lines. the hard gaps are 136 decisions, 302 scoped lines and 179 raw client lines.
+
+at `23c6b2d1d`, the shared resource rows, scoped undo receipts and one player navigation owner leave 433 decisions and 2,243 code lines. the raw diff removes 2,866 client and 451 server lines. the remaining gaps are 133 decisions, 293 scoped lines and 141 raw client lines.
