@@ -3,7 +3,7 @@ import * as Icon from "@/lib/ui/icons";
 import type { TodoChoice } from "@/lib/notes/work";
 
 export const SLOTS = ["Go", "Here", "Use", "Keep", "Make", "About", "Danger"] as const;
-type Slot = typeof SLOTS[number];
+export type Slot = typeof SLOTS[number];
 type Class = "Navigate" | "Chooser" | "Set" | "Create" | "Device" | "Order";
 export type Ask = { readonly question: string; readonly consequence: string; readonly act: string };
 type Verb = { readonly slot: Slot; readonly word: string } & (

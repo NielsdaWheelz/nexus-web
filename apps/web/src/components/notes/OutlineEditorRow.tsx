@@ -148,13 +148,19 @@ function OutlineMenu({mount, row, history, today, day, checked, marker, glyph, i
   const target = href !== null ? {href, labelHint: label} : null;
   const {thing, more, releaseHold} = useThingMenu(() => {
     const here: HereRow[] = [];
+    const sign = checked || row.terminal;
+    if (target && sign && runtime) {
+      const open = (kind: "Follow" | "Fork") => {runtime.activateTarget({target, disposition: {kind}});};
+      here.push({kind: "Available", verb: "Open", run: () => open("Follow")},
+        {kind: "Available", verb: "OpenBeside", run: () => open("Fork")});
+    }
     if (row.answerToParent) here.push({kind: "Available", verb: "AnswerToParent", run: row.answerToParent});
     here.push({kind: "Available", verb: "SelectItem", run: row.select});
     if (row.childrenAvailable) here.push({kind: "Available", verb: row.open ? "Collapse" : "Expand", run: () => row.toggle(!row.open)});
     if (row.ref !== null) here.push(row.parentRef.startsWith("page:") ? {kind: "Available", verb: "RemoveFromPage", run: row.unlink}
       : {kind: "Available", verb: "UnlinkFrom", word: `unlink from ${quoted(row.parentLabel)}`, run: row.unlink});
     return {head: {title: label}, thing: authored.thing(), here, revalidate: authored.revalidate,
-      open: target && runtime ? {originPaneId: runtime.paneId, target} : null,
+      open: !sign && target && runtime ? {originPaneId: runtime.paneId, target} : null,
       link: row.resource?.visible && !sourceMissing ? directLinkSource(row.resource.ref, label) : null};
   }, {returnFocus: () => mount.leading.querySelector<HTMLElement>("[data-outline-bullet]") ?? findPaneLandmarkFocusTarget(runtime?.paneId)});
   const context: HTMLAttributes<HTMLElement> = {

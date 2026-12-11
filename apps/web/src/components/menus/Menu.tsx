@@ -191,9 +191,9 @@ export default function Menu({ menu, sheet, turn, onActivate, faceRef }: {
     }
   }
   const surface: RowSurface = sheet ? { tabIndex: 0 } : { role: "menuitem", tabIndex: -1 };
-  let previousSlot = verbDefinition(menu.rows[0].verb).slot;
+  let previousSlot = menu.rows[0].slot;
   const rows = menu.rows.flatMap((row, index) => {
-    const slot = verbDefinition(row.verb).slot;
+    const { slot } = row;
     const separate = previousSlot !== slot;
     previousSlot = slot;
     return [separate && <div key={`separator:${row.key}`} role="separator" className={styles.separator} />,

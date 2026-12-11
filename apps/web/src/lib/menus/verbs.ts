@@ -7,7 +7,7 @@ import { pinOffers, pinSelection, type PinRef } from "@/lib/offline/pins";
 import type { QueueHeader } from "@/lib/player/queue";
 import { authoredChoices, type AuthoredChoice } from "./authored";
 import { busyReason, resourceRows, undoRows } from "./collection";
-import { SLOTS, verbDefinition, type Ask, type VerbId } from "./catalog";
+import { SLOTS, verbDefinition, type Ask, type Slot, type VerbId } from "./catalog";
 import { externalChoices, type ExternalChoice } from "./external";
 import { feedChoices, type FeedChoice } from "./feed";
 import { lecternRow } from "./lectern";
@@ -21,7 +21,7 @@ export type Choice = MediaChoice | ExternalChoice | FeedChoice | ResourceChoice 
       readonly beside?: { readonly href: string | null } | null }
   | { readonly kind: "Link"; readonly source: ItemLinkSource };
 
-type RowBase = Readonly<{ verb: VerbId; word: string; key: string; current?: HereRow["current"] }>;
+type RowBase = Readonly<{ verb: VerbId; word: string; key: string; slot: Slot; current?: HereRow["current"] }>;
 export type Row = RowBase & (
   | { readonly kind: "Act"; readonly choice: Choice }
   | { readonly kind: "Turn"; readonly choice: Choice; readonly ask: Ask }
@@ -52,12 +52,12 @@ const offline = "needs a connection.";
 const ownerOnly = "only its owner can do this.";
 
 function blockedRow(verb: VerbId, reason: string, key: string = verb, word = verbDefinition(verb).word): Row {
-  return { kind: "Blocked", verb, word, key, reason };
+  return { kind: "Blocked", verb, word, key, reason, slot: verbDefinition(verb).slot };
 }
 
 function actionRow(title: string, verb: VerbId, choice: Choice, key: string = verb, word?: string): Row {
   const definition = verbDefinition(verb);
-  const labels = { verb, word: word ?? definition.word, key };
+  const labels = { verb, word: word ?? definition.word, key, slot: definition.slot };
   return definition.class === "Destroy" ? { ...labels, kind: "Turn", choice, ask: definition.ask(title) }
     : { ...labels, kind: "Act", choice };
 }
@@ -65,16 +65,16 @@ function actionRow(title: string, verb: VerbId, choice: Choice, key: string = ve
 function placeRows(title: string, here: readonly HereRow[]): Row[] {
   return here.map(row => {
     const { verb, key, word, current } = row;
-    if (row.kind === "Blocked") return { ...blockedRow(verb, row.reason, key, word), current };
-    const choice: Choice = row.kind === "Destination"
-      ? { kind: "Go", target: row.target, disposition: "Follow", beside: row.beside }
-      : row.kind === "Review" ? row.choice : { kind: "Here", run: row.run };
-    return { ...actionRow(title, verb, choice, key, word), current };
+    const projected = row.kind === "Blocked" ? blockedRow(verb, row.reason, key, word)
+      : actionRow(title, verb, row.kind === "Destination"
+        ? { kind: "Go", target: row.target, disposition: "Follow", beside: row.beside }
+        : row.kind === "Review" ? row.choice : { kind: "Here", run: row.run }, key, word);
+    return { ...projected, slot: projected.slot === "Go" ? "Here" : projected.slot, current };
   });
 }
 
 function orderedMenu(head: MenuHead, rows: readonly Row[], line?: LiveLine): Menu | null {
-  const [first, ...rest] = SLOTS.flatMap(slot => rows.filter(row => verbDefinition(row.verb).slot === slot));
+  const [first, ...rest] = SLOTS.flatMap(slot => rows.filter(row => row.slot === slot));
   return first ? { head, rows: [first, ...rest], line } : null;
 }
 
