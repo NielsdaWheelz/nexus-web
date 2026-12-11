@@ -39,9 +39,18 @@ macbook `menu-running-head-green-1da3c5f05/browser-running-head`.
 both installed runs at the same revision passed on api 35 with webview
 `124.0.6367.219`. all 24 opens were usable in the first sampled frame.
 contents took at most 21.9 ms and more at most 18.5 ms. the first more
-sample followed the contents sequence. the fresh-reader more sample and
-both doors on the android 16 handset remain open. see macbook
+sample followed the contents sequence. see macbook
 `menu-running-head-green-1da3c5f05/native-b-running-head`.
+
+the separate `menu-running-head-cold-more-1da3c5f05` run opened more as the
+first menu in both fresh signed browser visits. both were usable in the
+first sampled frame, with a 28.3 ms maximum. an android launcher error at
+guest boot blocked the installed run before input. the retry
+`menu-running-head-cold-more-prebuild-1da3c5f05` built the same product
+before boot and verified both installs against that apk digest. both first
+opens were usable in the first sampled frame, at 80.4 ms and 87.8 ms. owned
+device and runtime cleanup passed, and all 48 output hashes reopened.
+both doors on the android 16 handset remain open.
 
 resolved when the body of a phone sheet is visible within 400 ms of the tap
 on every sample.
