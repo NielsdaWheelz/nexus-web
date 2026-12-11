@@ -7,8 +7,10 @@ import type { Schema } from "@/lib/api/wire";
 import { createRandomId } from "@/lib/createRandomId";
 import { publishImportsInvalidation, recoverMedia } from "@/lib/imports/api";
 import { deleteMedia, getMediaFileLink, requestTranscript } from "@/lib/media/api";
+import { updateRemedy } from "@/lib/native/admission";
 import { playbackPhaseFor } from "@/lib/player/playerRuntime";
 import type { QueueHeader } from "@/lib/player/queue";
+import { waitForOverlayCloseTraversal } from "@/lib/ui/overlay";
 import type { MediaThing, MenuOrigin } from "../subject";
 import { menuCommands, type Run } from "./command";
 
@@ -117,8 +119,12 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   }, { tracked: false }),
   RetrySourceRefresh: ({ pending }, { command, ctx }) =>
     command("RefreshSource", () => ctx.admissions.retry(pending), { tracked: false }),
-  ReloadSourceRefresh: (_, { command, ctx }) => command("RefreshSource", () => {
+  ReloadSourceRefresh: (_, { command, ctx }) => command("RefreshSource", async () => {
     if (ctx.remedy !== "Reload") throw new ResourceActionFailure({ fact: staleBuild() });
+    const signal = ctx.sessionSignal();
+    await waitForOverlayCloseTraversal();
+    if (signal.aborted) return;
+    if (updateRemedy() !== "Reload") throw new ResourceActionFailure({ fact: staleBuild() });
     window.location.reload();
   }, { tracked: false }),
   RetrySource: recover,

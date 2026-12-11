@@ -341,13 +341,19 @@ export function restoreFocus(layer: Layer): void {
 
 const MARKER = "__nexusOverlay";
 let marked = false; // our entry is the current one
-let popping: string | null = null; // the address to keep while traversing it off
+let popping: { address: string; landed: Promise<void>; complete: () => void } | null = null;
 let settlements: Array<() => void> = [];
 const here = () => location.pathname + location.search + location.hash;
 
 /** Modal history belongs to this owner, including its intermediate hashchange. */
 export function overlayOwnsHistoryTraversal(): boolean {
   return marked || popping !== null;
+}
+
+/** Wait for the closing traversal after the overlay stack's queued history sync. */
+export async function waitForOverlayCloseTraversal(): Promise<void> {
+  await Promise.resolve();
+  await popping?.landed;
 }
 
 // One entry while any modal is open. After the last closes, traverse it off;
@@ -360,7 +366,9 @@ function syncHistory(): void {
     settlements = [];
   } else if (marked) {
     marked = false;
-    popping = here();
+    let complete!: () => void;
+    const landed = new Promise<void>(resolve => { complete = resolve; });
+    popping = { address: here(), landed, complete };
     history.back();
   } else if (settlements.length > 0) {
     const pending = settlements;
@@ -374,13 +382,14 @@ function syncHistory(): void {
 
 function onPopState(): void {
   if (popping !== null) {
-    const address = popping;
+    const { address, complete } = popping;
     // Keep ownership through popstate/hashchange and restore after the router
     // has seen the traversal. Neither intermediate address navigates a pane.
     requestAnimationFrame(() => {
       if (here() !== address) history.replaceState(null, "", address);
       popping = null;
       syncHistory();
+      complete();
     });
     return;
   }
