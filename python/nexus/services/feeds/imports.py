@@ -18,6 +18,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
+from nexus.db.retries import retry_read_committed
+from nexus.errors import ApiErrorCode, ConflictError, NotFoundError
 from nexus.schemas import feed as wire
 
 IMPORT_ROWS_SQL = """
@@ -81,7 +83,13 @@ def import_from_row(row: RowMapping | Mapping[str, Any], *, can_manage: bool) ->
 def get_import(
     db: Session, viewer_id: UUID, library_id: UUID, import_id: UUID
 ) -> wire.FeedImportOut:
-    from nexus.errors import ApiErrorCode, NotFoundError
+    row, can_manage = _read_import(db, viewer_id, library_id, import_id)
+    return import_from_row(row, can_manage=can_manage)
+
+
+def _read_import(
+    db: Session, viewer_id: UUID, library_id: UUID, import_id: UUID
+) -> tuple[RowMapping, bool]:
     from nexus.services import libraries
 
     library = libraries.access(db, viewer_id, library_id, lock=False)
@@ -95,7 +103,7 @@ def get_import(
     )
     if row is None:
         raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Feed import not found")
-    return import_from_row(row, can_manage=library.can_add_content)
+    return row, library.can_add_content
 
 
 def mark_processed(db: Session, *, library_ids: Sequence[UUID], media_id: UUID) -> None:
@@ -249,16 +257,10 @@ def cancel(
     import_id: UUID,
     body: wire.FeedImportCancelRequest,
 ) -> wire.FeedImportOut:
-    from nexus.db.retries import retry_read_committed
-    from nexus.errors import ApiErrorCode, ConflictError
-    from nexus.services import libraries, users
+    from nexus.services import users
 
     def attempt() -> wire.FeedImportOut:
-        users.lock_viewer(db, viewer_id)
-        row = _lock_import(db, viewer_id, library_id, import_id)
-        libraries.lock_library_rows_in_order(db, [library_id])
-        library = libraries.access(db, viewer_id, library_id, lock=False)
-        library.require_add_content()
+        row = _lock_writable_import(db, viewer_id, library_id, import_id)
         if row["subscription_id"] is not None:
             raise ConflictError(
                 ApiErrorCode.E_FEED_SUBSCRIPTION_ACTIVE,
@@ -295,17 +297,10 @@ def retry(
     import_id: UUID,
     body: wire.FeedImportRetryRequest,
 ) -> wire.FeedImportOut:
-    from nexus.db.retries import retry_read_committed
-    from nexus.errors import ApiErrorCode, ConflictError
-    from nexus.services import libraries, users
     from nexus.services.feeds import traversal
 
     def attempt() -> wire.FeedImportOut:
-        users.lock_viewer(db, viewer_id)
-        row = _lock_import(db, viewer_id, library_id, import_id)
-        libraries.lock_library_rows_in_order(db, [library_id])
-        library = libraries.access(db, viewer_id, library_id, lock=False)
-        library.require_add_content()
+        row = _lock_writable_import(db, viewer_id, library_id, import_id)
         if row["attempt_version"] != body.expected_attempt_version or row["failed_at"] is None:
             raise ConflictError(ApiErrorCode.E_RESOURCE_CONFLICT, "Feed import changed")
         db.execute(
@@ -329,27 +324,22 @@ def retry(
     return retry_read_committed(db, "retry_feed_import", attempt)
 
 
-def _lock_import(db: Session, viewer_id: UUID, library_id: UUID, import_id: UUID) -> RowMapping:
-    from nexus.errors import ApiErrorCode, NotFoundError
-    from nexus.services import libraries
+def _lock_writable_import(
+    db: Session, viewer_id: UUID, library_id: UUID, import_id: UUID
+) -> RowMapping:
+    from nexus.services import libraries, users
 
-    libraries.access(db, viewer_id, library_id, lock=False)
-    row = (
-        db.execute(
-            text(IMPORT_ROWS_SQL + " WHERE i.id = :id AND i.library_id = :library"),
-            {"id": import_id, "library": library_id},
-        )
-        .mappings()
-        .first()
-    )
-    if row is None:
-        raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Feed import not found")
+    users.lock_viewer(db, viewer_id)
+    row, _ = _read_import(db, viewer_id, library_id, import_id)
     db.execute(text("SELECT id FROM feeds WHERE id = :id FOR UPDATE"), {"id": row["feed_id"]})
-    return (
+    locked = (
         db.execute(text(IMPORT_ROWS_SQL + " WHERE i.id = :id FOR UPDATE OF i,r"), {"id": import_id})
         .mappings()
         .one()
     )
+    libraries.lock_library_rows_in_order(db, [library_id])
+    libraries.access(db, viewer_id, library_id, lock=False).require_add_content()
+    return locked
 
 
 def delete_for_libraries(db: Session, *, library_ids: Sequence[UUID]) -> None:
