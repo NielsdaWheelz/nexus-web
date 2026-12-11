@@ -82,7 +82,11 @@ type Shared = {
   inSource?: boolean;
   resourceDetails?: ReactNode;
   details?: ReactNode;
-  rootProps?: HTMLAttributes<HTMLElement> & {"data-active"?: boolean; "data-selected"?: boolean; "data-index"?: number; "data-collection-row-id"?: string};
+  rootProps?: Pick<HTMLAttributes<HTMLLIElement>, "hidden" | "style" | "className" | "aria-posinset" | "aria-setsize" |
+    "onFocus" | "onMouseEnter" | "onMouseLeave"> & {
+    "data-active"?: boolean; "data-group"?: string; "data-margin-key"?: string; "data-window-key"?: string;
+    "data-index"?: number; "data-collection-row-id"?: string;
+  };
   rowRef?: Ref<HTMLLIElement>;
   authoredByViewer?: boolean;
   historical?: boolean;
@@ -116,7 +120,7 @@ interface Presentation {
   noteHome?: string | null;
   primary: ReactNode;
   actionRef?: string;
-  activation?: Item["activation"];
+  external?: boolean;
   missing?: boolean;
   owner?: {kind: "Media"; summary: MediaSummary} | {kind: "Authored"; resource: ResourceProjection};
   mediaKind?: ReturnType<typeof itemMediaKind>;
@@ -143,9 +147,9 @@ export function ResourceOutlineNoteRow({reference, marker, href, home, children,
   home: string | null;
   children: ReactNode;
 }) {
-  const {resource_ref: ref, action_ref: actionRef, label, activation} = reference;
+  const {resource_ref: ref, action_ref: actionRef, label} = reference;
   return <Occurrence {...props} presentation={{
-    ref, label, href, actionRef, activation: href === null ? undefined : {...activation, kind: "route", href, unavailable_reason: null},
+    ref, label, href, actionRef,
     marker, noteHome: home, highlightId: null, primary: children, status: null,
   }}/>;
 }
@@ -195,7 +199,7 @@ function remotePresentation(item: Item, props: Shared): Presentation {
     : key !== "source" || body.kind !== "passage" || activation.href === null || !title);
   return {
     ref: item.ref, label: item.label, href: activation.href, actionRef: item.action_ref,
-    activation, missing: item.missing, mediaKind: itemMediaKind(item), highlightId: null,
+    external: activation.kind === "external", missing: item.missing, mediaKind: itemMediaKind(item), highlightId: null,
     owner: body.kind === "media" && item.action_ref === `media:${body.media_summary.media_id}`
       ? {kind: "Media", summary: body.media_summary} : undefined,
     linkSource: itemLinkSource(item, props.readingRef),
@@ -284,7 +288,7 @@ function AuthoredRow({resource, answered, excerptAlreadyRead, status, ...props}:
 function Occurrence({presentation, occurrenceKey, incoming, connection, onChanged, revalidate,
   resourceDetails, details, rootProps, rowRef,
   historical = false, annotationFocusRequest = null, onAnnotationClose, openAnnotation, inRow = false, ...props}: Shared & {presentation: Presentation}) {
-  const {ref, href, actionRef, activation, missing, highlightId, owner} = presentation;
+  const {ref, href, actionRef, external, missing, highlightId, owner} = presentation;
   const parsed = parseResourceRef(ref);
   // justify-defect: every occurrence names a canonical displayed resource.
   if (parsed === null) throw new Error(`invalid canonical resource ref: ${ref}`);
@@ -426,7 +430,7 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
     ? {kind: "Blocked", verb: open ? "Collapse" : "Expand", reason: "linked resources are unavailable here."}
     : {kind: "Available", verb: open ? "Collapse" : "Expand", run: toggle});
   const route = workspaceTargetHref(href);
-  const destination: OpenTarget | null = activation?.kind === "external" && href ? {kind: "External", href}
+  const destination: OpenTarget | null = external && href ? {kind: "External", href}
     : runtime && route ? {originPaneId: runtime.paneId, target: {href: route, labelHint: label}} : null;
   const link = props.linkSource === undefined ? presentation.linkSource ?? null : props.linkSource;
   const hasMenu = here.length > 0 || authored.owned || summary !== null || destination !== null || link !== null;
@@ -459,18 +463,11 @@ function Occurrence({presentation, occurrenceKey, incoming, connection, onChange
   if (projection.kind === "omit") return null;
   return <ResourceBranch value={childrenBranch}>
     <li {...rootProps} ref={attachRow} className={cx(styles.row, props.inSource && styles.inSource, inRow && styles.inRow, rootProps?.className)}
-      tabIndex={rootProps?.tabIndex ?? 0} aria-label={rootProps?.["aria-label"] ?? `outline item: ${label}`}
+      tabIndex={0} aria-label={`outline item: ${label}`}
       aria-keyshortcuts={hasMenu ? "Shift+F10" : undefined}
-      onContextMenu={event => {
-        rootProps?.onContextMenu?.(event);
-        if (ownsRowMenu(event.target)) context.onContextMenu?.(event);
-      }}
-      onKeyDown={event => {
-        rootProps?.onKeyDown?.(event);
-        if (ownsRowMenu(event.target)) context.onKeyDown?.(event);
-      }}
+      onContextMenu={event => { if (ownsRowMenu(event.target)) context.onContextMenu?.(event); }}
+      onKeyDown={event => { if (ownsRowMenu(event.target)) context.onKeyDown?.(event); }}
       onPointerDown={event => {
-        rootProps?.onPointerDown?.(event);
         if (ownsRowMenu(event.target) && !isInteractiveTarget(event.target, event.currentTarget)
             && !event.target.closest("[data-resource-primary]")) context.onPointerDown?.(event);
       }}

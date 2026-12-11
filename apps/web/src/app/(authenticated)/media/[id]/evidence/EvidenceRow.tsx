@@ -114,14 +114,15 @@ export default function EvidenceRow({ entry, actions, active, presence, placed, 
     onMouseEnter: () => { if (highlightId && !rowWindow.moving()) verbs.hover(highlightId); },
     onMouseLeave: () => { if (highlightId) verbs.hover(null); },
   };
+  const occurrence = { occurrenceKey, rowRef: attachRow, rootProps, onChanged: actions.refresh };
   if (entry.kind === "highlight") {
     const { annotation } = entry;
     const placement = annotation.placement.kind;
     if (annotation.display === null) return null;
-    return <PreparedResourcesContext value={annotation.display.resources}><ResourceOutlineRow resource={annotation.display.projection} readingRef={annotation.readingRef} incoming={null} occurrenceKey={occurrenceKey} rowRef={attachRow} rootProps={rootProps} inSource={placed}
+    return <PreparedResourcesContext value={annotation.display.resources}><ResourceOutlineRow {...occurrence} resource={annotation.display.projection} readingRef={annotation.readingRef} incoming={null} inSource={placed}
       openAnnotation={() => verbs.annotate(annotation.id)}
       annotationFocusRequest={presence === "shown" && verbs.noteEdit?.id === annotation.id ? verbs.noteEdit.request : null}
-      onAnnotationClose={verbs.closeNoteEdit} onChanged={actions.refresh}
+      onAnnotationClose={verbs.closeNoteEdit}
       resourceDetails={<>
         {placement !== "placed" ? <PlacementNote kind={placement} /> : null}
         {placement === "unlocated" && unresolvedText ? <Button onClick={() => verbs.relocate(annotation.id)}>relocate</Button> : null}
@@ -129,7 +130,7 @@ export default function EvidenceRow({ entry, actions, active, presence, placed, 
   }
   if (entry.kind === "link") {
     const { resource, link } = entry.link;
-    return <ResourceOutlineRow resource={resource} occurrenceKey={occurrenceKey} rowRef={attachRow} rootProps={rootProps} onChanged={actions.refresh}
+    return <ResourceOutlineRow {...occurrence} resource={resource}
       incoming={link ? { kind: "link", linkId: link.link_id, parentLabel: actions.mediaLabel, unlink: () => onUnlink(link.link_id, row.current) } : null}
       occurrenceLabel={link ? undefined : "mentions this document"} />;
   }
@@ -141,17 +142,15 @@ export default function EvidenceRow({ entry, actions, active, presence, placed, 
     const href = placed ? noteHref(reader, root.resolution) : null;
     const first = note?.status === "ready" ? note.data[0] : undefined;
     const home = first && first.item.ref !== root.ref ? noteHref(reader, first.resolution) : null;
-    return <ResourceOutlineNoteRow incoming={null} reference={content} marker={marker} href={href} home={home}
-      occurrenceKey={occurrenceKey} rowRef={attachRow} rootProps={rootProps} onChanged={actions.refresh}
+    return <ResourceOutlineNoteRow {...occurrence} incoming={null} reference={content} marker={marker} href={href} home={home}
       revalidate={actions.revalidate}
       linkSource={{ref: root.ref, label: content.label, passage: {revision: content.link_revision, readingMediaId: root.source.media_id}}}>
       <Note mark={marker} mediaId={root.source.media_id} identity={root.source.identity} reader={reader} note={note} onRetry={() => pressNote(root.ref)} />
     </ResourceOutlineNoteRow>;
   }
-  return <ResourceOutlineRow incoming={null} item={content.item} occurrenceKey={occurrenceKey} rowRef={attachRow} rootProps={rootProps} inSource={placed && content.kind === "Highlight"}
+  return <ResourceOutlineRow {...occurrence} incoming={null} item={content.item} inSource={placed && content.kind === "Highlight"}
     revalidate={actions.revalidate}
     historical={root.direct_facts.some(fact => factFacet(fact) === "citations")}
-    onChanged={actions.refresh}
     resourceDetails={<>
       {root.resolution?.kind === "Unavailable" ? <span className={styles.quiet}>location unavailable</span> : null}
       {root.direct_facts.map(fact => fact.rationale === null ? null : <div key={fact.edge_id}>
