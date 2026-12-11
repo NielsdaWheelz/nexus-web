@@ -17,3 +17,5 @@ at `0f2c70473`, after the client and server hard cuts, the menu directories have
 at `23d50f38c`, one invocation owns the visible menu and gesture. the menu directories have 441 decisions and 2,267 code lines. the raw diff removes 2,766 client and 417 server lines. 141 decisions, 317 code lines, 241 net client deletions and 33 net server deletions remain. the final count and raw deltas must use the merged k base.
 
 at `ebdcc0a92`, one feed admission query replaces the two chooser-only reads. the lectern's gone diagnosis adds 20 client lines and leaves the write fence intact. the scoped counts still stand at 441 and 2,267. the raw diff removes 2,798 client and 430 server lines, leaving 209 client and 20 server deletions.
+
+at `f3ea66470` on merged k `4cb1a7a97`, the live menu face owns focus and outside presses. the scoped count is 435 decisions and 2,265 code lines, 135 and 315 above the caps. the raw diff removes 2,811 client and 430 server lines. the rebase carried main's footnote note-home link into the shared menu, including its native anchor motions.

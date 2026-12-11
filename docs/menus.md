@@ -2,7 +2,7 @@
 
 **promise.** press `…` on anything nexus shows you, right-click it, hold it, or press `shift+F10` on it. its menu is complete in the next frame. nothing in it loads, arrives, moves or closes by itself. a book has one menu: its row, its pane's header, its cover, its queue entry and its citation show the same verbs, in the same order and words, plus the lines that belong to where you are. every verb names the state it makes, so a menu one open out of date still does what it says. a verb that cannot be undone asks first.
 
-**status.** implementation and verification, 2026-12-10. baseline main `821835309`. s merged as `da2e4a4b3`. k is in qualification. the integrated a–z cutover still has [budget gates](issues/menus-adoption-budget.md) and [signed browser checks](issues/menus-precutover-browser-build.md) open. owner rulings are marked **(owner)**. the [prototype](https://claude.ai/artifact/3wk8ECkLqvLFoRsQN7fwVS) records the intended look and gestures.
+**status.** implementation and verification, 2026-12-10. baseline main `821835309`. s merged as `da2e4a4b3` and k as `4cb1a7a97`. the integrated a–z cutover still has [budget gates](issues/menus-adoption-budget.md) and [signed browser checks](issues/menus-precutover-browser-build.md) open. owner rulings are marked **(owner)**. the [prototype](https://claude.ai/artifact/3wk8ECkLqvLFoRsQN7fwVS) records the intended look and gestures.
 
 **scope.**
 - every menu on a thing: the surfaces listed under boundaries.
@@ -263,7 +263,7 @@ the host is a reducer, `step(state, event) → {state, effects}`. it replaces si
   - a terminal choice returns one close effect with its blink row and chosen operation row. the shell unmounts the face before running the operation.
 
 **models.** tlc 2.19 on macbook.
-- [MenuGesture](models/MenuGesture.tla) covers touch, mouse and keyboard on one thing: slop, hold, a draggable arm, the opening gate, the turn with jittered and slow double presses, and enter repeat. it checked 1,670 distinct states to depth 16. removing the post-unlock down guard admits an early press followed by release after unlock, violating `Deliberate`. `FlingSafe`, `OpeningInert`, `Deliberate` and `DragNoMenu` hold. each guard removed fails its property:
+- [MenuGesture](models/MenuGesture.tla) covers touch, mouse and keyboard on one thing: slop, hold, a draggable arm, the opening gate, the turn with jittered and slow double presses, and enter repeat. the k head checked 1,706 distinct states to depth 14. removing the post-unlock down guard admits an early press followed by release after unlock, violating `Deliberate`. `FlingSafe`, `OpeningInert`, `Deliberate` and `DragNoMenu` hold. each guard removed fails its property:
 
   | guard removed | fails |
   | --- | --- |
@@ -296,6 +296,8 @@ the host is a reducer, `step(state, event) → {state, effects}`. it replaces si
   - the local commit of authored verbs, which is the authored store's own protocol.
 
 the installed kernel at `8129edabd` passed both journey 7 emulator repetitions on macbook, api 35 with webview `124.0.6367.219`. the five warm taps first hit-tested in frame one, at most 48.5 ms from input. the five warm holds hit-tested by frame two, at most 65.0 ms after the hold deadline. the signed input witnesses, apk digest, results and cleanup are in `k-qualification-8129edabd/native-steady-title-output` on macbook. the runner removed the owned device, listeners and lab before reopening the output hashes.
+
+the same k head passed 34 signed chromium cases. the worst warm desktop press, right-click and key were 20.4, 21.8 and 30.3 ms respectively, each usable in frame one. warm touch taps and holds were at most 53.0 and 21.4 ms from completion. the minimum measured highlight contrast was 1.314:1 across 36 samples. the assets, check and cleanup are in `k-browser-final-8129edabd` on macbook.
 
   `WordsHold` and `Still` hold by the design's construction. their mutations show each property is sensitive to its guard, which is the point.
 
