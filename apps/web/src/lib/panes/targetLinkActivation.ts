@@ -25,11 +25,6 @@ const BROWSER_OWNED_PATH =
 
 export type TargetLinkActivationResult =
   | "unhandled" | "consumed" | "handled-default" | "handled-new-pane";
-export type AppNavActivationResult =
-  | "unhandled"
-  | "consumed"
-  | "handled-source-focus"
-  | "handled-destination-focus";
 export interface TargetLinkActivationRuntime {
   activateTarget(input: {
     target: WorkspaceTarget;

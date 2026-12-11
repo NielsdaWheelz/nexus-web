@@ -313,13 +313,6 @@ export function usePaneChromeState(store: PaneChromeStore): PaneChromeState {
 
 const noSubscription = () => () => {};
 
-/** The enclosing pane's published `resourceRef`; null outside a pane or before its body publishes one. */
-export function usePaneSubject(): CanonicalResourceRef | null {
-  const store = useContext(PaneChromeContext);
-  const read = () => store?.get().chrome?.resourceRef ?? null;
-  return useSyncExternalStore(store?.subscribe ?? noSubscription, read, read);
-}
-
 export function usePaneWorkHistory(): OutlineHistory | null {
   const store = useContext(PaneChromeContext);
   const read = () => store?.get().chrome?.workHistory ?? null;
