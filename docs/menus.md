@@ -287,6 +287,8 @@ the host is a reducer, `step(state, event) → {state, effects}`. it replaces si
   | no read on open | `Revalidates` |
 
 - [HoldClock](models/HoldClock.tla) checks tracked menu presses when either the timer or the frame arrives. `Idle → Waiting` captures a contact. a due wake opens an ordinary menu or moves a draggable press to `Armed`. release of the same held contact can open it. cancellation returns to `Idle`. a release carries the hardware timestamp, so an early release can arrive after the deadline. tlc checked 92 reachable states to depth 11 on macbook. removing the contact match, deadline or waiting guard respectively violates `Current`, `Deliberate` or `OneOpen`. this finite model covers delivered-input safety. browser and device probes measure scheduler progress and wall time.
+- [CardsVisit](models/CardsVisit.tla) checks presentation, leaving a review, starting its designation write and settling after a new visit or account retirement. a receipt can close its own active visit. an accepted revision raises the next read's floor. tlc checked 822 reachable states to depth 13 on macbook.
+- [IntakeDismiss](models/IntakeDismiss.tla) checks progress within a transfer, replacement by a new stage, and dismissal from a captured face. a dismissal uses its exact edition and requires the turned face for a retained or unknown request. `ExactChoice`, `Deliberate` and `OneRemoval` held in 773 reachable states to depth 13 on macbook.
 - **what it found.** the "install answer" mutation reversed the first draft, which installed write answers. a write now only asks the reader.
 - **what the models abstract.**
   - geometry beyond named positions, wall time beyond gates, and focus.
