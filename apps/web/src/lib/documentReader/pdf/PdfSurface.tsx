@@ -215,7 +215,7 @@ export default function PdfSurface({
       first ??= at(bounds.top);
       last = at(bounds.bottom);
       // pdf.js page borders overlap; the later page at the reading line owns that overlap.
-      if (rect.bottom > line && (!primary || rect.top <= line))
+      if (rect.bottom > line && (!primary || rect.top <= line + 1 / window.devicePixelRatio))
         primary = { page, y: Math.max(0, (line - rect.top) / rect.height) };
     }
     if (!primary || first === null) return null;
@@ -544,7 +544,7 @@ export default function PdfSurface({
         const max = port.scrollHeight - port.clientHeight;
         if (
           off !== null &&
-          (Math.abs(off) <= 2 ||
+          (Math.abs(off) <= 1 / window.devicePixelRatio ||
             (off > 0 && port.scrollTop >= max - 1) ||
             (off < 0 && port.scrollTop <= 0))
         ) {

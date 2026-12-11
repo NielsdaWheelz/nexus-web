@@ -20,6 +20,8 @@ five things move the reader and none knows of the others: the runtime's restore,
 
 no new copy.
 
+the current pdf page is the last page covering the reading line, counting a top at most one device pixel below the line as on it, and capture and landing compare positions on that pixel grid.
+
 ## rules
 
 1. **one commander.** only the owner commands the reader port, and only the surface's positioner carries a command out; one command may take several writes. the user is the other mover. everything else that moved the port becomes a command: the dock lifting a selection into view, a page turn, a cursor step. a movement nobody commanded (a focus, the browser's own find, a capture's footer marker until it is deleted) is observed, not commanded. the pane canvas leaves a reader port alone after a reorder; the owner re-applies its place.
