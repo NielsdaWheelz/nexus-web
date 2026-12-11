@@ -83,6 +83,7 @@ import {
   definePaneVisitDataKey,
   usePaneReturnReady,
 } from "@/lib/workspace/paneReturnMemento";
+import { useUsablePaint } from "@/lib/workspace/useUsablePaint";
 
 const ENTRIES = definePaneVisitDataKey<Visit<Awaited<ReturnType<typeof libraryEntriesIndex>>>>("Library.Entries");
 const IDENTITY = definePaneVisitDataKey<Visit<Library>>("Library.Identity");
@@ -182,6 +183,7 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
   const missing = detail.status !== "loading" && detail.error?.status === 404;
   const library = !missing && detail.status === "ready" ? detail.data : null;
   const canShowLibrary = admitted && detail.status === "ready" && detail.error?.status !== 403;
+  useUsablePaint(active && canShowLibrary && library !== null && list.status === "ready");
   const thing = useMemo<LibraryThing | null>(() => canShowLibrary && library !== null ? { kind: "Library", library } : null,
     [canShowLibrary, library]);
   const { revalidate } = detail;
