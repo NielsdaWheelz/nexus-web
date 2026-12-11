@@ -21,6 +21,7 @@ import ResourceOutlineRow from "@/components/resources/ResourceOutlineRow";
 import { useThingMenu } from "@/components/menus/useThingMenu";
 import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
+import { useAuthoredAvailability } from "@/lib/authored/provider";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
 import { resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
 import { usePaneScrollMotion, usePaneVisitWorkScope, type ReturnOrder } from "@/lib/workspace/paneReturnMemento";
@@ -63,6 +64,11 @@ export default function ConnectionsSurface({ owner, resourceLabel, refreshKey = 
     : { scheme: "contributor", id: owner.thing.id };
   const selfRef = formatResourceRef(resourceRef);
   const section = useRef<HTMLElement>(null);
+  const availability = useAuthoredAvailability();
+  const preparing = availability.kind === "opening" || availability.kind === "preparing";
+  useEffect(() => {
+    if (preparing) window.dispatchEvent(new Event("nexus:authored-needed"));
+  }, [preparing]);
   const attachments = useConnectionAttachments(selfRef);
   const [refreshTick, setRefreshTick] = useState(0);
   const reload = useCallback(() => setRefreshTick((value) => value + 1), []);
@@ -76,29 +82,9 @@ export default function ConnectionsSurface({ owner, resourceLabel, refreshKey = 
       ...(owner.kind === "Authored" ? { thing: authored.thing(), revalidate: authored.revalidate }
         : { thing: owner.thing, revalidate: owner.revalidate }) };
   }, { returnFocus: () => section.current });
-  const linked = useAuthoredQuery({ kind: "adjacency", ref: selfRef, cursor: null, limit: 1 });
-  const mentionSource = useMemo(() => ({kind: "mentions" as const, ref: selfRef}), [selfRef]);
-  const captured = useCapturedIndex(mentionSource);
-  const currentMentionSource = captured.source === mentionSource;
-  const index = currentMentionSource ? captured.observation?.mentions : null;
-  const description = index?.kind === "description" ? index : null;
-  const mentionError = captured.read.error ?? captured.order.error;
-  const mentions = {data: captured.admitted, pending: captured.admitted === null && mentionError === null,
-    error: mentionError, retry: captured.read.error ? captured.read.retry : captured.order.retry};
-  const returnOrder = useMemo(() => !currentMentionSource || captured.shownOrder === null ? undefined
-    : {...captured.shownOrder, prefix: []}, [captured.shownOrder, currentMentionSource]);
-  const embedded = record?.embedded_refs ?? [];
   const scannable = (CONNECTION_DISCOVERY_SOURCE_SCHEMES as readonly string[]).includes(resourceRef.scheme);
   const scan = useDiscoveryScan({ selfRef, enabled: scannable, onSettled: reload });
   const scanReasonId = useId();
-  const local = [self, linked, mentions];
-  for (const read of local) if (read.error !== null && !isAuthoredStorageFailure(read.error)) throw read.error;
-  const unread = local.find(read => read.error !== null && read.data === null);
-  const empty = linked.data?.rows.length === 0 && description?.total === 0 && self.data !== null &&
-    embedded.length === 0 && remote.status === "ready" && remote.data.edge_ids.length === 0;
-  const shown = Boolean(linked.data?.rows.length || description?.total || embedded.length || remote.status === "ready" && remote.data.edge_ids.length);
-  const opening = !shown && unread === undefined && remote.status !== "failed"
-    && (local.some(read => read.data === null && read.pending) || remote.status === "loading");
 
   return (
     <section ref={section} tabIndex={-1} className={styles.section} aria-label="Connections"
@@ -111,9 +97,45 @@ export default function ConnectionsSurface({ owner, resourceLabel, refreshKey = 
           {scannable ? <Button type="button" iconOnly aria-label="Find connections" onClick={scan.start} aria-disabled={scan.blocked || undefined} aria-busy={scan.busy || undefined} aria-describedby={scan.reason ? scanReasonId : undefined} icon={<Icon.Search size={14} aria-hidden="true" />} /> : null}
         </div>
       </div>
-
       {scan.reason ? <span id={scanReasonId} className="sr-only">{scan.reason}</span> : null}
       {scan.held}
+      {availability.kind === "ready" ? <LocalConnections selfRef={selfRef} self={self} remote={remote} />
+        : availability.kind === "unavailable" ? <Fact line={{fact: "couldn’t open your local connections.", reason: availability.reason}} />
+        : remote.status === "loading" || (remote.status === "ready" && remote.data.edge_ids.length === 0) ? <Ruling /> : null}
+      <RemoteConnections ownerRef={selfRef} occurrencePrefix={`connections:${selfRef}`} list={remote} onChanged={reload} />
+    </section>
+  );
+}
+
+// Only the local body needs the device's authored store to serve synchronous and retained reads.
+function LocalConnections({selfRef, self, remote}: {
+  selfRef: string;
+  self: ReturnType<typeof useAuthoredQuery<"resource">>;
+  remote: ReturnType<typeof useRemoteConnections>;
+}) {
+  const linked = useAuthoredQuery({ kind: "adjacency", ref: selfRef, cursor: null, limit: 1 });
+  const mentionSource = useMemo(() => ({kind: "mentions" as const, ref: selfRef}), [selfRef]);
+  const captured = useCapturedIndex(mentionSource);
+  const currentMentionSource = captured.source === mentionSource;
+  const index = currentMentionSource ? captured.observation?.mentions : null;
+  const description = index?.kind === "description" ? index : null;
+  const mentionError = captured.read.error ?? captured.order.error;
+  const mentions = {data: captured.admitted, pending: captured.admitted === null && mentionError === null,
+    error: mentionError, retry: captured.read.error ? captured.read.retry : captured.order.retry};
+  const returnOrder = useMemo(() => !currentMentionSource || captured.shownOrder === null ? undefined
+    : {...captured.shownOrder, prefix: []}, [captured.shownOrder, currentMentionSource]);
+  const embedded = self.data?.rows[0]?.resource?.embedded_refs ?? [];
+  const local = [self, linked, mentions];
+  for (const read of local) if (read.error !== null && !isAuthoredStorageFailure(read.error)) throw read.error;
+  const unread = local.find(read => read.error !== null && read.data === null);
+  const empty = linked.data?.rows.length === 0 && description?.total === 0 && self.data !== null &&
+    embedded.length === 0 && remote.status === "ready" && remote.data.edge_ids.length === 0;
+  const shown = Boolean(linked.data?.rows.length || description?.total || embedded.length || remote.status === "ready" && remote.data.edge_ids.length);
+  const opening = !shown && unread === undefined && remote.status !== "failed"
+    && (local.some(read => read.data === null && read.pending) || remote.status === "loading");
+
+  return (
+    <>
       {unread ? <AuthoredReadFailure {...unread} noun="connections"
         retry={() => {self.retry(); linked.retry(); mentions.retry();}}/> : null}
       {opening ? <Ruling /> : empty ? <Fact line={{ fact: "no connections yet." }} /> : null}
@@ -126,8 +148,7 @@ export default function ConnectionsSurface({ owner, resourceLabel, refreshKey = 
           {embedded.map((ref) => <ResourceOutlineRow key={ref} resourceRef={ref} occurrenceKey={`connections:${selfRef}/embed:${ref}`} incoming={null} />)}
         </ResourceOutlineList>
       </section> : null}
-      <RemoteConnections ownerRef={selfRef} occurrencePrefix={`connections:${selfRef}`} list={remote} onChanged={reload} />
-    </section>
+    </>
   );
 }
 
