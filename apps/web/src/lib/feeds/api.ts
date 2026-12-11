@@ -13,7 +13,6 @@ export type FeedDetail = Schema<"FeedDetailOut">;
 export type FeedRow = Schema<"FeedIndexItemOut">;
 export type LibraryFeedIndex = Schema<"LibraryFeedIndexOut">;
 export type FeedImport = Schema<"FeedImportOut">;
-export type FeedSection = Schema<"LibraryFeedsOut">;
 export type FeedTarget = Schema<"FeedImportCreateRequest">["target"];
 export type FeedActionResult = Schema<"FeedActionResultOut">;
 export type FeedActionResolution = FeedActionResult["resolution"];
