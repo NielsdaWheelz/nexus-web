@@ -65,8 +65,7 @@ export function createPainter(
 ): Painter {
   const id = `reader${(instances += 1)}`;
   const near = new Set<string>();
-  const paints = new Set<string>();
-  const painted = new Map<string, readonly string[]>();
+  const painted = new Map<string, { names: readonly string[]; elements: ReadonlyMap<Element, string> }>();
   const index = new Map<string, Map<Node, Piece[]>>();
   const noteBindings = new Map<string, Map<HTMLAnchorElement, NoteBinding>>();
   let decorations: Decorations | null = null;
@@ -157,9 +156,21 @@ export function createPainter(
     if (bindings.size > 0) noteBindings.set(unit, bindings);
     else noteBindings.delete(unit);
     index.set(unit, nodes);
-    for (const name of new Set([...(painted.get(unit) ?? []), ...names.keys()]))
+    const previous = painted.get(unit);
+    const elements = new Map<Element, string>();
+    for (const [name, ranges] of names)
+      for (const element of new Set(ranges.map(range => range.startContainer.parentElement!))) {
+        const value = elements.get(element);
+        elements.set(element, value ? `${value} ${name}` : name);
+      }
+    // Each registered piece's text parent carries its paint name.
+    for (const [element, value] of elements)
+      if (previous?.elements.get(element) !== value) element.setAttribute("data-paints", value);
+    for (const name of new Set([...(previous?.names ?? []), ...names.keys()]))
       share(`${id}:${unit}`, name, names.get(name) ?? []);
-    painted.set(unit, [...names.keys()]);
+    for (const element of previous?.elements.keys() ?? [])
+      if (!elements.has(element)) element.removeAttribute("data-paints");
+    painted.set(unit, { names: [...names.keys()], elements });
   }
 
   /** The grapheme under a point: at the caret, beside it, or (bidi) anywhere under it. */
@@ -235,11 +246,6 @@ export function createPainter(
         ? activePassage.anchor
         : null;
       inspection = sourceInspection?.identity === identity ? sourceInspection : null;
-      for (const mark of decorations?.marks ?? []) if (mark.anchor.kind === "text") paints.add(`hl-${mark.color}`).add("hl-hover").add("hl-focus");
-      if (passage) paints.add("hl-hover").add("hl-focus");
-      if (inspection?.anchors.some(anchor => anchor.kind === "text")) paints.add(inspection.precision === "exact" ? "source-inspection" : "source-inspection-coarse");
-      const value = [...paints].sort().join(" ");
-      if ((scrollport.dataset.paints ?? "") !== value) scrollport.dataset.paints = value;
       for (const unit of new Set([...painted.keys(), ...near])) paintUnit(unit);
     },
     hit(x, y) {

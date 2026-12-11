@@ -43,7 +43,7 @@ raw trace, both cdp time domains, per-sample unit cpu counters and the five pair
 
 on the android 16 emulator with webview 133, five interleaved megabyte size-step pairs per direction all exceeded 400 ms. the cold wall median and range were 1,007 ms (900–1,127) on main and 591 ms (583–617) with the gate. the warm figures were 811 ms (784–1,182) and 534 ms (522–586).
 
-in single 4,898-element port-restyle samples, yellow marks took 489 ms of renderer thread time on main and 254 ms with the gate, which resolved 14,693 pseudo styles. yellow with find took 461 and 306 ms respectively, with 24,489 pseudo styles behind the gate. the unmarked gated control resolved 2 in 143 ms. the emulator traces are under `~/.local/state/nexus-web/reader/highlight-cost/green/campaign/`.
+five interleaved samples per find state on the emulator used an isolated 4,898-element port restyle with yellow marks covering every text-holding element. with find closed, the recalc thread median was 418.3 ms on main and 207.7 ms with named paint origins, with 53,880 and 4,892 pseudo styles respectively. with find open, the medians were 425.2 and 280.4 ms, with 53,880 and 14,688 pseudo styles. layout was zero. the measurements are under `~/.local/state/nexus-web/reader/highlight-cost/green/round-8/`.
 
 **owner.** none yet: it needs a design, with reader-position, which owns the port. two shapes are open. blocks inside a unit skip their own layout off screen, by containment with a remembered size, and the port's owner holds the place while the estimates settle. or a long chapter is cut into several units, which changes addresses and what a selection may cross.
 
