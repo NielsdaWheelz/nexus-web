@@ -26,7 +26,7 @@ baseline `2320c0ce0`. [the science](reading-science.md) · [nine audits](reader-
 
 the page's first six prs land first: they are visible and delete the most. the position's owner lands before the turn and the cursor, so both are built once, on its `shift`. the coordinates' first three prs run beside the page and the owner; its server, its cut and its client release together, last.
 
-`page 1–6 → the position's measurement → position 2 → page 7 → page 8 → page 9`. the measurement is not a pr; [the position's proof](reader-position.md#proof-and-delivery) says what it runs and what it must name before position 2 is written. `position 3` follows page 7 and coordinates 3; `position 6` is the position's last. positions 1, 4 and 5 are cut (answer 34). coordinates: `1 → 2 → 3`, then `4 → 5`, with 5 after page 8.
+`page 1–6 → the position's measurement → the cold-open fix → position 2 → page 7 → page 8 → page 9`. the measurement is not a pr; [the position's proof](reader-position.md#proof-and-delivery) says what it ran and what it named. the cold-open fix is one small pr against [its record](issues/reader-cold-open-paints-the-wrong-place.md), so position 2's journeys land on painted text. `position 3` follows page 7 and coordinates 3; `position 6` is the position's last. positions 1, 4 and 5 are cut (answer 34). coordinates: `1 → 2 → 3`, then `4 → 5`, with 5 after page 8.
 
 the fore-edge plan (`fore-edge/2-instrument`) claims a turn after page 4 and before page 6, with all of the position's prs after it. the index has not admitted it. its pr 2 and position 2 both edit both pane bodies, `scrollport.ts`, `DocumentReader.tsx` and the two surfaces. if its turn holds, its pr 2 deletes the capture's footer marker before position 2 is written. if it slips, the second to land resolves (rule 2).
 
@@ -96,7 +96,7 @@ the fore-edge plan (`fore-edge/2-instrument`) claims a turn after page 4 and bef
 - the specimen's dark and solar rooms have not been looked at on a handset.
 - the reviews read the code; nobody has run the present reader against the journeys to confirm each is red.
 - the second round's code citations were checked against this checkout by a separate pass: none in the coordinates' review was wrong, one in the page's was stale, and of the position's none was wrong and seven were partly right; the pass found a writer that review missed, the pane canvas. the design advice was weighed, not proved.
-- the position's model was rerun: 215,995 states, eight mutations, each caught. the two traces the review claimed against the first model are now two of those mutations. the model still has one pane and no layout.
+- the position's model was rerun after its measurement: 450,591 states, ten mutations, each caught. the two traces the review claimed against the first model are two of those mutations, and the measured undo is two more. the model still has one pane, and its layout has no pixels.
 - whether a restored webview keeps the history mark that makes a link fresh once is unknown until the position's journey 6 runs.
 
 ## non-goals
