@@ -42,12 +42,10 @@ export function performAuthored(choice: AuthoredChoice, ctx: ActionContext, run:
     case "Todo": {
       const { today, value, history } = choice;
       const choose = (next: TodoChoice) => command(todoAction[next.kind], async () => {
-        try {
-          await write(next.kind === "Status" ? { kind: "set_todo", ref, today, lifecycle: next.lifecycle }
-            : { kind: "set_todo", ref, today, lifecycle: null, due_date: next.date }, history);
-          say(todoSaved(next));
-        } finally { revalidate(); }
-      }, { tracked: true });
+        await write(next.kind === "Status" ? { kind: "set_todo", ref, today, lifecycle: next.lifecycle }
+          : { kind: "set_todo", ref, today, lifecycle: null, due_date: next.date }, history);
+        say(todoSaved(next));
+      }, { tracked: true, revalidate });
       return command(todoAction[value.kind], () => ctx.overlays.open({ kind: "TodoChooser", chooser: { ...value, today, choose } }, focus));
     }
     case "Remove": return command(choice.id, async () => {

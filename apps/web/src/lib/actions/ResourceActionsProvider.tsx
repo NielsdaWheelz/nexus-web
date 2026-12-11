@@ -441,6 +441,10 @@ export default function ResourceActionsProvider({
             attempt.release();
             if (attempt.retract === null) attempts.delete(key);
           }
+          if (!signal.aborted) {
+            try { command.revalidate?.(); }
+            catch (error) { setDefect(previous => previous ?? { error }); }
+          }
         }
       })();
     },

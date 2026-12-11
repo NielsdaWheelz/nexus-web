@@ -38,6 +38,7 @@ type Options = {
   readonly tracked?: boolean;
   readonly rawWrite?: true;
   readonly remote?: boolean;
+  readonly revalidate?: ActionCommand["revalidate"];
 };
 
 /** Bind one invocation to the existing action and receipt owner. */
@@ -47,7 +48,7 @@ export function menuCommands(ctx: ActionContext, run: Run, origin: MenuOrigin,
   const focus = { anchor: () => origin.opener, returnFocusFallback: origin.returnFocus, positionRect: origin.menuRect };
   const command = (id: ActionId, execute: ActionCommand["execute"], options: Options = {}) => run({
     id, ref, feedbackLabel: origin.word,
-    tracked: options.tracked ?? tracked, rawWrite: options.rawWrite,
+    tracked: options.tracked ?? tracked, rawWrite: options.rawWrite, revalidate: options.revalidate,
     execute(acknowledge) {
       if (options.remote && installedApp && !remoteReady()) throw admissionRefusal();
       return execute(acknowledge);

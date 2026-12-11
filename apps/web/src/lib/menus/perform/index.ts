@@ -13,9 +13,7 @@ export function runChoice(row: Extract<Row, { kind: "Act" | "Turn" }>, origin: M
   const { choice } = row;
   const kind = verbDefinition(row.verb).class;
   const writes = kind !== "Chooser" && kind !== "Navigate";
-  const run: Run = command => submit(writes ? { ...command, execute: async acknowledged => {
-    try { return await command.execute(acknowledged); } finally { refresh(); }
-  } } : command);
+  const run: Run = command => submit(writes ? { ...command, revalidate: refresh } : command);
   switch (choice.kind) {
     case "Media": return performMedia(choice, ctx, run, origin);
     case "External": return performExternal(choice, ctx, run, origin);

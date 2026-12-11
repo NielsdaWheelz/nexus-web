@@ -35,6 +35,8 @@ export interface ActionCommand {
   readonly rawWrite?: true;
   /** Only an accepted raw write calls this, before later reads or navigation. Void proves nothing. */
   readonly execute: (acknowledged: () => void) => unknown;
+  /** Passively refresh the admitting reader after each admitted attempt settles. */
+  readonly revalidate?: () => void;
 }
 
 /** A modeled local refusal, in its owner's words; the runtime says it where the verb was invoked. */
