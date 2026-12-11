@@ -118,18 +118,20 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
     footerRef.current = element;
     presentation.regionRef.current = isMobile ? null : element;
   }, [isMobile, presentation.regionRef]);
-  const linkRuntime: TargetLinkActivationRuntime = {
-    activateTarget: input => {
-      const workspace = latestWorkspace();
-      return workspace.activateWorkspaceTarget({ ...input, originPaneId: workspace.state.active_primary_pane_id });
-    },
-  };
   const opened = () => {
     sourceOpened.current = true;
     focusedControl.current = null;
     setPicker(null);
     presentation.closeSheet();
     setQueuePanel(null);
+  };
+  const linkRuntime: TargetLinkActivationRuntime = {
+    activateTarget: input => {
+      const workspace = latestWorkspace();
+      const result = workspace.activateWorkspaceTarget({ ...input, originPaneId: workspace.state.active_primary_pane_id });
+      if (result.kind !== "Cancelled") opened();
+      return result;
+    },
   };
   /** A closing desktop picker returns focus unless it moved on to anything outside these dialogs. */
   const skipReturnFocus = (dialogs: string) => () => sourceOpened.current || (document.activeElement instanceof HTMLElement
@@ -195,11 +197,7 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
     if (isMobile) presentation.openSheet("Queue");
     else setQueuePanel(value => value === null ? { position } : null);
   };
-  // a target the identity opens closes the player's overlays, as the queue's rows do.
-  const open = (event: TargetActivationEvent, target: WorkspaceTarget) => {
-    const handled = activateTargetLink({ event, runtime: linkRuntime, target });
-    if (handled === "handled-default" || handled === "handled-new-pane") opened();
-  };
+  const open = (event: TargetActivationEvent, target: WorkspaceTarget) => activateTargetLink({ event, runtime: linkRuntime, target });
   const speedKey = (variant: "Bar" | "Sheet") => <SpeedKey ref={rateRef} variant={variant} expanded={shownPicker === "Playback"} controls={playbackId}
     availability={keys.get("speed") ?? null} status={settings.status} failed={settings.failed} busy={settings.save.busy} onToggle={() => toggle("Playback")} />;
   const chaptersKey = { chaptersExpanded: shownPicker === "Chapters", chaptersId, chaptersRef, onToggleChapters: () => toggle("Chapters") };
@@ -267,7 +265,7 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
           target?.focus({ preventScroll: true });
           return target;
         }}>
-        <div className={styles.queueScrollport}><QueuePanel scrollport={section => section.parentElement} runtime={linkRuntime} onOpened={opened} revealOnOpen /></div>
+        <div className={styles.queueScrollport}><QueuePanel scrollport={section => section.parentElement} runtime={linkRuntime} revealOnOpen /></div>
       </PickerSurface>
       {sheet !== null ? <PlayerSheet target={sheet} contentRef={sheetContentRef}
         onDismiss={() => { focusedControl.current = null; setPicker(null); presentation.closeSheet(); }}
@@ -280,7 +278,7 @@ export default function GlobalPlayerSurfaces({ readerComposition, children }: {
           return element ? { element, preventScroll: true } : null;
         }}
         returnFocusFallback={() => returnFocus([])}
-        runtime={linkRuntime} onOpened={opened}>
+        runtime={linkRuntime}>
         <PlayerIdentity variant="Sheet" mode={mode} open={open} />
         {mode.kind === "Active" ? <PlayerRule variant="Sheet" clock={clock} origin={origin} draft={draft} onDraft={setDraft} /> : null}
         <PlayerTransport variant="Sheet" mode={mode} keys={keys} />

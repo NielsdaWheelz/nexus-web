@@ -18,7 +18,6 @@ import IndexBibliography from "@/components/resources/IndexBibliography";
 import { Fact, Failed } from "@/components/feedback/Fact";
 import type { OrderPresentation } from "@/lib/collections/types";
 import type { HereRow } from "@/lib/menus/subject";
-import type { WorkspaceTargetDisposition } from "@/lib/workspace/targetActivation";
 import { useMediaRevalidate, useMediaSummaryIds } from "@/lib/media/MediaSummaryProvider";
 import type { MediaSubject, MediaSummary } from "@/lib/media/mediaSummary";
 import * as Icon from "@/lib/ui/icons";
@@ -41,9 +40,7 @@ type FocusRecovery = {
 };
 
 type Send = (request: QueueRequest, focus: readonly string[] | null) => Promise<boolean>;
-type Open = (href: string, disposition: WorkspaceTargetDisposition) => void;
-
-const QueueRow = memo(function QueueRow({ entry, index, manifest, currentIndex, current, initialTarget, playing, failed, blocked, summary, title, send, rowElement, open }: {
+const QueueRow = memo(function QueueRow({ entry, index, manifest, currentIndex, current, initialTarget, playing, failed, blocked, summary, title, send, rowElement, runtime }: {
   readonly entry: QueueEntry;
   readonly index: number;
   readonly manifest: QueueManifest;
@@ -57,7 +54,7 @@ const QueueRow = memo(function QueueRow({ entry, index, manifest, currentIndex, 
   readonly title: string;
   readonly send: Send;
   readonly rowElement: (entryId: string) => HTMLElement | null;
-  readonly open: Open;
+  readonly runtime: TargetLinkActivationRuntime;
 }) {
   const subject: MediaSubject | null = summary === null ? null : { kind: "Stored", summary };
   const revalidate = useMediaRevalidate();
@@ -70,8 +67,7 @@ const QueueRow = memo(function QueueRow({ entry, index, manifest, currentIndex, 
     await dispatch({ kind: "select", entry_id: entry.id, play, position_ms: null }, null);
   };
   const href = `/media/${entry.media_id}`;
-  const returnFocus = () => rowElement(entry.id)?.querySelector<HTMLElement>('[data-queue-action="more"]')
-    ?? rowElement(entry.id)?.querySelector<HTMLElement>("[data-row-focusable]") ?? null;
+  const returnFocus = () => rowElement(entry.id)?.querySelector<HTMLElement>('[data-queue-action="more"]') ?? null;
   const dragContact = useSortableContact();
   const { thing, more } = useThingMenu(() => {
     const action = (verb: HereRow["verb"], run: () => Promise<void>): HereRow =>
@@ -91,7 +87,7 @@ const QueueRow = memo(function QueueRow({ entry, index, manifest, currentIndex, 
     return {
       head: { title, cover: remoteArtwork(summary?.show?.image_url ?? null) },
       thing: summary === null ? { kind: "Ref" } : { kind: "Media", summary, href, playbackSource: null, knownDescriptor: null },
-      open: { kind: "Activate", activate: disposition => open(href, disposition) },
+      open: { kind: "Activate", activate: disposition => { runtime.activateTarget({ target: { href }, disposition }); } },
       link: summary === null ? null : directLinkSource(`media:${entry.media_id}`, title),
       here, revalidate: () => revalidate([entry.media_id]),
     };
@@ -104,17 +100,16 @@ const QueueRow = memo(function QueueRow({ entry, index, manifest, currentIndex, 
       "data-queue-initial-target": initialTarget ? "true" : undefined }}
     controls={<>
       <Button iconOnly icon={playing ? <Icon.Pause /> : <Icon.Play />} aria-label={`${failed ? "retry" : playing ? "pause" : "play"} “${title}”`}
-        data-row-actions-control="" data-queue-entry={entry.id} data-queue-action="play" aria-disabled={blocked !== null || undefined}
+        data-row-actions-control="" aria-disabled={blocked !== null || undefined}
         onClick={() => { if (blocked === null) void select(!playing); }} />
-      <OverflowMenuButton {...more} data-row-actions-control="" data-queue-entry={entry.id} data-queue-action="more"
+      <OverflowMenuButton {...more} data-row-actions-control="" data-queue-action="more"
         aria-label={`more actions for “${title}”`} />
     </>} />;
 });
 
-export default function QueuePanel({ scrollport, runtime, onOpened, revealOnOpen }: {
+export default function QueuePanel({ scrollport, runtime, revealOnOpen }: {
   readonly scrollport: (section: HTMLElement) => HTMLElement | null;
   readonly runtime: TargetLinkActivationRuntime;
-  readonly onOpened: () => void;
   readonly revealOnOpen: boolean;
 }) {
   const { queue, state, playingEntryId } = usePlayerSession();
@@ -225,17 +220,12 @@ export default function QueuePanel({ scrollport, runtime, onOpened, revealOnOpen
     if (recovery !== null) setPendingFocus(pending => pending === recovery ? { ...recovery, accepted: true } : pending);
     return true;
   }, [rowElement]);
-  const open = (href: string, disposition: WorkspaceTargetDisposition) => {
-    const result = runtime.activateTarget({ target: { href }, disposition });
-    if (result && result.kind !== "Cancelled") onOpened();
-  };
   const listScrollport = () => root.current && scrollport(root.current);
 
   const activateAnchor = (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
     const element = event.target instanceof Element ? event.target.closest("a[href]") : null;
     if (!(element instanceof HTMLAnchorElement)) return;
-    const result = activateTargetAnchor({ event, anchor: element, runtime });
-    if (result === "handled-default" || result === "handled-new-pane") onOpened();
+    activateTargetAnchor({ event, anchor: element, runtime });
   };
   const empty = authoritativeEmpty || manifest?.entries.length === 0;
   return <section ref={root} className={styles.queuePanel} aria-label="up next" data-queue-id={manifest?.queue_id}
@@ -274,7 +264,7 @@ export default function QueuePanel({ scrollport, runtime, onOpened, revealOnOpen
           <QueueRow entry={entry} index={index} manifest={manifest} currentIndex={currentIndex} current={current}
             initialTarget={queueWindow.geometryReady && (current || header?.current_entry_id === null && index === manifest.entries.length - 1)}
             playing={entry.id === playingEntryId} failed={current && queue.error?.kind === "Episode" && queue.error.entry_id === entry.id}
-            blocked={blocked} summary={summary} title={entryTitle(entry, summary)} send={send} rowElement={rowElement} open={open} />
+            blocked={blocked} summary={summary} title={entryTitle(entry, summary)} send={send} rowElement={rowElement} runtime={runtime} />
         </IndexRowWindow>;
       }} /> : null}
   </section>;
