@@ -88,6 +88,7 @@ export function useReaderChrome(input: {
                 byline: { kind: "Authors" as const, authors: creditNamesForRole(summary.contributors, "author") },
               },
             },
+        head: isMobile ? navigation : undefined,
         query: find.controller !== null || (!input.gone && !documentFailed && readable)
           ? { kind: "Find" as const, session: find }
           : undefined,
@@ -115,7 +116,7 @@ export function useReaderChrome(input: {
           revalidate: () => revalidate([id]),
         },
       }),
-      [summary, documentFailed, find, id, input.gone, media.playerDescriptor, pdf, readable, reload, revalidate],
+      [summary, documentFailed, find, id, input.gone, isMobile, media.playerDescriptor, navigation, pdf, readable, reload, revalidate],
     ),
   );
   usePaneLayout(

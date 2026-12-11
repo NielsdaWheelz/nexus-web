@@ -173,7 +173,10 @@ function Pages({ reader }: { readonly reader: Reader }) {
     const doc = reader.getState().document;
     if (doc.status !== "ready") return;
     const destination = { source_identity: doc.doc.identity, target: target(page) };
-    const local = () => void reader.inspect({ target: destination.target });
+    const local = () => {
+      void reader.inspect({ target: destination.target });
+      reader.focusSource();
+    };
     if (reader.navigation) reader.navigation.activate(destination, intent, local);
     else local();
   };

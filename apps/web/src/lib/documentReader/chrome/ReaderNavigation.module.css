@@ -123,9 +123,14 @@
 }
 
 .page {
-  flex: none;
   gap: var(--space-1);
   white-space: nowrap;
+}
+
+.pageTotal {
+  overflow: hidden;
+  padding-inline-end: 0.1em;
+  text-overflow: ellipsis;
 }
 
 .pageInput {
@@ -183,9 +188,21 @@
   }
 }
 
-@container running-head (inline-size < 23.5rem) {
+@container running-head (inline-size < 24.875rem) {
   .pageWord {
     display: none;
+  }
+
+  .pageTotal {
+    flex-shrink: 0;
+  }
+
+  .zoomState {
+    inline-size: calc(6ch + var(--space-2));
+  }
+
+  .pageSteps::before {
+    margin-inline: 0;
   }
 }
 

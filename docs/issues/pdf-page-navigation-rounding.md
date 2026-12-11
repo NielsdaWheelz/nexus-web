@@ -26,8 +26,26 @@ place survived return and subsequent resizing.
 reproduce: use numeric zoom2 and Page entry to jump between pages4/5 in webkit;
 compare the requested page's top with the reader's reading line after settling.
 
-proposed fix: make navigation arrival and page classification share a consistent
-coordinate/rounding contract. do not add a pane-layer offset or fake progress.
+the 2026-12-10 correction makes capture and landing share a 2 css px tolerance.
+the chromium cure was reproduced with a separate 300-page, hardware-scaled
+fixture. on main, page 213 read as 212 at 1.25× on a desk, page 212 read as
+211 at 2.625× on a desk, and page 213 read as 212 at 2.625× at phone width.
+the corrected build read the requested page in all three cases. chromium
+recorded one settle attempt per landing on both builds.
+
+the eight-page, zoom-2 reproduction reported 5, 4 and 5 on both builds in
+chromium at 2× and firefox at 1×. firefox's counter recorded no attempts,
+so only chromium's attempts are measured. webkit could not launch on the
+lab host because its runtime libraries are missing. the shared tolerance
+covers webkit's measured 0.78125 css px residual and any residual under
+2 css px. webkit, saved-cursor semantics and both-axis pane-reorder
+qualification remain open.
+
+the paired chromium measurements are in
+`~/.local/state/nexus-web/reader/running-head/green/review-final/hardware-comparison.json`.
+the eight-page results are in
+`~/.local/state/nexus-web/reader/running-head/red/review-final/rounding-record-engines.json`
+and `~/.local/state/nexus-web/reader/running-head/green/review-final/rounding-record-engines.json`.
 
 acceptance: real page entry settles on the requested page across all three
 engines without requiring a wheel correction; verify saved-cursor semantics

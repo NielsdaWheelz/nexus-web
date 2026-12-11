@@ -110,6 +110,8 @@ export interface PaneChrome {
   readonly titleRole?: "Pointer";
   readonly header?: PaneHeaderPublication;
   readonly views?: PaneViews;
+  /** The phone's outlet after the view row and above the query controls. */
+  readonly head?: { readonly label: string; readonly content: ReactNode };
   readonly primaryAction?: PanePrimaryAction;
   readonly query?: PaneQuery;
   /** The pane's resource; its canonical actions end the More menu. */

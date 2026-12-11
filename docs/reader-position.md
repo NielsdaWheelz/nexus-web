@@ -36,6 +36,7 @@ no new copy.
 12. **hidden means hidden.** `visibilitychange` and `pagehide` are away; `blur` is not. hidden lasts until the read that showing starts has answered, as now.
 13. **the positioner answers every command:** landed, with the placement it measured; refused, the target is not in this text; or superseded.
 14. **400 ms** from open, reload, pane switch or a resolved link press to the settled place, usable. bind needs the document and the first read of the saved place, asked for together. a slow read is a slow open, never an open somewhere else first.
+15. **a pdf's current page** is the last page reaching past the reading line whose top is at or above the line or within 2 css px below it. the reader accepts a page-top landing within that tolerance and reads the page as arrived. when no top qualifies, the current page is the first page reaching past the line.
 
 ## the owner
 
