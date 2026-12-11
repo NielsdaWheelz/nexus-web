@@ -1,6 +1,6 @@
 # phone sheet admission can outlast 400 ms
 
-`components/ui/ActionMenu.tsx` owns phone admission.
+the measured main build used `components/ui/ActionMenu.tsx` for phone admission. the integrated cutover uses `components/menus/MenuHost.tsx` for both doors.
 
 on android 16 at 412 css px with webview 133, a phone sheet can mount with
 its body unusable for more than 400 ms. reproduce by opening the reader
@@ -29,6 +29,19 @@ the raw stacks, viewport and load measurements are in
 and `~/.local/state/nexus-web/reader/running-head/green/followup/contents-door.jsonl`.
 the [late keyboard resize](phone-action-sheet-dies-on-late-keyboard-resize.md)
 issue tracks visibility after admission.
+
+at `1da3c5f05`, signed chromium touch runs measured one initial and five
+warm opens per door in each of two reader visits. all 24 were usable in
+the first sampled frame. contents took at most 46.3 ms and more at most
+31.0 ms. both visits opened contents before the first more sample. see
+macbook `menu-running-head-green-1da3c5f05/browser-running-head`.
+
+both installed runs at the same revision passed on api 35 with webview
+`124.0.6367.219`. all 24 opens were usable in the first sampled frame.
+contents took at most 21.9 ms and more at most 18.5 ms. the first more
+sample followed the contents sequence. the fresh-reader more sample and
+both doors on the android 16 handset remain open. see macbook
+`menu-running-head-green-1da3c5f05/native-b-running-head`.
 
 resolved when the body of a phone sheet is visible within 400 ms of the tap
 on every sample.
