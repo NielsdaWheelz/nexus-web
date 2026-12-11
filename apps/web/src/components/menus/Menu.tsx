@@ -10,6 +10,7 @@ import type { MenuHead } from "@/lib/menus/subject";
 import type { Menu as MenuModel, Row } from "@/lib/menus/verbs";
 import { cx } from "@/lib/ui/cx";
 import { isPointerClick } from "@/lib/ui/dragGesture";
+import { useOverlayContainer } from "@/lib/ui/overlay";
 import { hasMenuChord, isActivationKey, isComposingKey, nextRovingIndexForKey, nextRovingMatch } from "@/lib/ui/rovingIndex";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import styles from "./Menu.module.css";
@@ -22,10 +23,10 @@ export function menuControl(node: EventTarget | null): HTMLElement | null {
 
 export function menuTarget(control: HTMLElement | null, event?: TargetActivationEvent): ActivationTarget | null {
   if (!control) return null;
-  const activation = event && control.hasAttribute("aria-keyshortcuts") && workspaceTargetActivationIntent(event, "activate");
-  if (activation && activation.kind !== "Open") return null;
-  return { kind: control.dataset.menuKind as Target["kind"], row: Number(control.dataset.menuRow),
-    fork: activation && activation.intent === "new_pane" ? true : undefined };
+  const activation = event && control.hasAttribute("aria-keyshortcuts")
+    ? workspaceTargetActivationIntent(event, "activate") : { kind: "Open", intent: "default" } as const;
+  return activation.kind === "Open" ? { kind: control.dataset.menuKind as Target["kind"],
+    row: Number(control.dataset.menuRow), fork: activation.intent === "new_pane" ? true : undefined } : null;
 }
 
 export function MenuSheetHeader({ head }: { readonly head: MenuHead }) {
@@ -73,13 +74,13 @@ export type Turn = {
   cancelContact(): void;
 };
 
-function TurnedFace({ turn, sheet, id, surface }: {
+function TurnedFace({ turn, sheet, id, surface, faceRef }: {
   readonly turn: Turn; readonly sheet: boolean; readonly id: string; readonly surface: RowSurface;
+  readonly faceRef: RefObject<HTMLDivElement | null>;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
   const { ask } = turn;
   useLayoutEffect(() => {
-    const panel = ref.current!;
+    const panel = faceRef.current!;
     const keep = panel.querySelector<HTMLButtonElement>('[data-menu-kind="Keep"]')!;
     const copy = panel.firstElementChild as HTMLElement;
     const viewport = window.visualViewport;
@@ -127,8 +128,8 @@ function TurnedFace({ turn, sheet, id, surface }: {
     viewport?.addEventListener("resize", resize, options);
     viewport?.addEventListener("scroll", resize, options);
     return () => { lifetime.abort(); cancelAnimationFrame(frame); };
-  }, [turn, sheet]);
-  return <div ref={ref} role={sheet ? "group" : "menu"} data-menu-face="Turned"
+  }, [turn, sheet, faceRef]);
+  return <div ref={faceRef} role={sheet ? "group" : "menu"} data-menu-face="Turned"
     aria-labelledby={`${id}-question`} aria-describedby={`${id}-consequence`}
     className={cx(styles.panel, styles.turned, sheet && styles.turnedSheet)}>
     <div className={styles.copy}>
@@ -142,12 +143,14 @@ function TurnedFace({ turn, sheet, id, surface }: {
   </div>;
 }
 
-export default function Menu({ menu, sheet, turn, onActivate, rootRef }: {
+export default function Menu({ menu, sheet, turn, onActivate, faceRef }: {
   readonly menu: MenuModel;
-  readonly sheet: boolean; readonly turn: Turn | null; readonly rootRef: RefObject<HTMLDivElement | null>;
+  readonly sheet: boolean; readonly turn: Turn | null;
   readonly onActivate: (target: ActivationTarget) => void;
+  readonly faceRef: RefObject<HTMLDivElement | null>;
 }) {
   const id = useId();
+  const room = useOverlayContainer();
   const typeahead = useRef({ word: "", until: 0, turned: false });
   const retiring = turn !== null;
   const shortcut = !sheet && menu.rows.some(beside) ? `${id}-beside` : undefined;
@@ -188,19 +191,17 @@ export default function Menu({ menu, sheet, turn, onActivate, rootRef }: {
     }
   }
   const surface: RowSurface = sheet ? { tabIndex: 0 } : { role: "menuitem", tabIndex: -1 };
-  let previousSlot = "";
+  let previousSlot = verbDefinition(menu.rows[0].verb).slot;
   const rows = menu.rows.flatMap((row, index) => {
     const slot = verbDefinition(row.verb).slot;
-    const separate = previousSlot !== "" && previousSlot !== slot;
+    const separate = previousSlot !== slot;
     previousSlot = slot;
     return [separate && <div key={`separator:${row.key}`} role="separator" className={styles.separator} />,
       <MenuRow key={row.key} row={row} index={index} surface={surface}
         description={row.kind === "Blocked" ? `${id}-reason-${index}` : undefined} />];
   });
-  const turned = turn && <TurnedFace turn={turn} sheet={sheet} id={id} surface={surface} />;
-  const room = turn && sheet && rootRef.current?.closest("[data-modal-backdrop]");
-  return <div ref={rootRef} tabIndex={-1} className={styles.root}
-    onKeyDown={keyDown}
+  const turned = turn && <TurnedFace turn={turn} sheet={sheet} id={id} surface={surface} faceRef={faceRef} />;
+  return <div onKeyDown={keyDown}
     onContextMenu={event => {
       if (!(menuControl(event.target) instanceof HTMLAnchorElement)) event.preventDefault();
     }}
@@ -213,7 +214,7 @@ export default function Menu({ menu, sheet, turn, onActivate, rootRef }: {
       event.preventDefault();
       if (!isPointerClick(event.nativeEvent)) onActivate(target);
     }}>
-    <div className={cx(sheet ? styles.sheet : styles.panel, retiring && styles.retiring)}
+    <div ref={retiring ? undefined : faceRef} className={cx(sheet ? styles.sheet : styles.panel, retiring && styles.retiring)}
       role={sheet ? undefined : "menu"} aria-label={sheet ? undefined : menu.head.title} aria-describedby={shortcut}
       data-menu-face="Verbs" tabIndex={-1}
       inert={retiring} aria-hidden={retiring}>
@@ -222,6 +223,6 @@ export default function Menu({ menu, sheet, turn, onActivate, rootRef }: {
         {menu.line && <StatusLine line={menu.line} />}{rows}
       </div>
     </div>
-    {room ? createPortal(turned, room) : turned}
+    {sheet && room ? createPortal(turned, room) : turned}
   </div>;
 }

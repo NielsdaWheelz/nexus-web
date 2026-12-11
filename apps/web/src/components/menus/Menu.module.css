@@ -1,4 +1,3 @@
-.root { outline: none; }
 :global([data-menu-pressing]) { animation: press-tint var(--duration-base) var(--ease-glide) 120ms both; }
 
 .panel,

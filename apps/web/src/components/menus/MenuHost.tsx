@@ -76,9 +76,7 @@ export function deviceFor({ ctx, busy }: ReturnType<typeof useActionRuntime>, th
   };
 }
 
-const point = (event: MouseEvent) => ({ x: event.clientX, y: event.clientY });
-const roomOf = (root: HTMLElement | null, sheet: boolean) => sheet ? root?.closest("[data-modal-backdrop]") : root;
-const verbsFace = '[data-menu-face="Verbs"]';
+const hitControl = ({ clientX, clientY }: PointerEvent) => menuControl(document.elementFromPoint(clientX, clientY));
 
 function leaveCopy(box: HTMLElement, row: number | null) {
   const rect = box.getBoundingClientRect();
@@ -98,9 +96,10 @@ function leaveCopy(box: HTMLElement, row: number | null) {
   const highlighted = row ?? box.querySelector<HTMLElement>("[data-menu-row]:focus")?.dataset.menuRow;
   const button = clone.querySelector<HTMLElement>(`[data-menu-row="${highlighted}"]`);
   button?.setAttribute("data-lit", "true");
-  if (button && row !== null) {
-    const lit = getComputedStyle(button).backgroundColor;
-    button.animate([
+  if (row !== null) {
+    // The chosen control is in the captured face.
+    const lit = getComputedStyle(button!).backgroundColor;
+    button!.animate([
       { backgroundColor: "transparent", offset: 0 }, { backgroundColor: "transparent", offset: 0.416 },
       { backgroundColor: lit, offset: 0.417 }, { backgroundColor: lit, offset: 1 },
     ], { duration: 120 });
@@ -110,27 +109,21 @@ function leaveCopy(box: HTMLElement, row: number | null) {
   return { clone, rect };
 }
 
-function menuFace(root: HTMLElement | null, sheet: boolean) {
-  return roomOf(root, sheet)?.querySelector<HTMLElement>('[data-menu-face="Turned"]')
-    ?? (sheet ? root?.closest<HTMLElement>("[data-modal-panel][id]")
-      : root?.querySelector<HTMLElement>(verbsFace));
-}
-
 export function MenuHost({ children }: { readonly children: ReactNode }) {
   const runtime = useActionRuntime();
   const latest = useRef(runtime);
   latest.current = runtime;
   const press = usePress({ active: true, admits: element => !interactionOwnedElsewhere(element ?? null), resetOn: null });
   const [view, setView] = useState<View | null>(null);
-  const root = useRef<HTMLDivElement | null>(null);
+  const face = useRef<HTMLDivElement | null>(null);
   const [owner] = useState(() => {
     let sequence = 0;
     let active: Invocation | null = null;
     let remnant: HTMLElement | null = null;
     let lastDown: PointerEvent | null = null;
     const paint = (next: View | null) => flushSync(() => setView(next));
-    const focusRest = (sheet: boolean) => roomOf(root.current, sheet)
-      ?.querySelector<HTMLElement>(`${verbsFace}:not([inert]), [data-menu-kind="Keep"]`)?.focus({ preventScroll: true });
+    const focusRest = () => (face.current?.querySelector<HTMLElement>('[data-menu-kind="Keep"]') ?? face.current)
+      ?.focus({ preventScroll: true });
     const dispatch = (invocation: Invocation, event: GestureEvent | { readonly kind: "Cancel" }) => {
       if (active !== invocation) return;
       const change = event.kind === "Cancel" ? { kind: "Close", selected: null, suppress: undefined } as const
@@ -142,7 +135,8 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
         const { opener } = source;
         if (source.position === "Control") opener.setAttribute("aria-expanded", "false");
         const { selected } = change;
-        const box = !sheet || selected ? menuFace(root.current, sheet) : null;
+        const box = sheet ? selected && face.current?.closest<HTMLElement>('[data-menu-face="Turned"], [data-modal-panel]')
+          : face.current;
         const exit = box && leaveCopy(box, selected?.blink ?? null);
         remnant = exit?.clone ?? null;
         paint(null);
@@ -157,18 +151,18 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
         return;
       }
       invocation.gesture = change.state;
+      if (change.kind === "Continue") return;
       if (change.kind === "Turn") {
         const at = change.state.face.row;
         const row = menu.rows[at];
-        const anchor = root.current?.querySelector<HTMLElement>(`[data-menu-row="${at}"]`);
+        const anchor = face.current?.querySelector<HTMLElement>(`[data-menu-row="${at}"]`);
         if (row?.kind !== "Turn" || !anchor) { dispatch(invocation, { kind: "Cancel" }); return; }
         paint({ invocation, turn: { ask: row.ask, anchor, rect: anchor.getBoundingClientRect(), cancelContact() {
           const contact = invocation.gesture.contact;
           if (contact) dispatch(invocation, { kind: "CancelPointer", pointer: contact.pointer });
         } } });
-        focusRest(sheet);
       }
-      if (change.kind === "FocusRest") focusRest(sheet);
+      focusRest();
     };
     const router: Router = {
       ...press,
@@ -192,12 +186,12 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
         if (suppress) suppressPointerReleaseClick(suppress.pointer, suppress.button);
         active = invocation;
         paint({ invocation, turn: null });
-        if (incoming.by === "Key") root.current?.querySelector<HTMLElement>(liveRow)?.focus({ preventScroll: true });
+        if (incoming.by === "Key") face.current?.querySelector<HTMLElement>(liveRow)?.focus({ preventScroll: true });
         else {
-          const current = root.current?.querySelector<HTMLElement>(`[aria-current="location"]${liveRow}`);
+          const current = face.current?.querySelector<HTMLElement>(`[aria-current="location"]${liveRow}`);
           current?.scrollIntoView({ block: "nearest", inline: "nearest" });
           if (current && !sheet) current.focus({ preventScroll: true });
-          else focusRest(sheet);
+          else focusRest();
         }
         requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(refresh, 0)));
       },
@@ -215,14 +209,17 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
         if (!event.isPrimary) return;
         if (kind === "PointerDown") lastDown = event;
         if (!active) return;
-        const control = menuControl(document.elementFromPoint(event.clientX, event.clientY));
+        const contact = { pointer: event.pointerId, point: { x: event.clientX, y: event.clientY } };
         const touch = event.pointerType === "touch";
-        dispatch(active, { kind, pointer: event.pointerId, point: point(event), now: event.timeStamp,
-          target: menuTarget(control, kind === "PointerUp" ? event : undefined), button: event.button, touch });
-        if (kind === "PointerMove" && !touch) {
-          const hover = control ?? root.current?.querySelector<HTMLElement>(`${verbsFace}:not([inert])`);
-          hover?.focus({ preventScroll: true });
+        if (kind === "PointerMove") {
+          dispatch(active, { kind, ...contact });
+          if (!touch) (hitControl(event) ?? face.current?.closest<HTMLElement>('[data-menu-face="Verbs"]'))
+            ?.focus({ preventScroll: true });
+          return;
         }
+        const control = hitControl(event);
+        dispatch(active, { kind, ...contact, now: event.timeStamp,
+          target: menuTarget(control, kind === "PointerUp" ? event : undefined), button: event.button, touch });
         if (kind === "PointerDown" && touch) control?.focus({ preventScroll: true });
       };
       window.addEventListener("pointerdown", event => forward("PointerDown", event), options);
@@ -248,40 +245,40 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
     const { invocation, turn } = view;
     const { id, source, sheet, menu } = invocation;
     const close = () => owner.dispatch(invocation, { kind: "Cancel" });
-    const face = <Menu menu={menu} sheet={sheet} turn={turn} rootRef={root}
+    const content = <Menu menu={menu} sheet={sheet} turn={turn} faceRef={face}
       onActivate={target => owner.dispatch(invocation, { kind: "Activate", target, now: performance.now() })} />;
     presentation = sheet
       ? <MobileSheet active stationaryEntrance heightLimit="available" ariaLabel={menu.head.title} panelId={`menu-sheet-${id}`}
           renderHeader={() => <MenuSheetHeader head={menu.head} />} onDismiss={close} returnFocusTo={source.returnFocus}>
-          {face}
+          {content}
         </MobileSheet>
       : <OverlayContext.Provider value={getModalForTarget(source.opener)}>
-          <Popover key={id} invocation={source} root={root} close={close}>{face}</Popover>
+          <Popover key={id} invocation={source} face={face} close={close}>{content}</Popover>
         </OverlayContext.Provider>;
   }
   return <MenuContext.Provider value={owner.router}>{children}{presentation}</MenuContext.Provider>;
 }
 
-function Popover({ invocation, root, close, children }: {
-  invocation: Source; root: { readonly current: HTMLElement | null }; close(): void; children: ReactNode;
+function Popover({ invocation, face, close, children }: {
+  invocation: Source; face: { readonly current: HTMLElement | null }; close(): void; children: ReactNode;
 }) {
   const container = useOverlayContainer();
   const { ref, style, side } = useAnchoredPosition<HTMLDivElement>(invocation.rect,
     { enabled: true, track: false, flip: true, ...placement[invocation.position] });
   const appearance = { ...style, zIndex: "var(--z-popover)", "--menu-origin": originForSide[side] };
   useOverlay(true, { kind: "transient", dismissOnNavigation: true, onDismiss: close,
-    inside: () => [root.current, invocation.position === "Control" ? invocation.opener : null], tabContinuation: () => root.current,
+    inside: () => [face.current, invocation.position === "Control" ? invocation.opener : null], tabContinuation: () => face.current,
     returnFocus: true, returnFocusTo: invocation.returnFocus });
   useLayoutEffect(() => {
     const lifetime = new AbortController();
     window.addEventListener("resize", close, { signal: lifetime.signal });
     window.visualViewport?.addEventListener("resize", close, { signal: lifetime.signal });
     window.addEventListener("scroll", event => {
-      if (event.target instanceof Node && root.current?.contains(event.target)) return;
+      if (event.target instanceof Node && ref.current?.contains(event.target)) return;
       close();
     }, { capture: true, passive: true, signal: lifetime.signal });
     return () => lifetime.abort();
-  }, [close, root]);
+  }, [close, ref]);
   return container && createPortal(<div ref={ref} style={appearance}>{children}</div>, container);
 }
 
