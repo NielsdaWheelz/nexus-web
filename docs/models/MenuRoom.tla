@@ -6,15 +6,15 @@ EXTENDS Naturals
    the page. Desktop paints in the captured room; phone paints in its own
    sheet and still obtains authority from the admitting room. MenuGesture
    checks the contact, turn, and confirmation gates. *)
-CONSTANTS FreezeRoom, BindSheet, KeepRetirement, MatchInvocation
+CONSTANTS FreezeRoom, BindSheet, KeepRetirement, MatchInvocation, FreezePane
 
 VARIABLES visits, modal, sequence, menu, portal, retirement, faults
 vars == <<visits, modal, sequence, menu, portal, retirement, faults>>
 
 Modes == {"Popover", "Sheet"}
-Empty == [id |-> 0, owner |-> 0, mode |-> "Popover", face |-> "None", opener |-> FALSE]
+Empty == [id |-> 0, owner |-> 0, mode |-> "Popover", face |-> "None", opener |-> FALSE, pane |-> 0]
 NoPortal == [mode |-> "None", room |-> 0]
-Faults == {"RetiredRoom", "RetiredInvocation"}
+Faults == {"RetiredRoom", "RetiredInvocation", "LostPane"}
 
 Room(invocation) ==
   [mode |-> invocation.mode, room |-> IF invocation.mode = "Sheet" THEN invocation.id ELSE invocation.owner]
@@ -33,10 +33,10 @@ EnterModal ==
   /\ visits' = visits + 1 /\ modal' = visits'
   /\ UNCHANGED <<sequence, menu, portal, retirement, faults>>
 
-Open(mode) ==
+Open(mode, pane) ==
   /\ menu = Empty /\ sequence < 2 /\ retirement = 0
   /\ sequence' = sequence + 1
-  /\ menu' = [id |-> sequence', owner |-> modal, mode |-> mode, face |-> "Verbs", opener |-> TRUE]
+  /\ menu' = [id |-> sequence', owner |-> modal, mode |-> mode, face |-> "Verbs", opener |-> TRUE, pane |-> pane]
   /\ portal' = Paint(menu')
   /\ UNCHANGED <<visits, modal, retirement, faults>>
 
@@ -87,12 +87,13 @@ Choose(ticket) ==
   /\ MatchInvocation => ticket = menu.id
   /\ faults' = faults \cup
     {fault \in Faults : (fault = "RetiredRoom" /\ menu.owner # 0 /\ menu.owner # modal)
-                    \/ (fault = "RetiredInvocation" /\ ticket # menu.id)}
+                    \/ (fault = "RetiredInvocation" /\ ticket # menu.id)
+                    \/ (fault = "LostPane" /\ menu.pane # 0 /\ ~FreezePane /\ ~menu.opener)}
   /\ Close
   /\ UNCHANGED <<visits, modal, sequence, retirement>>
 
 Next ==
-  \/ EnterModal \/ (\E mode \in Modes : Open(mode)) \/ Turn \/ ReplaceOpener \/ Redraw
+  \/ EnterModal \/ (\E mode \in Modes, pane \in 0..1 : Open(mode, pane)) \/ Turn \/ ReplaceOpener \/ Redraw
   \/ (\E reenter \in BOOLEAN : LeaveModal(reenter)) \/ DrainRetirement \/ Escape
   \/ (\E ticket \in 1..2 : Choose(ticket))
 
@@ -101,7 +102,7 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
   /\ visits \in 0..2 /\ modal \in {0, visits} /\ sequence \in 0..2
   /\ menu \in {Empty} \cup [id : 1..sequence, owner : 0..visits, mode : Modes,
-                             face : {"Verbs", "Turned"}, opener : BOOLEAN]
+                             face : {"Verbs", "Turned"}, opener : BOOLEAN, pane : 0..1]
   /\ portal \in {NoPortal} \cup [mode : Modes, room : 0..2]
   /\ retirement \in {0, menu.id} /\ faults \subseteq Faults
 
@@ -110,4 +111,5 @@ TurnedRoomStable == menu.face = "Turned" => RoomStable
 RetiredClosed == retirement # 0 \/ menu.owner = 0 \/ menu.owner = modal
 OwnerCanChoose == "RetiredRoom" \notin faults
 OnlyCurrentChooses == "RetiredInvocation" \notin faults
+PaneOriginStable == "LostPane" \notin faults
 =============================================================================

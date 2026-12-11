@@ -37,6 +37,7 @@ type Invocation = {
   readonly id: number;
   readonly source: Source;
   readonly modal: Layer | null;
+  readonly paneId: string | null;
   readonly menu: MenuData;
   readonly sheet: boolean;
   readonly refresh: () => void;
@@ -145,8 +146,7 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
         if (!selected) return;
         const row = menu.rows[selected.perform];
         if (row?.kind !== "Act" && row?.kind !== "Turn") return;
-        const origin: MenuOrigin = { opener, returnFocus: source.returnFocus,
-          paneId: opener.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? null,
+        const origin: MenuOrigin = { opener, returnFocus: source.returnFocus, paneId: invocation.paneId,
           menuRect: exit?.rect ?? null, word: row.word };
         void runChoice(row, origin, latest.current.ctx, source.run, refresh, selected.fork);
         return;
@@ -183,7 +183,8 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
         const { state, suppress } = openGesture(incoming);
         const sheet = getBrowserViewportKind() === "mobile";
         const modal = getModalForTarget(source.opener);
-        const invocation = { id: ++sequence, source, modal, menu, refresh, release: source.retain(), sheet, gesture: state };
+        const paneId = source.opener.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? null;
+        const invocation = { id: ++sequence, source, modal, paneId, menu, refresh, release: source.retain(), sheet, gesture: state };
         if (source.position === "Control") source.opener.setAttribute("aria-expanded", "true");
         if (suppress) suppressPointerReleaseClick(suppress.pointer, suppress.button);
         active = invocation;
