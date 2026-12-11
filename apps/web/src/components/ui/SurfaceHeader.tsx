@@ -8,7 +8,6 @@ import Glyphs, { feedRowGlyphs, mediaHeaderGlyphs } from "@/components/menus/Gly
 import { truncateText } from "@/lib/display/format";
 import { findPaneChromeFocusTarget, findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
-import type { PaneChrome } from "@/lib/panes/paneChrome";
 import {
   useMobileChrome,
   useMobileChromeState,
@@ -17,7 +16,7 @@ import {
 import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import type { PaneCompanionAction, PanePrimaryAction } from "@/lib/panes/paneChrome";
 import type { PaneHeaderModel } from "@/lib/panes/paneHeaderModel";
-import { VERBS, type VerbId } from "@/lib/menus/catalog";
+import type { VerbId } from "@/lib/menus/catalog";
 import type { Subject } from "@/lib/menus/subject";
 import type { CanonicalResourceRef } from "@/lib/sharing/types";
 import { NEW_PANE_HINT } from "@/lib/shortcuts";
@@ -28,7 +27,6 @@ import type { TargetActivationEvent } from "@/lib/ui/targetActivation";
 import Button from "./Button";
 import ButtonLink from "./ButtonLink";
 import PaneHeaderIdentity from "./PaneHeaderIdentity";
-import RadioGroup from "./RadioGroup";
 import styles from "./SurfaceHeader.module.css";
 
 export interface SurfaceHeaderNavigation {
@@ -46,12 +44,6 @@ const RECOVERY = {
 };
 
 const headerGlyphs: Partial<Record<Subject["thing"]["kind"], readonly VerbId[]>> = { Media: mediaHeaderGlyphs, Feed: feedRowGlyphs };
-const drawingChoices = ([{ value: "rows", verb: "ShowAsRows" }, { value: "wall", verb: "ShowAsWall" }] as const)
-  .map(({ value, verb }) => {
-    const { glyph: Glyph, word } = VERBS[verb];
-    return { value, help: word, label: <><Glyph aria-hidden /><span className="sr-only">{word}</span></> };
-  });
-
 function HeaderGlyphBar({ subject, show, returnFocus }: {
   readonly subject: Subject; readonly show: readonly VerbId[]; readonly returnFocus: () => HTMLElement | null;
 }) {
@@ -76,7 +68,6 @@ export default function SurfaceHeader({
   titleYieldReady,
   identityId,
   primaryAction,
-  drawing,
   companionAction: companion,
   menu,
   onClose,
@@ -91,7 +82,6 @@ export default function SurfaceHeader({
   titleYielded: boolean;
   titleYieldReady: boolean;
   identityId: string;
-  drawing?: PaneChrome["drawing"];
   primaryAction?: {
     readonly action: PanePrimaryAction;
     readonly onActivate: (event:
@@ -205,10 +195,6 @@ export default function SurfaceHeader({
               onClick={event => { if (!search.reason) search.onActivate(event.currentTarget); }} /> : null}
             {!mobile && search?.reason ? <span id={`${reasonId}-search`} className="sr-only">{search.reason}</span> : null}
             {glyphs ? <HeaderGlyphBar subject={menu} show={glyphs} returnFocus={returnFocus} /> : null}
-            {drawing ? <div data-pane-drawing="true" className={styles.drawing}>
-              <RadioGroup presentation="Segmented" legend="Hidden" label="drawing" value={drawing.value}
-                choices={drawingChoices} onChange={drawing.set} />
-            </div> : null}
             {!narrowAction && primaryAction && primary ? (
               primary.kind === "link" ? (
                 <ButtonLink href={primary.href} iconOnly icon={primary.icon} className={styles.headerButton}

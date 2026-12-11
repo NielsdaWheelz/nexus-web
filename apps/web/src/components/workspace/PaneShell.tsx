@@ -432,7 +432,6 @@ function PaneView({
       titleYieldReady={state.titleYieldReady}
       identityId={identityId}
       frameRef={headerFrameRef}
-      drawing={body?.drawing}
       primaryAction={primary ? { action: primary, onActivate: activatePrincipal } : undefined}
       companionAction={inspector}
       menu={{

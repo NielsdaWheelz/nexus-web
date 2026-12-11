@@ -206,10 +206,9 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
       here: [
         { kind: "Destination", verb: browse.verb, target: { originPaneId: paneId, target: { href: browse.href } },
           beside: { href: browse.href } },
-        { kind: "Available", verb: oppositeDrawing === "wall" ? "ShowAsWall" : "ShowAsRows", run: () => setDrawing(oppositeDrawing) },
+        { kind: "Available", verb: oppositeDrawing === "wall" ? "ShowDrawing" : "HideDrawing", run: () => setDrawing(oppositeDrawing) },
       ],
     },
-    drawing: { value: drawing, set: setDrawing },
     views: { label: kind === "podcast" ? "podcast view" : "feed view", value: filter, items: filters,
       onSelect: value => replaceView({ filter: value === "all" ? null : value }) },
     query: { kind: "Collation", collation },

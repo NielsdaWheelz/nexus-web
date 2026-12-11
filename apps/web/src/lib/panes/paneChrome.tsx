@@ -98,11 +98,6 @@ export interface PaneViews {
   readonly onSelect: (value: string) => void;
 }
 
-export interface PaneDrawing {
-  readonly value: "rows" | "wall";
-  readonly set: (value: PaneDrawing["value"]) => void;
-}
-
 /** The pane body owns the displayed noun and its passive read. The shell supplies its title and controls. */
 export type PaneMenu = Omit<Subject, "head" | "open"> & Partial<Pick<Subject, "open"> & Pick<MenuHead, "title" | "cover">>;
 
@@ -121,7 +116,6 @@ export interface PaneChrome {
   readonly resourceRef?: CanonicalResourceRef;
   readonly refresh?: PaneRefresh;
   readonly headerMenu?: PaneMenu;
-  readonly drawing?: PaneDrawing;
 }
 
 /**

@@ -45,17 +45,6 @@
   flex: 0 0 auto;
 }
 
-.drawing {
-  display: flex;
-  align-items: center;
-}
-
-.drawing svg {
-  display: block;
-  inline-size: 16px;
-  block-size: 16px;
-}
-
 @container primaryPane (max-width: 479px) {
   .header {
     column-gap: var(--space-2);
@@ -66,8 +55,7 @@
     gap: var(--space-1);
   }
 
-  .header :global([data-resource-actions]),
-  .header :global([data-pane-drawing]) {
+  .header :global([data-resource-actions]) {
     display: none;
   }
 }
@@ -241,8 +229,7 @@
 }
 
 @media (max-width: 479px) {
-  .mobile :global([data-resource-actions]),
-  .mobile :global([data-pane-drawing]) {
+  .mobile :global([data-resource-actions]) {
     display: none;
   }
 }
