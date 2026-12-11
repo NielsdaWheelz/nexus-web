@@ -130,8 +130,6 @@ export const VERBS = {
   RemoveUpload: destroy("remove upload…", "the upload will stop."),
   Dismiss: verb("Danger", "Device", "dismiss"),
   DismissUnknown: destroy("dismiss…", "the earlier request may still finish."),
-  OpenChecked: verb("Here", "Navigate", "open"),
-  OpenCheckedBeside: verb("Here", "Navigate", "open beside"),
   AnswerToParent: verb("Here", "Set", "answer above"),
   SelectItem: verb("Here", "Device", selectItem),
   Collapse: verb("Here", "Device", "collapse"),
