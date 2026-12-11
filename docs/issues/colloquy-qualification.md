@@ -23,19 +23,21 @@ the next replay at `7ab2c6797` passed all three density floors, with the exact
 approved paragraph restored and 3px table padding. the signed-in receipt
 case passed at the same revision.
 
-an installed emulator at `ee5f2fc0e` on a supported adb port opened the exact
-seeded turn on five cold links. of its thirty software-rendered timing
-samples, ten menus, two trails and five numerals exceeded 400 ms. the next
-phase stopped at the model picker before send/cancel. the disposable avd
-was removed. device performance is not qualified.
+all five desktop actions at `de2be6566` passed five cold and five warm
+samples each. the largest wall sample was 87.7 ms. the ten cancel presses
+settled the matching runs as cancelled before the fixture released its
+provider. held-post feedback, retry and centred handoff passed separately.
 
-at `ee5f2fc0e` the verified desktop series has five cold and five warm
-samples each for menu, trail, and numeral. the highest wall sample was
-82.3 ms. the held-post send and retry cases passed separately. the first
-send/cancel series recorded eight presses under 74 ms before a cancel
-response failed to confirm the stop. the verifier can confuse a nonce from
-a past question with the current one. a focused red/green reproduced that
-fixture fault. it does not prove the cause of that response.
+the installed emulator opened the exact linked answer on five cold restarts.
+the first software-rendered series missed 400 ms on 17 of 30 navigation
+presses. a hardware trace isolated a roughly 300 ms double-tap delay before
+click dispatch. `3beb0a28c` turns off double-tap zoom on the affected controls
+and answer prose, preserving pan and pinch. `de2be6566` also skips the menu's
+150 ms keyboard wait only when the installed app confirms the keyboard is
+closed and focus is outside an editor. even so, complete navigation subsets
+at `de2be6566` each have one slow menu (467 ms cold and 531 ms warm). the
+installed send/cancel series stopped before completing. see the separate
+[accepted turn presentation issue](colloquy-accepted-turn-not-presented.md).
 
 the signed-in rare-state cases passed. they covered permission, refused
 cancel, lost and failed tails, suspension, waiting for the viewer, recovery,
@@ -46,13 +48,15 @@ all seven real model openers passed across two runs of the same prompt.
 eleven citations opened. these are observed outputs, not a promise about
 every future answer. the owner explicitly left opus signoff open.
 
-resolve with the end-to-end evidence specified in [the contract](../colloquy.md),
-including the remaining before/after plates and cold/warm timing samples.
-include exact revision and cleanup receipt.
+18 matched before/after photo pairs use the same saved turn and unsent draft
+at both desktop pane widths and at 390 px in chromium's phone emulation.
+these are not photographs of every requested state or of the installed app.
+resolve with the remaining plates and all installed cold/warm timings in
+[the contract](../colloquy.md). include exact revision and cleanup receipt.
 qualified physical handset evidence is tracked in
 [release-colloquy](release-colloquy.md). keep fixture and environment failures
 separate from behavioral red.
 
-at product revision `ee5f2fc0e` the changed handwritten files grew from
-6,533 to 7,151 lines. the syntax count adds 156 web and 14 python branches.
+at product revision `de2be6566` the changed handwritten files grew from
+7,485 to 8,114 lines. the syntax count adds 158 web and 14 python branches.
 the requested fivefold reduction was not met.
