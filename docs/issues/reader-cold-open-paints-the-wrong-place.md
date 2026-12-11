@@ -45,10 +45,11 @@ anchoring shift followed the write when the running head's inset went from 60 to
 112 px: −57 px on the emulator, −163 px at desk 390. it is small and is not the
 cause; the paragraph error has no movement to show it. the target's stale
 rect sat on the reading line (+0 to +1 px) with `checkVisibility` false on the
-emulator and at desk 390; the 1440 probe did not record either. in these runs both
-literata faces arrived after the restore's write and after it settled (desk 390: 137
-to 251 ms after the write); the first reproduction above had both loaded and still
-failed, so a late face is not needed.
+emulator and at desk 390; the 1440 probe did not record either. on the emulator and
+at desk 390 both literata faces arrived after the restore's write (desk 390: 137 to 251
+ms after it); at desk 1440 they had loaded before the deep pane's write in the seven
+valid runs and it still failed, so a late face is not needed. all ten 1440 runs had a
+second pane; the base has not been run at 1440 with one pane.
 
 the target unit collapses from its rendered height to its estimate. rendered (chapter
 8 standing in): 18,063 px on the emulator, 19,332 at desk 390, 19,424 at desk 1440;

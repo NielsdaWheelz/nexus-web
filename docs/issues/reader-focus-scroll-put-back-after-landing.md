@@ -1,6 +1,6 @@
 # a focus scroll after landing is put back
 
-recorded 2026-12-11 at `6ce325a19`, from the position's measurement and injection round. moved out of [the first-scroll record](reader-phone-first-scroll-undone.md).
+recorded 2026-12-11 at `6ce325a19`, from the position's measurement and injection round. moved out of [the first-scroll record](reader-phone-first-scroll-undone.md). owner: the position's pr 2.
 
 ## problem
 
