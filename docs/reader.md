@@ -1,6 +1,6 @@
 # the reader: three hard cuts
 
-baseline `2320c0ce0`. [the science](reading-science.md) · [nine audits](reader-research/) · [specimen](https://claude.ai/artifact/Dr6Q9f4PwASyVxkWMWJYMT). the owner approved the verdict on 2026-12-09 and ruled the fourteen answers at the end the same day. two rounds of adversarial review followed, the second by another model, and each contract was revised against its own; what they cut and corrected is in each contract's costs. the owner ruled answers 15 to 18 on what the first round reopened, and 19 to 33 on what the second opened. answer 34, on 2026-12-10, cut the position's capture rows. the page's prs 1 to 5 and the coordinates' 1 and 2 have landed.
+baseline `2320c0ce0`. [the science](reading-science.md) · [nine audits](reader-research/) · [specimen](https://claude.ai/artifact/Dr6Q9f4PwASyVxkWMWJYMT). the owner approved the verdict on 2026-12-09 and ruled the fourteen answers at the end the same day. two rounds of adversarial review followed, the second by another model, and each contract was revised against its own; what they cut and corrected is in each contract's costs. the owner ruled answers 15 to 18 on what the first round reopened, and 19 to 33 on what the second opened. answer 34, on 2026-12-10, cut the position's capture rows. the page's prs 1 to 6 and the coordinates' 1 to 3 have landed.
 
 **the verdict.** the reader core (`lib/documentReader`) is nine weeks old and stays. three debts are rewritten: a column of generic web prose inside private-press chrome; five things that move the reader and no one that owns it; two programs that must compute the same text and do not. the address space, `(fragment, code-point offset)` into canonical text plus a quote, stays.
 
@@ -116,7 +116,7 @@ a study loop. css multicolumn or paginated layout. reflowed pdf or a dark pdf pa
 2. **the wire.** the text rule ships now as a second shared rust rule. windowed delivery and identity across refresh become amendments to migration rows.
 3. **size.** one step, resolved per device class. step 0 is 21px on a desk and 18px on a phone; floors 19 and 14.
 4. **colour.** the page follows the room. the reader theme is deleted.
-5. **settings.** size only. one face; leading, measure and hyphenation are derived; focus dimming is deleted and the paragraph cursor replaces it.
+5. **settings.** size only. one face. leading and measure are derived. hyphenation is held. focus dimming is deleted and the paragraph cursor replaces it.
 6. **writing panes** follow the same step, floor included.
 7. **face.** literata.
 8. **phone paging.** a tap in the lower third turns the page; a tap elsewhere toggles chrome.
