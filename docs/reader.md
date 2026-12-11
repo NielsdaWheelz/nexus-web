@@ -92,9 +92,9 @@ the fore-edge plan (`fore-edge/2-instrument`) claims a turn after page 4 and bef
 
 ## not yet verified
 
-- no count, rehearsal or journey has run yet. every number in the contracts about the corpus is a prediction, and the coordinates' cut rests on two of them: that no capture or transcript fragment changes in text or tree, and that every stored fragment has a fixed point.
+- no count or rehearsal has run yet; of the journeys, only the position's journey 4, in its first form, has run, on the emulator and desk chromium, and it was red. every number in the contracts about the corpus is a prediction, and the coordinates' cut rests on two of them: that no capture or transcript fragment changes in text or tree, and that every stored fragment has a fixed point.
 - the specimen's dark and solar rooms have not been looked at on a handset.
-- the reviews read the code; nobody has run the present reader against the journeys to confirm each is red.
+- the reviews read the code; the present reader has been run only against the position's journey 4, in its first form, and that was red.
 - the second round's code citations were checked against this checkout by a separate pass: none in the coordinates' review was wrong, one in the page's was stale, and of the position's none was wrong and seven were partly right; the pass found a writer that review missed, the pane canvas. the design advice was weighed, not proved.
 - the position's model was rerun after its measurement: 450,591 states, ten mutations, each caught. the two traces the review claimed against the first model are two of those mutations, and the measured undo is two more. the model still has one pane, and its layout has no pixels.
 - whether a restored webview keeps the history mark that makes a link fresh once is unknown until the position's journey 6 runs.
