@@ -18,7 +18,7 @@ import { remoteAdmission } from "@/lib/native/admission";
 import { playbackPhaseFor, queueBlock } from "@/lib/player/playerRuntime";
 import { getBrowserViewportKind } from "@/lib/renderEnvironment/provider";
 import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
-import { getModalForTarget, interactionOwnedElsewhere, OverlayContext, useOverlay, useOverlayContainer } from "@/lib/ui/overlay";
+import { getModalForTarget, interactionOwnedElsewhere, onOverlayStack, OverlayContext, subscribeOverlayStack, useOverlay, useOverlayContainer, type Layer } from "@/lib/ui/overlay";
 import { useAnchoredPosition, type Side } from "@/lib/ui/useAnchoredPosition";
 import { usePress } from "@/lib/ui/usePress";
 import Menu, { liveRow, MenuSheetHeader, menuControl, menuTarget, type Turn } from "./Menu";
@@ -36,6 +36,7 @@ export type Source = Readonly<{
 type Invocation = {
   readonly id: number;
   readonly source: Source;
+  readonly modal: Layer | null;
   readonly menu: MenuData;
   readonly sheet: boolean;
   readonly refresh: () => void;
@@ -137,7 +138,7 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
         const { selected } = change;
         const box = sheet ? selected && face.current?.closest<HTMLElement>('[data-menu-face="Turned"], [data-modal-panel]')
           : face.current;
-        const exit = box && leaveCopy(box, selected?.blink ?? null);
+        const exit = box?.isConnected ? leaveCopy(box, selected?.blink ?? null) : null;
         remnant = exit?.clone ?? null;
         paint(null);
         release?.();
@@ -181,7 +182,8 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
         remnant = null;
         const { state, suppress } = openGesture(incoming);
         const sheet = getBrowserViewportKind() === "mobile";
-        const invocation = { id: ++sequence, source, menu, refresh, release: source.retain(), sheet, gesture: state };
+        const modal = getModalForTarget(source.opener);
+        const invocation = { id: ++sequence, source, modal, menu, refresh, release: source.retain(), sheet, gesture: state };
         if (source.position === "Control") source.opener.setAttribute("aria-expanded", "true");
         if (suppress) suppressPointerReleaseClick(suppress.pointer, suppress.button);
         active = invocation;
@@ -229,8 +231,16 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
         if (active) dispatch(active, { kind: "CancelPointer", pointer: event.pointerId });
       }, options);
       window.addEventListener("blur", () => { if (active) dispatch(active, { kind: "Cancel" }); }, { signal: lifetime.signal });
+      const unsubscribe = subscribeOverlayStack(() => {
+        const invocation = active;
+        if (invocation?.modal && !onOverlayStack(invocation.modal)) {
+          // A closing frame unregisters during React's commit.
+          queueMicrotask(() => dispatch(invocation, { kind: "Cancel" }));
+        }
+      });
       return () => {
         lifetime.abort();
+        unsubscribe();
         active?.release?.();
         active = null;
         remnant?.remove();
@@ -252,7 +262,7 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
           renderHeader={() => <MenuSheetHeader head={menu.head} />} onDismiss={close} returnFocusTo={source.returnFocus}>
           {content}
         </MobileSheet>
-      : <OverlayContext.Provider value={getModalForTarget(source.opener)}>
+      : <OverlayContext.Provider value={invocation.modal}>
           <Popover key={id} invocation={source} face={face} close={close}>{content}</Popover>
         </OverlayContext.Provider>;
   }
