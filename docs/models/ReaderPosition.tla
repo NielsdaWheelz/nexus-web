@@ -1,6 +1,10 @@
 --------------------------- MODULE ReaderPosition ---------------------------
 \* one reader in one pane, one publication, one other device. who may move it, and what survives.
 \* spec: docs/reader-position.md. pixel offsets, paint, two panes on one work and a visit change inside one mount are not modelled.
+\* layout while a claim settles is not modelled: rule 11's settling clause is unchecked.
+\* a layout change holds a place and every movement retires it. with AnchorFresh holding, ApplyLayout never moves the place, so a
+\* model whose ApplyLayout re-reads the place is this one without the check. having no pixels, the model cannot tell a held place
+\* that is dropped from one that follows the port. the code must make it follow; journey 9's fling case checks that.
 EXTENDS Naturals
 CONSTANTS Places, Acts,
           Resettle,        \* a restored session offers its address target as a fresh link (store.tsx:218-225 today)
@@ -12,7 +16,9 @@ CONSTANTS Places, Acts,
           StaleClaim,      \* a new unresolved press leaves the old link's claim standing
           LateLink,        \* the user's movement does not retire a link still resolving
           CoastKeepsAnchor,\* a fling's coast leaves a pending layout change's place standing (scrollport.ts:166 at 6ce325a19)
-          DriftKeepsAnchor \* an observed movement after landing leaves it standing (navigator.ts:218 at 6ce325a19)
+          DriftKeepsAnchor \* a proxy for the base's undo of a focus after landing: the base holds the restore's target from
+                           \* landing (navigator.ts:218 at 6ce325a19) and re-applies it at any later layout change; here only a
+                           \* change raised before the drift holds it
 None == 99
 Start == 0
 Spot == Places \cup {None}
@@ -30,7 +36,8 @@ VARIABLES mode,    \* unbound | settling | reading | exploring
           owned,   \* the reader has moved since bind
           away,    \* hidden
           handoff, \* a newer place from elsewhere, held for the reader to rule on
-          next, layoutAnchor, \* the place a pending layout change will re-apply; None: no layout change pending
+          next,
+          layoutAnchor, \* the place a pending layout change will re-apply; None: no layout change pending
           since, moves, mark, left, held, bad   \* history, for the invariants only
 vars == <<mode, claim, stood, place, origin, cursor, link, visit, owned, away, handoff, next, since, moves, mark, left, held, bad, layoutAnchor>>
 
