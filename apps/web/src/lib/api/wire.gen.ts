@@ -1850,6 +1850,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/libraries/feed-admission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Feed Admission */
+        get: operations["feed_admission_libraries_feed_admission_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/libraries/invites": {
         parameters: {
             query?: never;
@@ -2076,40 +2093,6 @@ export interface paths {
         put?: never;
         /** Create Feed Subscription */
         post: operations["create_feed_subscription_libraries__library_id__feed_subscriptions_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/libraries/{library_id}/feeds": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Library Feeds */
-        get: operations["library_feeds_libraries__library_id__feeds_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/libraries/{library_id}/feeds/{feed_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Library Feed */
-        get: operations["library_feed_libraries__library_id__feeds__feed_id__get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5171,20 +5154,6 @@ export interface components {
             /** Episode Consumption */
             episode_consumption: components["schemas"]["EpisodeConsumptionEntry"][];
         };
-        /** ConsumptionData[LibraryFeedOut] */
-        ConsumptionData_LibraryFeedOut_: {
-            consumption_revision: components["schemas"]["OrderRevision"];
-            data: components["schemas"]["LibraryFeedOut"];
-            /** Episode Consumption */
-            episode_consumption: components["schemas"]["EpisodeConsumptionEntry"][];
-        };
-        /** ConsumptionData[LibraryFeedsOut] */
-        ConsumptionData_LibraryFeedsOut_: {
-            consumption_revision: components["schemas"]["OrderRevision"];
-            data: components["schemas"]["LibraryFeedsOut"];
-            /** Episode Consumption */
-            episode_consumption: components["schemas"]["EpisodeConsumptionEntry"][];
-        };
         /** ConsumptionData[LibraryMetadataOut] */
         ConsumptionData_LibraryMetadataOut_: {
             consumption_revision: components["schemas"]["OrderRevision"];
@@ -5735,6 +5704,10 @@ export interface components {
         /** Data[FeedAdmissionOut] */
         Data_FeedAdmissionOut_: {
             data: components["schemas"]["FeedAdmissionOut"];
+        };
+        /** Data[FeedAdmissionReviewOut] */
+        Data_FeedAdmissionReviewOut_: {
+            data: components["schemas"]["FeedAdmissionReviewOut"];
         };
         /** Data[FeedEntryRemovalOut] */
         Data_FeedEntryRemovalOut_: {
@@ -7197,6 +7170,23 @@ export interface components {
             removal_revision: components["schemas"]["OrderRevision"];
             subscription: components["schemas"]["FeedSubscriptionOut"] | null;
         };
+        /** FeedAdmissionReviewOut */
+        FeedAdmissionReviewOut: {
+            /** Admission */
+            admission: components["schemas"]["FeedDiscoveryReviewOut"] | components["schemas"]["FeedCanonicalReviewOut"];
+            /** Can Add Content */
+            can_add_content: boolean;
+            /** Is Default */
+            is_default: boolean;
+            /**
+             * Library Id
+             * Format: uuid
+             */
+            library_id: string;
+            /** Name */
+            name: string;
+            removal_revision: components["schemas"]["OrderRevision"];
+        };
         /** FeedCanonicalCommitTarget */
         FeedCanonicalCommitTarget: {
             /**
@@ -7209,6 +7199,17 @@ export interface components {
              * @enum {string}
              */
             kind: "Canonical";
+        };
+        /** FeedCanonicalReviewOut */
+        FeedCanonicalReviewOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "Canonical";
+            operation: components["schemas"]["FeedImportOut"] | null;
+            /** Subscribed */
+            subscribed: boolean;
         };
         /** FeedChange */
         FeedChange: {
@@ -7335,6 +7336,14 @@ export interface components {
             kind: "Discovery";
             /** Target */
             target: string;
+        };
+        /** FeedDiscoveryReviewOut */
+        FeedDiscoveryReviewOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "Discovery";
         };
         /** FeedEntryCountsOut */
         FeedEntryCountsOut: {
@@ -8922,26 +8931,6 @@ export interface components {
             /** Imports */
             imports: components["schemas"]["FeedImportOut"][];
             recurring: components["schemas"]["FeedRecurringOut"];
-        };
-        /** LibraryFeedOut */
-        LibraryFeedOut: {
-            /** Can Add Content */
-            can_add_content: boolean;
-            /** Entry Count */
-            entry_count: number;
-            /**
-             * Feed Id
-             * Format: uuid
-             */
-            feed_id: string;
-            /**
-             * Library Id
-             * Format: uuid
-             */
-            library_id: string;
-            operation: components["schemas"]["FeedImportOut"] | null;
-            removal_revision: components["schemas"]["OrderRevision"];
-            subscription: components["schemas"]["FeedSubscriptionOut"] | null;
         };
         /** LibraryFeedsOut */
         LibraryFeedsOut: {
@@ -20320,6 +20309,38 @@ export interface operations {
             };
         };
     };
+    feed_admission_libraries_feed_admission_get: {
+        parameters: {
+            query?: {
+                library_id?: string | null;
+                feed_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_FeedAdmissionReviewOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_viewer_invitations_libraries_invites_get: {
         parameters: {
             query?: never;
@@ -20781,69 +20802,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_FeedAdmissionOut_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    library_feeds_libraries__library_id__feeds_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                library_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsumptionData_LibraryFeedsOut_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    library_feed_libraries__library_id__feeds__feed_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                library_id: string;
-                feed_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsumptionData_LibraryFeedOut_"];
                 };
             };
             /** @description Validation Error */

@@ -251,14 +251,25 @@ class LibraryFeedIndexOut(Closed):
     imports: list[FeedImportOut]
 
 
-class LibraryFeedOut(Closed):
-    library_id: UUID
-    feed_id: UUID
-    subscription: FeedSubscriptionOut | None
+class FeedDiscoveryReviewOut(Closed):
+    kind: Literal["Discovery"] = "Discovery"
+
+
+class FeedCanonicalReviewOut(Closed):
+    kind: Literal["Canonical"] = "Canonical"
+    subscribed: bool
     operation: FeedImportOut | None
-    entry_count: int = Field(ge=0)
+
+
+class FeedAdmissionReviewOut(Closed):
+    library_id: UUID
+    name: str
+    is_default: bool
     removal_revision: OrderRevision
     can_add_content: bool
+    admission: Annotated[
+        FeedDiscoveryReviewOut | FeedCanonicalReviewOut, Field(discriminator="kind")
+    ]
 
 
 class FeedDetailOut(Closed):

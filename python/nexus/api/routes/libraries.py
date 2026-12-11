@@ -1,8 +1,7 @@
 """Library routes: libraries, their entries and placements. Transport only.
 
-The static `/libraries/destinations` and `/libraries/placements/{ref}` register before
-`/libraries/{library_id}…`, whose uuid parameter would refuse them. `{ref}` is a
-canonical media resource ref, `media:<uuid>`.
+Static library routes register before `/libraries/{library_id}…`, whose uuid
+parameter would refuse them. A placement ref is a canonical media ref, `media:<uuid>`.
 """
 
 from uuid import UUID
@@ -69,6 +68,18 @@ def list_placements(
             db, viewer_id=viewer.user_id, target=library_entries.parse_entry_target(ref)
         )
     )
+
+
+@router.get("/libraries/feed-admission")
+def feed_admission(
+    viewer: ViewerDep,
+    db: RepeatableReadDbSession,
+    response: Response,
+    library_id: UUID | None = None,
+    feed_id: UUID | None = None,
+) -> Data[feed_wire.FeedAdmissionReviewOut]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return Data(data=feed_queries.read_feed_admission(db, viewer.user_id, library_id, feed_id))
 
 
 @router.post("/libraries", status_code=201)
@@ -212,36 +223,6 @@ def place_item(
                 else None
             ),
         )
-    )
-
-
-@router.get("/libraries/{library_id}/feeds")
-def library_feeds(
-    library_id: UUID, viewer: ViewerDep, db: RepeatableReadDbSession, response: Response
-) -> ConsumptionData[feed_wire.LibraryFeedsOut]:
-    response.headers["Cache-Control"] = "private, no-store"
-    return observation.stamp(
-        db,
-        viewer.user_id,
-        feed_queries.read_library_feeds(db, viewer.user_id, library_id),
-        [],
-    )
-
-
-@router.get("/libraries/{library_id}/feeds/{feed_id}")
-def library_feed(
-    library_id: UUID,
-    feed_id: UUID,
-    viewer: ViewerDep,
-    db: RepeatableReadDbSession,
-    response: Response,
-) -> ConsumptionData[feed_wire.LibraryFeedOut]:
-    response.headers["Cache-Control"] = "private, no-store"
-    return observation.stamp(
-        db,
-        viewer.user_id,
-        feed_queries.read_library_feed(db, viewer.user_id, library_id, feed_id),
-        [],
     )
 
 

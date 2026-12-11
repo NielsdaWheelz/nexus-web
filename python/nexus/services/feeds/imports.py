@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from nexus.schemas import feed as wire
 
-_ROW_SQL = """
+IMPORT_ROWS_SQL = """
     SELECT l.name AS library_name,l.is_default AS library_is_default,i.id,i.library_id,i.run_id,i.added_count,i.already_present_count,i.created_at,
            p.title AS feed_title,p.kind AS feed_kind,r.feed_id,r.attempt_version,r.updated_at,r.started_at,r.completed_at,
            r.failed_at,r.cancelled_at,r.error_code,r.error_detail,j.status AS job_status,
@@ -87,7 +87,7 @@ def get_import(
     library = libraries.access(db, viewer_id, library_id, lock=False)
     row = (
         db.execute(
-            text(_ROW_SQL + " WHERE i.id = :id AND i.library_id = :library"),
+            text(IMPORT_ROWS_SQL + " WHERE i.id = :id AND i.library_id = :library"),
             {"id": import_id, "library": library_id},
         )
         .mappings()
@@ -336,7 +336,7 @@ def _lock_import(db: Session, viewer_id: UUID, library_id: UUID, import_id: UUID
     libraries.access(db, viewer_id, library_id, lock=False)
     row = (
         db.execute(
-            text(_ROW_SQL + " WHERE i.id = :id AND i.library_id = :library"),
+            text(IMPORT_ROWS_SQL + " WHERE i.id = :id AND i.library_id = :library"),
             {"id": import_id, "library": library_id},
         )
         .mappings()
@@ -346,7 +346,7 @@ def _lock_import(db: Session, viewer_id: UUID, library_id: UUID, import_id: UUID
         raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Feed import not found")
     db.execute(text("SELECT id FROM feeds WHERE id = :id FOR UPDATE"), {"id": row["feed_id"]})
     return (
-        db.execute(text(_ROW_SQL + " WHERE i.id = :id FOR UPDATE OF i,r"), {"id": import_id})
+        db.execute(text(IMPORT_ROWS_SQL + " WHERE i.id = :id FOR UPDATE OF i,r"), {"id": import_id})
         .mappings()
         .one()
     )

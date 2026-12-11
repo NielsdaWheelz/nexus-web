@@ -14,7 +14,6 @@ export type FeedRow = Schema<"FeedIndexItemOut">;
 export type LibraryFeedIndex = Schema<"LibraryFeedIndexOut">;
 export type FeedImport = Schema<"FeedImportOut">;
 export type FeedSection = Schema<"LibraryFeedsOut">;
-export type LibraryFeed = Schema<"LibraryFeedOut">;
 export type FeedTarget = Schema<"FeedImportCreateRequest">["target"];
 export type FeedActionResult = Schema<"FeedActionResultOut">;
 export type FeedActionResolution = FeedActionResult["resolution"];
@@ -63,14 +62,12 @@ export async function getDefaultFeedLibrary(signal: AbortSignal): Promise<string
   return (await apiFetch<ApiJson<"/me", "get">>("/api/me", { signal })).data.default_library_id;
 }
 
-/** Stamped with its read snapshot's consumption revision (a title-only header: no rows). */
-export async function getLibraryFeeds(libraryId: string, signal: AbortSignal): Promise<StampedRead<FeedSection>> {
-  return stampedRead(await apiFetch<ApiJson<"/libraries/{library_id}/feeds", "get">>(`/api/libraries/${libraryId}/feeds`, { signal }));
-}
-
-/** Exact selected relationship; the default section is an aggregate, not membership. */
-export async function getLibraryFeed(libraryId: string, feedId: string, signal: AbortSignal): Promise<LibraryFeed> {
-  return (await apiFetch<ApiJson<"/libraries/{library_id}/feeds/{feed_id}", "get">>(`/api/libraries/${libraryId}/feeds/${feedId}`, { signal })).data;
+export async function readFeedAdmission(libraryId: string | null, target: FeedTarget, signal: AbortSignal) {
+  const query = new URLSearchParams();
+  if (libraryId !== null) query.set("library_id", libraryId);
+  if (target.kind === "Canonical") query.set("feed_id", target.feed_id);
+  const path = query.size ? `/api/libraries/feed-admission?${query}` as const : "/api/libraries/feed-admission";
+  return (await apiFetch<ApiJson<"/libraries/feed-admission", "get">>(path, { signal })).data;
 }
 
 export async function getFeedImport(libraryId: string, importId: string, signal: AbortSignal): Promise<FeedImport> {
