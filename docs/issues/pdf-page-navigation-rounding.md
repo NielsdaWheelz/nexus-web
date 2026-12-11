@@ -27,22 +27,25 @@ reproduce: use numeric zoom2 and Page entry to jump between pages4/5 in webkit;
 compare the requested page's top with the reader's reading line after settling.
 
 the 2026-12-10 correction makes capture and landing share a 2 css px tolerance.
-hardware-scaled chromium on main reported page 212 after landing page 213
-at 1.25×, 0.20 css px below the reading line. the corrected build reported
-213 at the same offset. each used one settle attempt. at 2.625×, the
-correction also fixed the page-212 entry that main reported as page 211.
+the chromium cure was reproduced with a separate 300-page, hardware-scaled
+fixture. on main, page 213 read as 212 at 1.25× on a desk, page 212 read as
+211 at 2.625× on a desk, and page 213 read as 212 at 2.625× at phone width.
+the corrected build read the requested page in all three cases. chromium
+recorded one settle attempt per landing on both builds.
 
-the eight-page, zoom-2 reproduction reported 5, 4 and 5 on both main and
-the corrected build in chromium at 2× and firefox at 1×. those particular
-landings did not reproduce the mismatch. webkit could not launch on the
-lab host because its runtime libraries are missing. this change should
-cover webkit's measured 0.78125 css px residual because capture now accepts
-the same margin as landing, independent of how the engine rounds a scroll
-offset. its result, saved-cursor semantics and both-axis pane-reorder
+the eight-page, zoom-2 reproduction reported 5, 4 and 5 on both builds in
+chromium at 2× and firefox at 1×. firefox's counter recorded no attempts,
+so only chromium's attempts are measured. webkit could not launch on the
+lab host because its runtime libraries are missing. the shared tolerance
+covers webkit's measured 0.78125 css px residual and any residual under
+2 css px. webkit, saved-cursor semantics and both-axis pane-reorder
 qualification remain open.
 
-the measurements are in `hardware-scaled.json` and `rounding-record-engines.json`
-under the running-head `red/review-final/` and `green/review-final/` evidence.
+the paired chromium measurements are in
+`~/.local/state/nexus-web/reader/running-head/green/review-final/hardware-comparison.json`.
+the eight-page results are in
+`~/.local/state/nexus-web/reader/running-head/red/review-final/rounding-record-engines.json`
+and `~/.local/state/nexus-web/reader/running-head/green/review-final/rounding-record-engines.json`.
 
 acceptance: real page entry settles on the requested page across all three
 engines without requiring a wheel correction; verify saved-cursor semantics

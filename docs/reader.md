@@ -28,8 +28,6 @@ the page's first six prs land first: they are visible and delete the most. the p
 
 `page 1–6 → the position's measurement → position 2 → page 7 → page 8 → page 9`. the measurement is not a pr; [the position's proof](reader-position.md#proof-and-delivery) says what it runs and what it must name before position 2 is written. `position 3` follows page 7 and coordinates 3; `position 6` is the position's last. positions 1, 4 and 5 are cut (answer 34). coordinates: `1 → 2 → 3`, then `4 → 5`, with 5 after page 8.
 
-the phone's running head lands on its own at any point before the page's pr 9.
-
 the fore-edge plan (`fore-edge/2-instrument`) claims a turn after page 4 and before page 6, with all of the position's prs after it. the index has not admitted it. its pr 2 and position 2 both edit both pane bodies, `scrollport.ts`, `DocumentReader.tsx` and the two surfaces. if its turn holds, its pr 2 deletes the capture's footer marker before position 2 is written. if it slips, the second to land resolves (rule 2).
 
 | file | page | position | coordinates | in flight |

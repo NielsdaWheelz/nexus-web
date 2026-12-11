@@ -192,14 +192,13 @@
   }
 }
 
-@container running-head (inline-size < 23.5rem) {
+@container running-head (inline-size < 24.875rem) {
   .pageWord {
     display: none;
   }
 
   .pageTotal {
     flex-shrink: 0;
-    max-inline-size: calc(100% - var(--control-min-size) - var(--space-1));
   }
 
   .zoomState {
