@@ -1,5 +1,4 @@
 import * as Icon from "@/lib/ui/icons";
-import { MEDIA_REMOVAL_CONFIRMATION } from "@/lib/media/removalCopy";
 import type { TodoChoice } from "@/lib/notes/work";
 
 export const SLOTS = ["Go", "Here", "Use", "Keep", "Make", "About", "Danger"] as const;
@@ -111,13 +110,8 @@ export const VERBS = {
   RepairSearch: verb("About", "Create", "rebuild search index"),
   ResetProgress: destroy("reset progress…", "reading and playback progress will be cleared."),
   RemoveFromAll: verb("Danger", "Chooser", "remove from all…"),
-  RemoveFromNexus: {
-    slot: "Danger", class: "Destroy", word: `${MEDIA_REMOVAL_CONFIRMATION.title}…`,
-    ask: (title: string) => {
-      const [question, consequence] = MEDIA_REMOVAL_CONFIRMATION.body.split(/(?<=\?) /u, 2);
-      return { question: question.replace("{title}", quoted(title).slice(1, -1)), consequence, act: MEDIA_REMOVAL_CONFIRMATION.title };
-    },
-  },
+  RemoveFromNexus: destroy("remove from nexus…", "this removes its entries from libraries you manage and your lectern, and revokes sharing you created. your notes and highlights remain. progress may be lost. other readers may lose access. this cannot be undone.",
+    "Danger", title => `remove ${quoted(title)} from your nexus?`),
   RemoveEpisodes: verb("Danger", "Chooser", "remove episodes…"),
   RemoveArticles: verb("Danger", "Chooser", "remove articles…"),
   LeaveLibrary: destroy("leave library…", "you will lose access to this library."),
