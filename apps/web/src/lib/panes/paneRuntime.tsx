@@ -12,7 +12,6 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { NavigationIdentity } from "@/lib/host/policy";
 import type { NewPageIdentity } from "@/lib/panes/pageAuthoring";
 import { resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
 import type { WorkspaceSecondarySurfaceId } from "@/lib/panes/paneSecondaryModel";
@@ -199,7 +198,7 @@ export function PaneRuntimeProvider(props: {
     <PaneReturnVisitScope paneId={pane.id} visitId={visitId} routeKey={route.routeKey}>
       <ActiveContext value={props.isActive}>
         <PresentedContext value={props.isPresented}>
-          <RuntimeContext value={value}><NavigationIdentity value={`${pane.id}:${store.navigationKeys.panes.get(pane.id) ?? 0}`}>{props.children}</NavigationIdentity></RuntimeContext>
+          <RuntimeContext value={value}>{props.children}</RuntimeContext>
         </PresentedContext>
       </ActiveContext>
     </PaneReturnVisitScope>

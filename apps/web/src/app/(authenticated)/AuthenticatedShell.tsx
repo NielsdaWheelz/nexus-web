@@ -3,7 +3,6 @@
 import { ACCOUNT_DAY_UNAVAILABLE, AccountDayProvider } from "@/lib/notes/accountDay";
 import { getDestination } from "@/lib/navigation/destinations";
 import { assertNever } from "@/lib/assertNever";
-import { NavigationIdentity } from "@/lib/host/policy";
 import {
   useCallback,
   useEffect,
@@ -185,18 +184,16 @@ function Workspace(props: {
                                 <ImportIntakeHost openPage={openImportPage}>
                                   <MediaContinuationHost />
                                   <WorkspacePresentationsProvider key={accountId} accountId={accountId} initial={props.initialPresentations}>
-                                    <WorkspaceNavigation>
-                                      <HeldProvider>
-                                        <Nexus />
-                                        <div className={styles.layout}>
-                                          <AppNav />
-                                          <main className={styles.main} data-reader-composition={readerComposition || undefined}>
-                                            <WorkspaceHost />
-                                            {player}
-                                          </main>
-                                        </div>
-                                      </HeldProvider>
-                                    </WorkspaceNavigation>
+                                    <HeldProvider>
+                                      <Nexus />
+                                      <div className={styles.layout}>
+                                        <AppNav />
+                                        <main className={styles.main} data-reader-composition={readerComposition || undefined}>
+                                          <WorkspaceHost />
+                                          {player}
+                                        </main>
+                                      </div>
+                                    </HeldProvider>
                                   </WorkspacePresentationsProvider>
                                 </ImportIntakeHost>
                               </ImportsProvider>
@@ -224,11 +221,6 @@ function WorkspacePlayer({ accountId, children }: { accountId: string; children:
   const { show } = usePlayerPresentation();
   const onExplicitPlay = useCallback(() => show({ focus: false }), [show]);
   return <GlobalPlayerProvider accountId={accountId} onExplicitPlay={onExplicitPlay}>{children}</GlobalPlayerProvider>;
-}
-
-function WorkspaceNavigation({ children }: { children: ReactNode }) {
-  const { navigationKeys } = useWorkspaceStore();
-  return <NavigationIdentity value={`shell:${navigationKeys.shell}`}>{children}</NavigationIdentity>;
 }
 
 /** A route selects the shell composition before loading or mounting its reader. */

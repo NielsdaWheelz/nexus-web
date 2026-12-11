@@ -12,7 +12,7 @@ const names: Record<Step, string> = {
   4: "4 steps larger",
 };
 
-export const sizeChoices = STEPS.map(step => ({
+const sizeChoices = STEPS.map(step => ({
   value: String(step),
   label: <>
     <span className={styles.glyph} data-step={step} aria-hidden="true"><span>A</span></span>

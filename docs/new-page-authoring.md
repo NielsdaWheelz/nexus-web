@@ -20,14 +20,13 @@ paths are relative to `apps/web/src/`. each owner edits only the files named in 
 
 - use `updatePane` and `replaceVisit` to set the descriptor’s href to `/pages/<id>`. reuse synchronous `commit` and its `rekeyVisit` before `forget`. preserve layout, stacks, scrollport, work owners and valid focus/delivery. retain the departure exception. **add** the foreground-generation exception for this command only.
 - use existing browser replacement and `record(updatedPane, previousPane)` once if active. a background pane records zero uses until activation. `replaceVisit` clears the title hint. ordinary presentations resolve and reconcile the title without another use.
-- publish transient `navigationKeys: {shell: number; panes: ReadonlyMap<string, number>}`. start at zero. in `commit`, advance shell on active-href change and pane on visit-id or full-href change. skip both for verified materialization. drop closed pane keys.
 - hard cut the materialization predicate, commit argument and extra foreground-record condition from `navigatePane`. remove `admit`’s unused retained-visit exemption. **keep the preview-recents rekey.** ordinary replacements retain `moveTo` layout and loss-admission semantics.
 
-**integration owner — `lib/panes/paneRuntime.tsx`, `app/(authenticated)/AuthenticatedShell.tsx`, `app/(authenticated)/pages/[pageId]/PagePaneBody.tsx`.** feed the existing navigation identity providers strings `shell:<n>` and `<paneId>:<n>`. genuine query/hash and same-visit page changes still dismiss menus. inside the pane-id commands memo, forward the captured `{visitId, page}` to the current store with `paneId: pane.id`. all guards belong to the store.
+**integration owner — `lib/panes/paneRuntime.tsx`, `app/(authenticated)/pages/[pageId]/PagePaneBody.tsx`.** inside the pane-id commands memo, forward the captured `{visitId, page}` to the current store with `paneId: pane.id`. all guards belong to the store.
 
 replace `PageEditing`’s router effect. when its provisional page becomes locally visible, supply the **render's** `pane.visitId`, `useAuthoredAccountId()` and page id. depend on these values, visibility, provisional status and the stable command. the identity layout effect precedes this passive effect. a stale call cannot retarget another visit. returning remounts against the retained uuid and reads the same resource.
 
-**writing owner — `components/notes/LocalOutline.tsx`, scrollport registration in `lib/workspace/paneReturnMemento.tsx`, conditionally `lib/notes/runtime.ts`.** retain the controller and scrollport continuity from `542395297` and the shared page-authoring mount key. reuse the pending document on early return. if that test fails, inspect `getOrOpenDocument` rearming the creation prelude on remount. the runtime must keep one owner of the pending creation through settlement/retry and attach subsequent edits to it. preserve explicit restore. the public changes are the workspace command and menu keys. existing persistence and wire schemas suffice.
+**writing owner — `components/notes/LocalOutline.tsx`, scrollport registration in `lib/workspace/paneReturnMemento.tsx`, conditionally `lib/notes/runtime.ts`.** retain the controller and scrollport continuity from `542395297` and the shared page-authoring mount key. reuse the pending document on early return. if that test fails, inspect `getOrOpenDocument` rearming the creation prelude on remount. the runtime must keep one owner of the pending creation through settlement/retry and attach subsequent edits to it. preserve explicit restore. the workspace command is public. existing persistence and wire schemas suffice.
 
 ## red → green → refactor → delete
 
@@ -47,6 +46,6 @@ the verifier uses `openLabBrowser` and `./scripts/lab`. release locks in fixture
 
 delete **all** task-specific tests and timing controls after verification.
 
-**trade-offs.** lazy creation costs one address change and avoids empty pages. visit memory avoids durable draft tracking at the cost of the restart history link. transient menu keys preserve interaction through a verified save. a focused release costs a port and exact-artifact replay. deleting tests leaves the replay contract and receipts without continuous regression coverage.
+**trade-offs.** lazy creation costs one address change and avoids empty pages. visit memory avoids durable draft tracking at the cost of the restart history link. a focused release costs a port and exact-artifact replay. deleting tests leaves the replay contract and receipts without continuous regression coverage.
 
 **review.** adversarial opus 5.5 review covered the implementation, race ordering, both menu scopes and exact-candidate proof. its final two verification amendments are incorporated above.
