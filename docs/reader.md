@@ -28,6 +28,8 @@ the page's first six prs land first: they are visible and delete the most. the p
 
 `page 1–6 → the position's measurement → position 2 → page 7 → page 8 → page 9`. the measurement is not a pr; [the position's proof](reader-position.md#proof-and-delivery) says what it runs and what it must name before position 2 is written. `position 3` follows page 7 and coordinates 3; `position 6` is the position's last. positions 1, 4 and 5 are cut (answer 34). coordinates: `1 → 2 → 3`, then `4 → 5`, with 5 after page 8.
 
+the phone's running head lands on its own at any point before the page's pr 9.
+
 the fore-edge plan (`fore-edge/2-instrument`) claims a turn after page 4 and before page 6, with all of the position's prs after it. the index has not admitted it. its pr 2 and position 2 both edit both pane bodies, `scrollport.ts`, `DocumentReader.tsx` and the two surfaces. if its turn holds, its pr 2 deletes the capture's footer marker before position 2 is written. if it slips, the second to land resolves (rule 2).
 
 | file | page | position | coordinates | in flight |
@@ -38,11 +40,11 @@ the fore-edge plan (`fore-edge/2-instrument`) claims a turn after page 4 and bef
 | `lib/documentReader/scrollport.ts` | 7, 8 | 2 | — | fore-edge/1-return, fore-edge/2-instrument |
 | `lib/documentReader/runtime.ts` | 7 | 2 | — | — |
 | `lib/documentReader/DocumentReader.tsx` | 3, 4, 6 | 2 | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
-| `lib/documentReader/pdf/PdfSurface.tsx` | 3 | 2 | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
+| `lib/documentReader/pdf/PdfSurface.tsx` | 3 | 2 | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk, reader/running-head |
 | `lib/documentReader/documentReader.module.css` | 2, 3, 4, 6, 8 | — | — | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |
 | `media/[id]/MediaPaneBody.tsx` | 2, 4, 6, 7 | 2, 3, 6 | — | apparatus/3-entries, apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk, feat/footnotes |
 | `x/captures/[id]/CapturePaneBody.tsx` | 4, 7 | 2, 3, 6 | — | — |
-| `media/[id]/chrome.tsx` | 2, 3, 4 | — | — | — |
+| `media/[id]/chrome.tsx` | 2, 3, 4 | — | — | reader/running-head |
 | `settings/reader/SettingsReaderPaneBody.tsx` | 2, 3, 4 | — | — | — |
 | `media/[id]/Transcript.tsx`, `media.module.css` | 6; 4 | — | — | — |
 | `app/s/PublicShareReader.tsx` | 3, 4 | 2, 3 | 5 | apparatus/4-pencil, apparatus/5-arrival, apparatus/5-arrival-desk |

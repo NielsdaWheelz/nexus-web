@@ -127,9 +127,13 @@
 }
 
 .page {
-  flex: none;
   gap: var(--space-1);
   white-space: nowrap;
+}
+
+.pageTotal {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pageInput {
@@ -190,6 +194,10 @@
 @container running-head (inline-size < 23.5rem) {
   .pageWord {
     display: none;
+  }
+
+  .pageSteps::before {
+    margin-inline: 0;
   }
 }
 
