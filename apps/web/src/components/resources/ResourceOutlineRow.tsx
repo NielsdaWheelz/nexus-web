@@ -83,7 +83,7 @@ type Shared = {
   resourceDetails?: ReactNode;
   details?: ReactNode;
   rootProps?: Pick<HTMLAttributes<HTMLLIElement>, "hidden" | "style" | "className" | "aria-posinset" | "aria-setsize" |
-    "onFocus" | "onMouseEnter" | "onMouseLeave"> & {
+    "onFocus" | "onBlur" | "onMouseEnter" | "onMouseLeave"> & {
     "data-active"?: boolean; "data-group"?: string; "data-margin-key"?: string; "data-window-key"?: string;
     "data-index"?: number; "data-collection-row-id"?: string;
   };
