@@ -301,7 +301,21 @@ the installed kernel at `8129edabd` passed both journey 7 emulator repetitions o
 
 ## contracts
 
-paths are relative to `apps/web/src/`. core means no react, dom or i/o; shell is everything else. records are generated wire types, end to end. a name marked "existing" is in the code today, and rebaseline cites its file.
+paths are relative to `apps/web/src/`. core means no react, dom or i/o. records that cross the api use generated wire types. the sketches here describe the required guarantees. the linked modules define the concrete types.
+
+the rebaseline found these owners for the reused contracts:
+
+| contract | owner |
+| --- | --- |
+| stored and external media identity | [`MediaSubject`](../apps/web/src/lib/media/mediaSummary.ts) |
+| discovered podcast and its canonical lookup | [`MetadataSubject`](../apps/web/src/lib/actions/subjects.ts), [`FeedActionFacts`](../apps/web/src/lib/feeds/actionFacts.ts) |
+| authored page, note, highlight and work state | [`ResourceProjection`](../node/authored/src/types.ts) |
+| upload and exact recovery operation | [`IntakeLine`](../apps/web/src/lib/imports/intake.tsx) |
+| passage and direct resource links | [`ItemLinkSource`](../apps/web/src/lib/resourceGraph/links.ts) |
+| busy actions, receipts and undo | [`useActionRuntime`](../apps/web/src/lib/actions/ResourceActionsProvider.tsx), [`useConsumptionCommands`](../apps/web/src/lib/consumption/state.tsx) |
+| queue readiness and revision | [`queueBlock`](../apps/web/src/lib/player/playerRuntime.tsx) |
+| device pins and their offers | [`pinOffers`](../apps/web/src/lib/offline/pins.ts) |
+| pending refresh and external acquisition | [`useMediaAdmissions`](../apps/web/src/lib/media/admissions.tsx), [`useMediaContinuationOwner`](../apps/web/src/lib/actions/mediaContinuation.tsx) |
 
 **core: `lib/menus/catalog.ts`** (replaces `lib/actions/catalog.ts`).
 ```ts
@@ -330,16 +344,16 @@ export const CAPABILITY: Record<Schema<"ResourceScheme">, { share: boolean; ask:
 type FeedKind = Schema<"FeedListItemOut">["kind"];
 export type Thing =
   | { kind: "Media"; href: string; summary: Schema<"MediaSummaryOut"> }
-  | { kind: "External"; media: Extract<MediaSubject, { kind: "External" }> }                  // existing
+  | { kind: "External"; media: Extract<MediaSubject, { kind: "External" }> }
   | { kind: "Library"; href: string; library: Schema<"LibraryOut"> }
   | { kind: "Feed"; href: string; feed: { id: string; kind: FeedKind; title: string; verbs: Schema<"FeedVerbsOut"> } }
-  | { kind: "Discovery"; candidate: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }>;   // existing
-      facts: FeedActionResult | null }                                                         // existing
-  | { kind: "Page"; href: string | null; record: ResourceProjection }                          // existing
+  | { kind: "Discovery"; candidate: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }>;
+      facts: FeedActionFacts }
+  | { kind: "Page"; href: string | null; record: ResourceProjection }
   | { kind: "Note"; href: string | null; record: ResourceProjection }
   | { kind: "Highlight"; href: string | null; record: ResourceProjection }
   | { kind: "Message"; turn: Schema<"ChatRunResponse"> }
-  | { kind: "Upload"; line: IntakeLine }                                                       // existing
+  | { kind: "Upload"; line: IntakeLine }
   | { kind: "Destination"; href: string; title: string }
   | { kind: "Ref"; href: string; title: string; ref: string };
 export type HereRow =
@@ -348,7 +362,7 @@ export type HereRow =
 export interface Place {
   kind: "List" | "Header" | "Queue" | "Outline" | "Turn" | "Passage" | "Chip" | "Cover" | "Result" | "Import";
   here: readonly HereRow[];
-  link: ItemLinkSource | null;                                 // existing; a passage's link source, else the thing's own
+  link: ItemLinkSource | null;                                 // a passage's link source, else the thing's own
 }
 export interface Subject { thing: Thing; place: Place; revalidate: () => void }   // the surface's own reader, passive
 export interface Device {                                      // read once, at open, by the host
@@ -356,11 +370,11 @@ export interface Device {                                      // read once, at 
   busy: ReadonlySet<string>;                                   // verbs in flight for this thing (`useBusyActionIds`)
   lectern: { kind: "Unread" } | { kind: "Failed" } | { kind: "Ready"; ids: ReadonlySet<string>; pending: ReadonlySet<string> };
   player: { media: string; state: "Playing" | "Buffering" | "Paused" | "Ended" } | null;
-  queue: QueueBlock | null;                                    // existing `queueBlock()`
-  pins: { kind: "Loading" } | { kind: "Unsupported" } | { kind: "Ready"; rows: ReadonlyMap<string, PinRow> };   // existing rows
-  admissions: ReadonlyMap<string, AdmissionPending>;           // existing; pending refresh and research, by media id
-  undo: readonly ConsumptionUndoItem[];                        // existing `ctx.consumptionUndoItems`
-  continuations: ReadonlyMap<string, MediaContinuation>;       // existing; external acquisitions in flight
+  queue: QueueBlock | null;                                    // `queueBlock()`
+  pins: { kind: "Loading" } | { kind: "Unsupported" } | { kind: "Ready"; rows: ReadonlyMap<string, PinRow> };
+  admissions: ReadonlyMap<string, AdmissionPending>;           // pending refresh and research, by media id
+  undo: readonly ConsumptionUndoItem[];                        // `ctx.consumptionUndoItems`
+  continuations: ReadonlyMap<string, MediaContinuation>;       // external acquisitions in flight
   writing: "Ready" | "Failed";                                 // the authored writer
   today: LocalDate;                                            // the account's day, for work verbs
 }
@@ -403,10 +417,10 @@ export function step(state: HostState, event: HostEvent): { state: HostState; ef
 - a right-click captures a small anchor around the pointer so the panel's padding receives the opening release.
 - revalidation starts in a task after the second animation callback, so the hit-test and opacity probe runs first.
 
-**shell: `components/menus/MenuHost.tsx`.** a provider mounted once in `app/(authenticated)/AuthenticatedShell.tsx`. its dependencies are fixed at construction: the action runtime (existing `useActionRuntime`) and the device stores. it promises:
+**shell: `components/menus/MenuHost.tsx`.** a provider mounted once in `app/(authenticated)/AuthenticatedShell.tsx`. it uses `useActionRuntime` and the device stores. it promises:
 - at most one open menu per window;
-- a changed face or highlight applied with `flushSync`. a timed press checks the deadline on animation frames so the first due frame can paint the menu;
-- a popover through the overlay stack (existing `useOverlay`, transient), placed by `useAnchoredPosition` from a `DOMRect`. the host keeps the first placement; later measures never move it;
+- a changed face applied with `flushSync` and a highlight driven by focus. a timed press completes on the first due animation frame or timer;
+- a transient popover through [`useOverlay`](../apps/web/src/lib/ui/overlay.ts), placed by `useAnchoredPosition` from a `DOMRect`. the host keeps its first placement;
 - a sheet through `MobileSheet`, which is modal and closes on back;
 - focus returned to the opener, or to the row that took its place.
 
@@ -464,7 +478,7 @@ export function perform(choice: Choice, ctx: ActionContext): Promise<Outcome>;  
   - when `consumption.state`, the shown state, already holds, they skip the override write and its fence. a finish still applies `leave_lectern` (`MediaPaneBody.tsx:966`).
   - unread answers `UnreadOut` with a nullable `override_revision`. null means the item was already unread and has no override row.
   - a no-op finish answers a `Finish` whose `prior_status` is `"finished"`, so its undo only restores the lectern row if it removed one. `Finish` is still undo's body (`state.py:193`).
-- **no change to lectern or library membership writes.** the lectern store holds the current revision. a 409 there means another device moved the lectern since this tab read it; the line says so, and the lectern revalidates.
+- **no change to lectern or library membership writes.** the lectern store holds the current revision and revalidates after a 409. deletion also advances the lectern revision. one exact media read after a refused add distinguishes a gone item from a live conflict. the write is sent once.
 - **no chat change.** `ChatRunResponse` already carries `can_retry` and `can_delete` (`schemas/chat.py:194-195`).
 - **`/feeds/action-facts/resolve` survives.** it is the record source for discovered podcasts.
 - **deleted in z:** `GET /resource-items/{ref}/actions`, `ResourceActionsOut` and its action union, `services/resource_items/actions.py` (285 lines), and `highlight_action_facts` and `message_action_facts`, whose only callers are there. `media_facts` stays: the imports read it (`imports.py:575`).
@@ -509,7 +523,7 @@ s and k merge as they qualify. a through z stack on the merged kernel and land a
 
 **crossings.**
 - `ExternalMediaMenu` and `FeedMenu` stay importable until z. a, b and d each stop importing them.
-- `ResourceRow` (`components/ui/ResourceRow.tsx`) is unchanged: `controls` takes the `…`, and the row spreads `thing` through its HTML attributes. if rebaseline finds it cannot, k makes that one change.
+- `ResourceRow` (`components/ui/ResourceRow.tsx`) takes the `…` through `controls` and spreads `thing` through its HTML attributes.
 - kind-specific projections and commands land with their first reachable surface. the catalog and host are shared. c appends its two todo operations to the authored command contract.
 - k owns the ordinary media path in `CollectionRow.tsx` and the option for menu sheets to enter at their final position. a owns its remaining paths.
 - k shares the lectern receipt projection, busy-action index, and offline pin policy with existing controls. fixed menu placement uses a single measurement from the positioning owner. keyboard roving reveals its own chosen row and pointer roving keeps the scroll position.
