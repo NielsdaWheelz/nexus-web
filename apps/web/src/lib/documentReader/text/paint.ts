@@ -158,7 +158,7 @@ export function createPainter(
     index.set(unit, nodes);
     const previous = painted.get(unit);
     const elements = new Map<Element, string>();
-    for (const [name, ranges] of names)
+    for (const [name, ranges] of [...names].sort(([a], [b]) => a.localeCompare(b)))
       for (const element of new Set(ranges.map(range => range.startContainer.parentElement!))) {
         const value = elements.get(element);
         elements.set(element, value ? `${value} ${name}` : name);
