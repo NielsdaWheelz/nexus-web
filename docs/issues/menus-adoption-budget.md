@@ -25,3 +25,7 @@ at `20cc349b0`, the server removes 451 lines after sharing feed import admission
 at `71fa06b00`, the bounded modal lifetime, honest audio readiness, explicit settings focus return and single drawing control leave 436 decisions and 2,252 code lines. the raw diff from `4cb1a7a97` removes 2,828 client and 451 server lines. the hard gaps are 136 decisions, 302 scoped lines and 179 raw client lines.
 
 at `23c6b2d1d`, the shared resource rows, scoped undo receipts and one player navigation owner leave 433 decisions and 2,243 code lines. the raw diff removes 2,866 client and 451 server lines. the remaining gaps are 133 decisions, 293 scoped lines and 141 raw client lines.
+
+at `d5010d470`, each noun supplies its command address and the browser projects only the device facts it uses. the outline and navigation adapters share their existing owners. the count is 421 decisions and 2,237 code lines. the raw diff removes 2,910 client and 451 server lines. the gaps are 121 decisions, 287 scoped lines and 97 raw client lines.
+
+at `5f9efe02d`, the menu and reader share the transcript and original-file transport. that owner adds four raw client lines and removes three menu lines. the unused reader and feed adapters remove another 22 raw client lines. the count is 421 decisions and 2,234 code lines. the raw diff removes 2,928 client and 451 server lines. the gaps are 121 decisions, 284 scoped lines and 79 raw client lines.
