@@ -103,10 +103,10 @@ function identityView(mode: BarMode, variant: "Bar" | "Sheet" | "Mini", chapter:
         // eslint-disable-next-line @next/next/no-html-link-for-pages -- the workspace's own gesture opens it
         line2: <a href="/lectern" className={styles.link} data-workspace-rich-target="true" onClick={lectern} onKeyDown={lectern}>open lectern</a> };
     case "Finished": return { ...QUIET, line1: "queue finished", line2: mode.count === 1 ? "1 episode" : `${mode.count} episodes` };
-    case "UpdateRequired":
-      return { ...QUIET, line1: unavailableMessages.UpdateRequired,
+    case "Unavailable":
+      return { ...QUIET, line1: unavailableMessages[mode.reason],
         // eslint-disable-next-line @next/next/no-html-link-for-pages -- the download page is the browser's
-        line2: <a href="/android" className={styles.link}>update</a> };
+        line2: mode.reason === "UpdateRequired" ? <a href="/android" className={styles.link}>update</a> : null };
     case "Stopped": {
       if (mode.episode.kind !== "Named") return { ...QUIET, opensSheet: true, line1: mode.episode.kind === "Unnamed" ? "playback stopped" : null };
       const place = mode.index === null ? null : `${mode.index + 1} of ${mode.count}`;

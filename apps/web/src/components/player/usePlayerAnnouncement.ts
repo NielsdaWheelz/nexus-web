@@ -28,7 +28,7 @@ export function usePlayerAnnouncement(mode: BarMode) {
   const title = loaded?.source.descriptor.title;
   const queuePlaybackFailure = loaded !== null && loaded.playbackFailed
     && queue.error?.kind === "Episode" && queue.error.entry_id === queue.header?.current_entry_id;
-  const unavailable = state.kind === "Unavailable" ? unavailableMessages[state.reason] : null;
+  const unavailable = state.kind === "Unavailable" && state.reason !== "PreparingStorage" ? unavailableMessages[state.reason] : null;
 
   useEffect(() => {
     const said = announced.current;

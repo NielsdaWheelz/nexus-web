@@ -13,7 +13,8 @@ type Loaded = Extract<PlayerState, { kind: "Loaded" }>;
 export const unavailableMessages = {
   UpdateRequired: "update nexus for android",
   NotResponding: "player unavailable",
-} satisfies Record<Extract<PlayerState, { kind: "Unavailable" }>["reason"], string>;
+  StorageUnavailable: "couldn’t open the player’s storage on this device.",
+} satisfies Record<Exclude<Extract<PlayerState, { kind: "Unavailable" }>["reason"], "PreparingStorage">, string>;
 
 /** An episode at rest, as its stored summary names it. */
 export interface BarSubject {
@@ -39,7 +40,7 @@ export type BarKey = "previous" | "back" | "disc" | "forward" | "next" | "speed"
 export type BarMode =
   | { readonly kind: "Unknown"; readonly read: "Loading" | "Failed" | "Reported" }
   | { readonly kind: "Empty" }
-  | { readonly kind: "UpdateRequired" }
+  | { readonly kind: "Unavailable"; readonly reason: "UpdateRequired" | "StorageUnavailable" }
   | { readonly kind: "Finished"; readonly count: number }
   | { readonly kind: "Stopped"; readonly episode: Episode; readonly index: number | null; readonly count: number }
   | { readonly kind: "Starting"; readonly episode: Episode }
@@ -75,7 +76,9 @@ export function barMode(session: PlayerSession, read: SubjectRead): BarMode {
   const { state, queue, pendingPlayback, playbackSubject } = session;
   switch (state.kind) {
     case "Unavailable":
-      return state.reason === "UpdateRequired" ? { kind: "UpdateRequired" } : { kind: "NotResponding", episode: episode(read) };
+      if (state.reason === "PreparingStorage") return { kind: "Unknown", read: "Loading" };
+      return state.reason === "NotResponding" ? { kind: "NotResponding", episode: episode(read) }
+        : { kind: "Unavailable", reason: state.reason };
     case "Loaded":
       if (playbackSubject === null || pendingPlayback !== null && pendingPlayback.mediaId !== state.source.descriptor.media_id)
         return { kind: "Advancing", loaded: state };
@@ -98,7 +101,7 @@ export function playerStatus(
   { state, queue, preferences, pendingPlayback }: PlayerSession,
   surface?: "Rail",
 ): { failed: boolean; sounding: boolean; description: string | null } {
-  const failed = state.kind === "Unavailable"
+  const failed = state.kind === "Unavailable" && state.reason !== "PreparingStorage"
     || (state.kind === "Loaded" && (state.error !== null || state.playbackFailed))
     || queue.error !== null || preferences?.application.kind === "Failed"
     || (surface !== "Rail" && state.kind === "Absent" && pendingPlayback === null && !queue.known && queue.index.kind === "Failed");
@@ -123,7 +126,7 @@ export function liveKeys(mode: BarMode, session: PlayerSession): ReadonlyMap<Bar
   switch (mode.kind) {
     case "Unknown": if (mode.read === "Failed") offer("upNext", true); break;
     case "Empty": offer("upNext", true); break;
-    case "UpdateRequired": case "NotResponding": break;
+    case "Unavailable": case "NotResponding": break;
     case "Finished": offer("previous", ready); offer("upNext", true); break;
     case "Stopped":
       // previous with nothing loaded steps the cursor; at the first entry it would restart an
@@ -163,7 +166,7 @@ export function miniKeys(mode: BarMode): ReadonlySet<MiniKey> | null {
   const keys = (...names: MiniKey[]): ReadonlySet<MiniKey> => new Set(names);
   switch (mode.kind) {
     case "Unknown": return mode.read === "Failed" ? keys("upNext") : null;
-    case "UpdateRequired": case "NotResponding": return keys();
+    case "Unavailable": case "NotResponding": return keys();
     case "Empty": case "Finished": return null;
     case "Starting": case "Advancing": return keys("disc");
     case "Stopped": return keys("upNext", "disc");
@@ -191,7 +194,7 @@ export function barClock(mode: BarMode): BarClock {
     case "Stopped":
       return mode.episode.kind === "Named" ? { kind: "Still", progress: mode.episode.progress, remainingMinutes: mode.episode.remainingMinutes, cold: true }
         : { kind: "Still", progress: null, remainingMinutes: null, cold: true };
-    case "Unknown": case "Empty": case "UpdateRequired": case "Starting": case "NotResponding":
+    case "Unknown": case "Empty": case "Unavailable": case "Starting": case "NotResponding":
       return { kind: "Still", progress: null, remainingMinutes: null, cold: true };
     default: return assertNever(mode);
   }
