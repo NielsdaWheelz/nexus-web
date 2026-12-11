@@ -199,6 +199,7 @@ function createConsumptionCommands(
         if (lifetime !== scope || scope.signal.aborted || receipt === null) return;
         collections.supersede([{ mediaId, revision: receipt.revision }]);
         publishChange("Consumption", "Feeds", "Lectern");
+        if (receipt.prior_status === "finished" && receipt.removed === null) return;
         if (pending.observed !== null && pending.observed > receipt.revision) return;
         const commandKey = `${mediaId}:${receipt.revision}:${crypto.randomUUID()}`;
         const entry: UndoEntry = { mediaId, title, receipt, commandKey, status: "Offered", unconfirmed: 0,

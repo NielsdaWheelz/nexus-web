@@ -66,6 +66,52 @@ export function pinSelection(kind: string): PinSelection {
   return "publication";
 }
 
+export const PIN_OPERATIONS = {
+  Download: "pin", DownloadTranscript: "pin", RetryDownload: "retry_pin", RetryUpdate: "retry_pin",
+  RetryMissing: "retry_pin", CancelDownload: "unpin", RemoveDownload: "unpin",
+} as const;
+export type PinVerb = keyof typeof PIN_OPERATIONS;
+type NewPinVerb = "Download" | "DownloadTranscript";
+export type PinOffer = {
+  readonly selection: PinSelection;
+  readonly reason: string | undefined;
+  readonly waiting: boolean;
+} & (
+  | { readonly kind: NewPinVerb; readonly intentId: null }
+  | { readonly kind: Exclude<PinVerb, NewPinVerb>; readonly intentId: string }
+);
+
+/** Entitlement admits a new download; a saved row alone identifies its local mutations. */
+export function pinOffers({
+  ref, rows, available, loading, online, busy, entitlement,
+}: {
+  readonly ref: PinRef;
+  readonly rows: readonly PinRow[] | null;
+  readonly available: boolean;
+  readonly loading: boolean;
+  readonly online: boolean;
+  readonly busy: boolean;
+  readonly entitlement: { readonly selection: PinSelection; readonly blocked: string | null } | null;
+}): readonly PinOffer[] {
+  const row = rows?.find(candidate => candidate.ref === ref);
+  const busyReason = busy ? "in progress." : undefined;
+  if (!row) {
+    if (entitlement === null) return [];
+    const { selection } = entitlement;
+    const reason = busyReason ?? (loading ? "still loading." : !available ? "not available on this device."
+      : entitlement.blocked ?? (online ? undefined : "needs a connection."));
+    return [{ kind: selection === "transcript" ? "DownloadTranscript" : "Download",
+      selection, intentId: null, reason, waiting: busy }];
+  }
+  const operands = { selection: row.selection, intentId: row.intent_id, reason: busyReason, waiting: busy };
+  const offers: PinOffer[] = [];
+  if (row.state === "failed") offers.push({ kind: row.manifest_id ? "RetryUpdate" : "RetryDownload", ...operands });
+  else if (row.state === "partial") offers.push({ kind: "RetryMissing", ...operands });
+  const kind = !row.manifest_id && (row.state === "downloading" || row.state === "queued") ? "CancelDownload" : "RemoveDownload";
+  offers.push({ kind, ...operands });
+  return offers;
+}
+
 export function validateManifest(manifest: PinManifest, accountId: string, key: PinKey, head: PinHead): void {
   if (manifest.format !== 1 || manifest.account_id !== accountId ||
       manifest.ref !== key.ref || manifest.selection !== key.selection ||
