@@ -103,6 +103,8 @@ export const VERBS = {
   OpenFeed: verb("About", "Navigate", "open feed"),
   DownloadOriginal: verb("About", "Navigate", "download original"),
   RefreshSource: verb("About", "Create", "refresh source"),
+  RetrySourceRefresh: verb("About", "Create", "retry", Icon.Again),
+  ReloadSourceRefresh: verb("About", "Device", "reload"),
   RetryFeedFacts: verb("About", "Device", "check subscription again", Icon.Again),
   CheckEpisodes: verb("About", "Create", "check for episodes"),
   CheckArticles: verb("About", "Create", "check for articles"),

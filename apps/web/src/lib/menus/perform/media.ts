@@ -15,16 +15,14 @@ import { menuCommands, type Run } from "./command";
 type RecoveryVerb = Schema<"MediaRecoveryOut">["offer"]["kind"];
 type QueueVerb = "AddToQueue" | "PlayNext";
 type SimpleVerb = "Play" | "Pause" | "Resume" | "Replay" | "Transcribe" | "RetryTranscript" | "OpenTranscript"
-  | "MarkFinished" | "MarkUnread" | "MarkPlayed" | "MarkUnplayed" | "AddToAll" | "DownloadOriginal" | "ResetProgress" | "RemoveFromNexus";
+  | "MarkFinished" | "MarkUnread" | "MarkPlayed" | "MarkUnplayed" | "AddToAll" | "DownloadOriginal" | "ResetProgress" | "RemoveFromNexus"
+  | "ReloadSourceRefresh";
 type Operands = { [V in QueueVerb]: { readonly queue: Pick<QueueHeader, "queue_id" | "revision"> | null } }
   & { [V in RecoveryVerb]: { readonly offer: Schema<"MediaRecoveryOut">["offer"] } }
   & {
     PlayFromHere: { readonly source: NonNullable<MediaThing["playbackSource"]> };
-    RefreshSource: {
-      readonly refresh: { readonly kind: "Admit"; readonly attemptId: string }
-        | { readonly kind: "Retry"; readonly pending: Parameters<ActionContext["admissions"]["retry"]>[0] }
-        | { readonly kind: "Reload" };
-    };
+    RefreshSource: { readonly attemptId: string };
+    RetrySourceRefresh: { readonly pending: Parameters<ActionContext["admissions"]["retry"]>[0] };
   };
 type MediaVerb = SimpleVerb | keyof Operands;
 export type MediaIntent<V extends MediaVerb = MediaVerb> = {
@@ -112,17 +110,16 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
     const { url } = await getMediaFileLink(id, ctx.sessionSignal());
     if (ctx.isActive()) window.location.assign(url);
   }, { tracked: false, remote: true }),
-  RefreshSource: ({ refresh }, { command, ctx, id, say }) => command("RefreshSource", async () => {
-    if (refresh.kind === "Reload") {
-      if (ctx.remedy !== "Reload") throw new ResourceActionFailure({ fact: staleBuild() });
-      return window.location.reload();
-    }
-    if (refresh.kind === "Retry") return ctx.admissions.retry(refresh.pending);
-    const result = await ctx.admissions.admit({
-      kind: "SourceRefresh", mediaId: id, request: { expected_attempt_id: refresh.attemptId },
-    });
+  RefreshSource: ({ attemptId }, { command, ctx, id, say }) => command("RefreshSource", async () => {
+    const result = await ctx.admissions.admit({ kind: "SourceRefresh", mediaId: id, request: { expected_attempt_id: attemptId } });
     if (result.kind === "LocalFailure") throw new ResourceActionFailure(result.line);
     if (result.kind === "Accepted") say("refresh started.");
+  }, { tracked: false }),
+  RetrySourceRefresh: ({ pending }, { command, ctx }) =>
+    command("RefreshSource", () => ctx.admissions.retry(pending), { tracked: false }),
+  ReloadSourceRefresh: (_, { command, ctx }) => command("RefreshSource", () => {
+    if (ctx.remedy !== "Reload") throw new ResourceActionFailure({ fact: staleBuild() });
+    window.location.reload();
   }, { tracked: false }),
   RetrySource: recover,
   RepairSource: recover,

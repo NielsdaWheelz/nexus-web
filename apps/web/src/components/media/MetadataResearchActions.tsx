@@ -5,6 +5,7 @@ import { useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
 import { useTransportVerbs } from "@/components/feedback/stage";
 import { Fact, Failed, VerbControl } from "@/components/feedback/Fact";
 import { sentence } from "@/components/feedback/stage";
+import type { VerbId } from "@/lib/menus/catalog";
 import { deviceFor } from "@/lib/menus/device";
 import Button from "@/components/ui/Button";
 import { BLOCKED_COPY } from "@/lib/actions/command";
@@ -106,6 +107,8 @@ export default function MetadataResearchActions({
   );
 }
 
+const sourceRemedies: readonly VerbId[] = ["RefreshSource", "RetrySourceRefresh", "ReloadSourceRefresh", "RetrySource", "RepairSource"];
+
 function SourceRemedy({ mediaId }: { readonly mediaId: string }) {
   const summaries = useMediaSummaryIds([mediaId]);
   const runtime = useActionRuntime();
@@ -120,8 +123,7 @@ function SourceRemedy({ mediaId }: { readonly mediaId: string }) {
   const thing = { kind: "Media", summary, href: `/media/${mediaId}`, playbackSource: null, knownDescriptor: null } as const;
   const menu = verbs({ head: { title: summary.title }, thing, here: [], open: null, link: null, revalidate: summaries.retry },
     deviceFor(runtime, activity));
-  const remedy = menu?.rows.find(row => row.kind === "Act" &&
-    (row.verb === "RefreshSource" || row.verb === "RetrySource" || row.verb === "RepairSource"));
+  const remedy = menu?.rows.find(row => row.kind === "Act" && sourceRemedies.includes(row.verb));
   if (remedy?.kind !== "Act") return null;
   return <Button data-metadata-action="" onClick={({ currentTarget: opener }) => {
     void runChoice(remedy, { opener, paneId: opener.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? null,

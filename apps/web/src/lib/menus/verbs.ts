@@ -130,7 +130,7 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
   const id = summary.media_id;
   const ref = `media:${id}` as const;
   const busy = device.busy(ref);
-  const { playback, queue, queueReason, refresh, staleRefresh, canReload } = device.media(id);
+  const { playback, queue, queueReason, refresh } = device.media(id);
   const facts = summary.verbs;
   const episode = summary.media_kind === "podcast_episode";
   const remote = device.online ? undefined : offline;
@@ -174,16 +174,14 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
   if (facts.source_url) resource("OpenSource", { act: "OpenLink", id: "OpenSource", href: facts.source_url,
     invalid: "couldn’t open this source." });
   if (facts.has_file) control({ verb: "DownloadOriginal" }, remote);
-  if (refresh) {
-    if (staleRefresh)
-      control({ verb: "RefreshSource", refresh: { kind: "Reload" } }, canReload ? undefined : "update nexus to continue.");
-    else control({ verb: "RefreshSource", refresh: { kind: "Retry", pending: refresh } },
-      refresh.kind === "sending" ? "already sending." : remote);
-  } else if (facts.refresh?.kind === "Admitted") {
-    control({ verb: "RefreshSource", refresh: { kind: "Admit", attemptId: facts.refresh.expected_attempt_id } }, remote);
-  } else if (facts.refresh?.kind === "Blocked") {
+  if (refresh?.kind === "Reload")
+    control({ verb: "ReloadSourceRefresh" }, refresh.canReload ? undefined : "update nexus to continue.");
+  else if (refresh)
+    control({ verb: "RetrySourceRefresh", pending: refresh }, refresh.kind === "sending" ? "already sending." : remote);
+  else if (facts.refresh?.kind === "Admitted")
+    control({ verb: "RefreshSource", attemptId: facts.refresh.expected_attempt_id }, remote);
+  else if (facts.refresh?.kind === "Blocked")
     block("RefreshSource", refreshBlock[facts.refresh.reason]);
-  }
   for (const recovery of facts.recovery) {
     const { offer } = recovery;
     control({ verb: offer.kind, offer }, recovery.blocked ? ownerOnly : busyReason(busy, offer.kind, remote));

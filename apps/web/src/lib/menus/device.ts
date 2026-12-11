@@ -26,7 +26,7 @@ export function deviceFor({ ctx, busy }: ReturnType<typeof useActionRuntime>, ac
       return {
         playback: playbackVerb[playbackPhaseFor(player, id)],
         queue: player.queue.header, queueReason: queueBlock(player.queue, player.state, "Queue")?.reason,
-        refresh, staleRefresh: !!refresh && isStaleBuild(refresh.error), canReload: remedy === "Reload",
+        refresh: isStaleBuild(refresh?.error) ? { kind: "Reload", canReload: remedy === "Reload" } as const : refresh,
       };
     },
   } as const;
