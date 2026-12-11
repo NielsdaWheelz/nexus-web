@@ -10,8 +10,9 @@ webview's behavior.
 the baseline's native mac `./scripts/test` hit the documented
 [host-specific wasm comparison](helper-bundle-is-reproducible-on-one-platform.md).
 the unchanged command passed on macbook's x86_64 gnu linux container at
-exact product revision `ee5f2fc0e`. an integrated pass does not establish
-the spec's separate per-row check gate.
+exact product revisions `ee5f2fc0e` and `de2be6566`. eight retrospectively
+assembled row trees also passed with only their declared predecessors. this
+establishes separate static checks, not merge-time enforcement or signoff.
 
 signed-in `93ac2e8b0` passed all six room comparisons, running head, editor
 custody, menus and source ink. at `ee5f2fc0e` a real worker preserved the
@@ -35,9 +36,13 @@ click dispatch. `3beb0a28c` turns off double-tap zoom on the affected controls
 and answer prose, preserving pan and pinch. `de2be6566` also skips the menu's
 150 ms keyboard wait only when the installed app confirms the keyboard is
 closed and focus is outside an editor. even so, complete navigation subsets
-at `de2be6566` each have one slow menu (467 ms cold and 531 ms warm). the
-installed send/cancel series stopped before completing. see the separate
-[accepted turn presentation issue](colloquy-accepted-turn-not-presented.md).
+at `de2be6566` each have one slow menu (467 ms cold and 531 ms warm).
+
+`b978cdf50` settles unclaimed viewport seeks even without native scrollend.
+the installed webview then presented six consecutive accepted questions
+and persisted all six cancels before the provider was released. one send
+sample had 843 ms wall time but a 100 ms rendered frame. the seventh send's
+frame witness timed out, so the full installed matrix remains open.
 
 the signed-in rare-state cases passed. they covered permission, refused
 cancel, lost and failed tails, suspension, waiting for the viewer, recovery,
@@ -57,6 +62,6 @@ qualified physical handset evidence is tracked in
 [release-colloquy](release-colloquy.md). keep fixture and environment failures
 separate from behavioral red.
 
-at product revision `de2be6566` the changed handwritten files grew from
-7,485 to 8,114 lines. the syntax count adds 158 web and 14 python branches.
+at product revision `b978cdf50` the changed handwritten files grew from
+7,704 to 8,333 lines. the syntax count adds 159 web and 14 python branches.
 the requested fivefold reduction was not met.
