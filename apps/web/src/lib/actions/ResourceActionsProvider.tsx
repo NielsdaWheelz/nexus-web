@@ -30,7 +30,7 @@ import {
   ResourceActionFailure,
   ResourceActionUnknown,
   type ActionCommand,
-} from "@/lib/actions/project";
+} from "@/lib/actions/command";
 import { ResourceOverlays } from "@/lib/actions/ResourceOverlays";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import { isApiError, isSameSystemApiDefect } from "@/lib/api/client";
@@ -190,14 +190,13 @@ export function ResourceActionPresentation() {
 export function useBusyActionIds(ref: string | null): ReadonlySet<ActionId> {
   const { busy } = useActionRuntime();
   const keys = useSyncExternalStore(busy.subscribe, busy.keys, busy.keys);
-  return useMemo(() => {
-    const prefix = `${ref}|`;
-    return new Set(
-      [...keys]
-        .filter((key) => key.startsWith(prefix))
-        .map((key) => key.slice(prefix.length) as ActionId),
-    );
-  }, [keys, ref]);
+  return useMemo(() => busyActionIds(keys, ref), [keys, ref]);
+}
+
+export function busyActionIds(keys: ReadonlySet<string>, ref: string | null): ReadonlySet<ActionId> {
+  const prefix = `${ref}|`;
+  // justify-type-assertion: the runtime builds these scoped keys from ActionId.
+  return new Set([...keys].filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length) as ActionId));
 }
 
 function createBusyKeys(): BusyKeys {

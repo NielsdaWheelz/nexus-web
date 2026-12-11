@@ -12,8 +12,9 @@
 // conflict without identifying its cause. A refused membership write waits for an accepted
 // reread before another write uses its floor.
 
-import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
+import { admissionTransport, TRANSPORT_LINES, UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 import { remoteAdmission, remoteReady, subscribeAdmission } from "@/lib/native/admission";
+import type { RemoteAdmission } from "@/lib/native/contracts";
 import {
   createContext,
   useContext,
@@ -526,6 +527,73 @@ export function lecternItems(lectern: ServerValue<Lectern>): readonly LecternIte
 
 export function lecternFull(lectern: ServerValue<Lectern>): boolean {
   return lectern.status === "ready" && lectern.data.at_capacity;
+}
+
+export type LecternChoice =
+  | { readonly kind: "Set"; readonly intent: LecternIntent["kind"] }
+  | { readonly kind: "RetryRead" }
+  | { readonly kind: "RetryWrite"; readonly check: LecternPending["check"] };
+
+export type LecternControl = {
+  readonly intent: LecternIntent["kind"];
+  readonly face: "Membership" | "Offline" | "Checking" | "RetryRead" | "RetryWrite";
+} & (
+  | { readonly choice: LecternChoice; readonly reason?: string; readonly waiting: false }
+  | { readonly choice: null; readonly reason: string; readonly waiting: boolean }
+);
+
+/** Project the next absolute membership intent from the freshest known revision. */
+export function lecternMembershipIntent(read: ServerValue<Lectern>, receipt: LecternReceipt | undefined,
+  observed: boolean): LecternIntent["kind"] | null {
+  const present = receipt && (read.status !== "ready" || compareRevision(receipt.order_revision, read.data.order_revision) > 0)
+    ? receipt.present : read.status === "ready" ? observed : null;
+  return present === null ? null : present ? "Remove" : "Ensure";
+}
+
+/** A membership press needs a known intent and write floor. Retry preserves the pending command. */
+export function lecternControl({
+  read, revision, pending, collectionPending, intent, blocked, busy, online, admission,
+}: {
+  readonly read: ServerValue<Lectern>;
+  readonly revision: LecternCommands["revision"];
+  readonly pending: LecternPending | undefined;
+  readonly collectionPending: LecternCommands["collectionPending"];
+  readonly intent: LecternIntent["kind"] | null;
+  readonly blocked: string | null;
+  readonly busy: boolean;
+  readonly online: boolean;
+  readonly admission: RemoteAdmission;
+}): LecternControl {
+  const shownIntent = pending?.intent.kind ?? intent ?? "Ensure";
+  const needsRead = intent === null || revision === null;
+  const face = pending ? "RetryWrite" : !online ? "Offline"
+    : collectionPending === null && needsRead && blocked === null ? "Checking" : "Membership";
+  const unavailable = (reason: string, waiting = false): LecternControl =>
+    ({ intent: shownIntent, face, choice: null, reason, waiting });
+  const available = (choice: LecternChoice): LecternControl =>
+    ({ intent: shownIntent, face, choice, waiting: false });
+  if (!online || pending && admission !== "Ready") {
+    const transport = admissionTransport(admission);
+    const reason = transport === null ? undefined : TRANSPORT_LINES[transport].command("").reason;
+    return pending && admission !== "Ready"
+      ? unavailable(reason ?? "checking your session.", admission === "Checking")
+      : unavailable(reason ?? "needs a connection.");
+  }
+  if (pending && pending.phase !== "Unconfirmed") return unavailable("a lectern change is in progress.", true);
+  if (busy) return unavailable("in progress.", true);
+  if (pending) return available({ kind: "RetryWrite", check: pending.check });
+  if (blocked !== null) return unavailable(blocked);
+  if (collectionPending?.phase === "Unconfirmed") return unavailable("not sure an earlier lectern change saved.");
+  if (collectionPending !== null) return unavailable("a lectern change is in progress.", true);
+  if (needsRead) {
+    if (read.status !== "failed") return unavailable("checking the lectern.", true);
+    return {
+      intent: shownIntent, face: "RetryRead", reason: "couldn’t load the lectern.", waiting: false,
+      choice: read.retrying ? null : { kind: "RetryRead" },
+    };
+  }
+  if (intent === "Ensure" && lecternFull(read)) return unavailable("lectern is full. remove an item first.");
+  return available({ kind: "Set", intent });
 }
 
 /** The first compatible item after the current row, from the head when absent. */

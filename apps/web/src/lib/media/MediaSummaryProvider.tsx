@@ -248,6 +248,10 @@ function useStore(): Store {
   return store;
 }
 
+export function useMediaRevalidate(): Store["retry"] {
+  return useStore().retry;
+}
+
 /** Runs `effect` when `key` moves after the first render. */
 function useOnChange(key: string, effect: () => void) {
   const seen = useRef(key);

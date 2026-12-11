@@ -306,6 +306,8 @@ export interface DeviceRow {
   body: string;
 }
 export interface AuthoredStore {
+  /** Ask the existing replication scheduler for another pass. */
+  wake(): void;
   /** Device work lives in the account database, outside the authored replication stream. */
   deviceRows(lane: DeviceLane, filter: { key: string } | { prefix:string } | { status: DeviceRow["status"] }): Promise<DeviceRow[]>;
   deviceChange(lane: DeviceLane, key: string, expected: string | null, row: Omit<DeviceRow, "key"> | null): Promise<boolean>;

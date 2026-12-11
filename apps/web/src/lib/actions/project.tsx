@@ -1,4 +1,3 @@
-import type { Line } from "@/components/feedback/stage";
 import { parseResourceRef, type ResourceRef } from "@/lib/resourceGraph/resourceRef";
 import { assertNever } from "@/lib/assertNever";
 import { installedApp, remoteAdmission, remoteReady } from "@/lib/native/admission";
@@ -20,19 +19,21 @@ import {
   type BlockedReason,
   type Confirmation,
 } from "@/lib/actions/catalog";
+import { ResourceActionFailure, ResourceActionUnknown, type ActionCommand } from "./command";
+export { ResourceActionFailure, ResourceActionUnknown, type ActionCommand } from "./command";
 import type {
   ActionContext,
   Overlay,
 } from "@/lib/actions/ResourceActionsProvider";
 import { settleDeletedResourcePanes } from "@/lib/actions/settleDeletedResource";
 import { apiFetch, isStaleBuild } from "@/lib/api/client";
-import { admissionReason as currentAdmissionReason, staleBuild, UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
+import { staleBuild, UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { getLibrarianCommands, readTurn, sayRefusal } from "@/lib/chat/commands";
 import { launchChatDraft } from "@/lib/chat/readerIntent";
 import { createRandomId } from "@/lib/createRandomId";
 import { publishImportsInvalidation, recoverMedia } from "@/lib/imports/api";
-import { lecternFull } from "@/lib/lectern/lectern";
+import { lecternControl } from "@/lib/lectern/lectern";
 import { deleteLibrary, leaveLibrary, placements } from "@/lib/libraries/api";
 import {
   metadataResearchLabel,
@@ -43,7 +44,7 @@ import {
 import { deletePage } from "@/lib/notes/api";
 import { getWritingRuntime } from "@/lib/notes/runtime";
 import { LocalMutationObservationError } from "@/lib/offline/localContent";
-import { pinSelection, type PinKey } from "@/lib/offline/pins";
+import { PIN_OPERATIONS, pinOffers, pinSelection, type PinKey, type PinVerb } from "@/lib/offline/pins";
 import type { PlaybackSource } from "./playbackSource";
 import { queueBlock, type PlayerDescriptor } from "@/lib/player/playerRuntime";
 import { requestFeedRefresh } from "@/lib/feeds/api";
@@ -68,36 +69,6 @@ import type {
 export type ResourceActions = Schema<"ResourceActionsOut">;
 type Action = ResourceActions["actions"][number];
 type DirectKind = Exclude<Schema<"SimpleAction">["kind"], "SubscribeFeed" | "UnsubscribeFeed" | "FeedLibraries" | "AddUnfinishedToLectern" | "MarkCollectionFinished" | "MarkCollectionUnread" | "TranscribePodcastEpisodes">;
-
-/** One chosen verb. The provider confirms it, tracks it busy and reports failure. */
-export interface ActionCommand {
-  readonly ref: string;
-  readonly id: ActionId;
-  readonly label: string;
-  /** Lowercase product prose for feedback; interpolated user text keeps its case. */
-  readonly feedbackLabel: string;
-  /** The resource's label, for `{title}` in the confirmation. */
-  readonly title: string;
-  readonly confirmation: Confirmation | null;
-  /** A removal confirmation falls back here only when its opener disappeared. */
-  readonly afterRemoval?: ReturnFocusTarget;
-  /** Opening an overlay, navigating or handing a pane an entry is untracked. */
-  readonly tracked: boolean;
-  /** A raw, repeatable remote write whose outcome this execution owner retains. */
-  readonly rawWrite?: true;
-  /** Only an accepted raw write calls this, before later reads or navigation. Void proves nothing. */
-  readonly execute: (acknowledged: () => void) => unknown;
-}
-
-/** A modeled local refusal, in its owner's words; the runtime says it where the verb was invoked. */
-export class ResourceActionFailure extends Error {
-  constructor(readonly line: Line) { super(line.fact); }
-}
-
-/** The native command left without a receipt; only its surviving account owner holds it. */
-export class ResourceActionUnknown extends Error {
-  constructor(readonly line: Line) { super(line.fact); }
-}
 
 interface Options {
   readonly state?: { readonly label: string; readonly icon: Icon.Glyph | null };
@@ -129,48 +100,29 @@ export function projectLecternAction({
   readonly busy: ReadonlySet<ActionId>;
   readonly run: (command: ActionCommand) => void;
 }): Extract<ActionDescriptor, { kind: "command" }> & { readonly icon: ReactElement } {
-  const request = ctx.lectern.pending.get(mediaId);
-  const { read, revision, collectionPending } = ctx.lectern;
-  const currentIntent = request?.intent.kind ?? intent ?? "Ensure";
-  const needsRead = intent === null || revision === null;
-  const disconnected = installedApp && !ctx.online;
-  const retry = !disconnected && !request && collectionPending === null && blocked === null && !busy.has("LecternMembership") && needsRead && read.status === "failed";
-  const state = ACTION_CATALOG.LecternMembership.states[currentIntent === "Ensure" ? "Absent" : "Present"];
-  const label = request
-    ? "retry"
-    : disconnected ? "Lectern"
-    : collectionPending !== null ? state.label
-    : retry ? "retry checking lectern"
-    : needsRead && blocked === null ? "Checking Lectern" : state.label;
-  let disabledReason: string | undefined;
-  let waiting = false;
-  const wait = (reason: string) => { disabledReason = reason; waiting = true; };
-  if (request && !remoteReady()) {
-    disabledReason = currentAdmissionReason() ?? "checking your session.";
-    waiting = remoteAdmission() === "Checking";
-  } else if (disconnected) disabledReason = admissionReason();
-  else if (request && request.phase !== "Unconfirmed") wait("a lectern change is in progress.");
-  else if (busy.has("LecternMembership")) wait(BLOCKED_COPY.Busy);
-  else if (!request) {
-    if (blocked !== null) disabledReason = BLOCKED_COPY[blocked];
-    else if (collectionPending?.phase === "Unconfirmed") disabledReason = "not sure an earlier lectern change saved.";
-    else if (collectionPending !== null) wait("a lectern change is in progress.");
-    else if (retry) disabledReason = "couldn’t load the lectern.";
-    else if (needsRead) wait("checking the lectern.");
-    else if (intent === "Ensure" && lecternFull(read)) disabledReason = BLOCKED_COPY.CapacityReached;
-  }
+  const { read, revision, pending, collectionPending } = ctx.lectern;
+  const control = lecternControl({
+    read, revision, pending: pending.get(mediaId), collectionPending, intent,
+    blocked: blocked === null ? null : BLOCKED_COPY[blocked],
+    busy: busy.has("LecternMembership"), online: !installedApp || ctx.online, admission: remoteAdmission(),
+  });
+  const state = ACTION_CATALOG.LecternMembership.states[control.intent === "Ensure" ? "Absent" : "Present"];
+  const label = {
+    Membership: state.label, Checking: "Checking Lectern", Offline: "Lectern",
+    RetryRead: "retry checking lectern", RetryWrite: "retry",
+  }[control.face];
+  const { choice } = control;
   return {
     kind: "command",
     id: "LecternMembership",
     label,
-    icon: createElement(retry ? Icon.Again : state.icon, { "aria-hidden": true }),
-    disabled: retry ? read.retrying || undefined : disabledReason !== undefined || undefined,
-    disabledReason,
-    waiting: waiting || undefined,
+    icon: createElement(control.face === "RetryRead" ? Icon.Again : state.icon, { "aria-hidden": true }),
+    disabled: choice === null || undefined,
+    disabledReason: control.reason,
+    waiting: control.waiting || undefined,
     onSelect: () => {
-      if (installedApp && !remoteReady()) return;
-      if (retry) { if (!read.retrying) read.refetch(); return; }
-      if (disabledReason !== undefined || (!request && intent === null)) return;
+      if (choice === null || (installedApp && !remoteReady())) return;
+      if (choice.kind === "RetryRead") { read.refetch(); return; }
       run({
         ref: `media:${mediaId}`,
         id: "LecternMembership",
@@ -179,9 +131,9 @@ export function projectLecternAction({
         title,
         confirmation: null,
         tracked: true,
-        execute: () => request
-          ? request.check()
-          : intent === "Ensure"
+        execute: () => choice.kind === "RetryWrite"
+          ? choice.check()
+          : choice.intent === "Ensure"
             ? ctx.lectern.ensure({ mediaId, title })
             : ctx.lectern.remove({ mediaId, title }),
       });
@@ -934,19 +886,23 @@ export function projectDownloadActions({ ref, title, ctx, busy, run, offer }: {
   readonly run: (command: ActionCommand) => void;
   readonly offer: { readonly media_kind: string; readonly blocked: BlockedReason | null } | null;
 }): Extract<ActionDescriptor, { kind: "command" }>[] {
-  const { rows, mutate, available, loading } = ctx.pins;
-  const item = rows?.find(candidate => candidate.ref === ref);
-  if (item === undefined && offer === null) return [];
-  const key: PinKey = item ?? { ref, selection: pinSelection(offer?.media_kind ?? "publication") };
-  const command = (label: string, op: "pin" | "unpin" | "retry_pin", id = "Download", reason?: string): Extract<ActionDescriptor, { kind: "command" }> => {
-    const blocked = busy.has("Download") ? BLOCKED_COPY.Busy : reason;
-    return { kind: "command", id, label, icon: op === "unpin" ? null : <Icon.Download aria-hidden="true" />,
-      tone: op === "unpin" ? "danger" : "default", disabled: blocked !== undefined, disabledReason: blocked,
-      waiting: busy.has("Download"), onSelect: () => run({ ref, id: "Download", label, feedbackLabel: label.toLowerCase(), title,
+  const { mutate } = ctx.pins;
+  const offers = pinOffers({ ...ctx.pins, ref, online: ctx.online, busy: busy.has("Download"),
+    entitlement: offer === null ? null : {
+      selection: pinSelection(offer.media_kind), blocked: offer.blocked === null ? null : BLOCKED_COPY[offer.blocked],
+    },
+  });
+  return offers.map(({ kind, selection, intentId, reason, waiting }, index) => {
+    const label = PIN_LABELS[kind];
+    const op = PIN_OPERATIONS[kind];
+    return { kind: "command", id: index === 0 ? "Download" : "Download.Remove", label,
+      icon: op === "unpin" ? null : <Icon.Download aria-hidden="true" />,
+      tone: op === "unpin" ? "danger" : "default", disabled: reason !== undefined, disabledReason: reason,
+      waiting, onSelect: () => run({ ref, id: "Download", label, feedbackLabel: label.toLowerCase(), title,
         confirmation: null, tracked: true, execute: async () => {
           try {
             if (!mutate) throw new Error("Unsupported");
-            await mutate(op, { ref: key.ref, selection: key.selection }, title, item?.intent_id ?? null);
+            await mutate(op, { ref, selection }, title, intentId);
           } catch (error) {
             if (!ctx.isActive()) return;
             if (error instanceof LocalMutationObservationError) {
@@ -957,14 +913,15 @@ export function projectDownloadActions({ ref, title, ctx, busy, run, offer }: {
           }
         } }),
     };
-  };
-  if (!item) return [command(key.selection === "transcript" ? "download transcript" : "download", "pin", "Download",
-    loading ? BLOCKED_COPY.Loading : !available ? BLOCKED_COPY.UnsupportedOnDevice :
-    offer?.blocked ? BLOCKED_COPY[offer.blocked] : !ctx.online ? BLOCKED_COPY.RequiresOnline : undefined)];
-  const remove = command("remove download", "unpin", item.state === "failed" || item.state === "partial" ? "Download.Remove" : "Download");
-  if (item.state === "failed") return [command(item.manifest_id ? "retry update" : "retry download", "retry_pin"), remove];
-  if (item.state === "partial") return [command("retry missing content", "retry_pin"), remove];
-  if (!item.manifest_id && (item.state === "downloading" || item.state === "queued"))
-    return [command("cancel download", "unpin")];
-  return [remove];
+  });
 }
+
+const PIN_LABELS: Readonly<Record<PinVerb, string>> = {
+  Download: "download",
+  DownloadTranscript: "download transcript",
+  RetryDownload: "retry download",
+  RetryUpdate: "retry update",
+  RetryMissing: "retry missing content",
+  CancelDownload: "cancel download",
+  RemoveDownload: "remove download",
+};

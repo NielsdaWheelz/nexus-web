@@ -1,11 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
-import { suppressPointerReleaseClick } from "./dragGesture";
+import { isPointerClick, suppressPointerReleaseClick } from "./dragGesture";
 import { getInteractionGeneration } from "./overlay";
+import { HOLD_MS, HOLD_SLOP_PX } from "./hold";
 
-const HOLD_MS = 300;
-const HOLD_SLOP_PX = 8;
-
-type HoldOpening = { by: "Hold"; pointer: number } | { by: "Tap" };
+type HoldOpening = { by: "Hold"; pointer: number; contact: Contact } | { by: "Tap"; contact?: Contact };
 type Contact = {
   pointer: number;
   x: number;
@@ -14,32 +12,44 @@ type Contact = {
   began: number;
   generation: number;
 };
+type Track = (element: HTMLElement, phase: "Waiting" | "Held" | "Ended") => void;
 type Press = Contact & (
-  | { kind: "Hold"; timer: ReturnType<typeof setTimeout> | null; run(opening: HoldOpening): void }
+  | { kind: "Hold"; frame: number | null; timer: number | null; run(opening: HoldOpening): void;
+      phase: "Waiting" | "Armed" | "Opened"; track?: Track }
   | { kind: "Tap"; run(): void }
 );
+
+function stopHoldClock(press: Extract<Press, { kind: "Hold" }>) {
+  if (press.frame !== null) cancelAnimationFrame(press.frame);
+  if (press.timer !== null) window.clearTimeout(press.timer);
+}
 
 /** Admit one press to its original control. A timed hold hands off the live pointer. */
 export function usePress({ active, admits, resetOn }: {
   active: boolean;
-  admits(): boolean;
+  admits(element?: HTMLElement): boolean;
   resetOn: string | null;
 }) {
   const pending = useRef<Press | null>(null);
   const touchPress = useRef(false);
   const admission = useRef({ active, admits });
   admission.current = { active, admits };
-  const eligible = useCallback(() => admission.current.active && admission.current.admits(), []);
+  const eligible = useCallback((element?: HTMLElement) => admission.current.active && admission.current.admits(element), []);
   const current = useCallback((press: Contact) =>
-    press.element.isConnected && press.generation === getInteractionGeneration() && eligible(), [eligible]);
+    press.element.isConnected && press.generation === getInteractionGeneration() && eligible(press.element), [eligible]);
   const clear = useCallback(() => {
     const press = pending.current;
     pending.current = null;
-    if (press?.kind === "Hold" && press.timer !== null) clearTimeout(press.timer);
+    if (press?.kind === "Hold") {
+      stopHoldClock(press);
+      press.track?.(press.element, "Ended");
+    }
   }, []);
   const cancel = useCallback(() => {
     // A hold otherwise follows on its native click. Retire that release even if its control leaves.
-    if (pending.current?.kind === "Hold") suppressPointerReleaseClick(pending.current.pointer);
+    if (pending.current?.kind === "Hold" && pending.current.phase === "Waiting") {
+      suppressPointerReleaseClick(pending.current.pointer);
+    }
     clear();
   }, [clear]);
   useLayoutEffect(() => {
@@ -67,16 +77,22 @@ export function usePress({ active, admits, resetOn }: {
         return;
       }
       const held = event.timeStamp - press.began >= HOLD_MS;
-      if (press.kind === "Hold" && held && press.timer !== null) {
-        // The release beat the timer to dispatch. There is no down pointer to hand off.
+      if (press.kind === "Hold" && held && press.frame !== null && press.phase !== "Opened") {
+        // The release beat the completing frame to dispatch. There is no down pointer to hand off.
+        if (press.phase === "Waiting") press.track?.(press.element, "Held");
         cancel();
-        press.run({ by: "Tap" });
+        press.run({ by: "Tap", contact: press });
         return;
       }
       clear();
       if (press.kind === "Tap" && !held) press.run();
     }, options);
     window.addEventListener("pointercancel", cancel, options);
+    window.addEventListener("selectstart", event => {
+      const press = pending.current;
+      if (press?.kind === "Hold" && press.track && event.target instanceof Node && press.element.contains(event.target))
+        event.preventDefault();
+    }, options);
     window.addEventListener("scroll", cancel, options);
     window.addEventListener("blur", cancel, { signal: lifetime.signal });
     return () => { cancel(); lifetime.abort(); };
@@ -84,32 +100,55 @@ export function usePress({ active, admits, resetOn }: {
   useLayoutEffect(() => { cancel(); }, [active, resetOn, cancel]);
 
   function contact(event: PointerEvent<HTMLElement>): Contact | null {
-    if (!event.isPrimary || event.button !== 0 || !eligible()) return null;
+    if (!event.isPrimary || event.button !== 0 || !eligible(event.currentTarget)) return null;
     return { pointer: event.pointerId, x: event.clientX, y: event.clientY, element: event.currentTarget,
       began: event.timeStamp, generation: getInteractionGeneration() };
   }
 
-  const hold = (run: (opening: HoldOpening) => void, { mouse = false }: { mouse?: boolean } = {}) => ({
+  const hold = (run: (opening: HoldOpening) => void, { mouse = false, releaseInPlace = false, track }: {
+    mouse?: boolean; releaseInPlace?: boolean; track?: Track;
+  } = {}) => ({
     onPointerDown(event: PointerEvent<HTMLElement>) {
       const start = contact(event);
       if (!start) return;
-      const timed = event.pointerType === "touch" || mouse && event.pointerType === "mouse";
-      const press: Press = { ...start, kind: "Hold", run, timer: timed ? setTimeout(() => {
-        if (pending.current !== press) return;
-        cancel();
-        if (current(press)) run({ by: "Hold", pointer: press.pointer });
-      }, HOLD_MS) : null };
+      const press: Extract<Press, { kind: "Hold" }> = {
+        ...start, kind: "Hold", run, track, phase: "Waiting", frame: null, timer: null,
+      };
       pending.current = press;
+      press.track?.(press.element, "Waiting");
+      if (event.pointerType !== "touch" && !(mouse && event.pointerType === "mouse")) return;
+
+      const deadline = start.began + HOLD_MS;
+      const finishHold = () => {
+        if (pending.current !== press || press.phase !== "Waiting" || performance.now() < deadline) return;
+        if (!current(press)) { cancel(); return; }
+        stopHoldClock(press);
+        press.track?.(press.element, "Held");
+        if (releaseInPlace || press.track) {
+          suppressPointerReleaseClick(press.pointer);
+          press.phase = releaseInPlace ? "Armed" : "Opened";
+        } else cancel();
+        if (!releaseInPlace) run({ by: "Hold", pointer: press.pointer, contact: press });
+      };
+      // A timer can arrive before a stalled frame; a frame can beat the timer queue.
+      const onFrame = () => {
+        if (performance.now() >= deadline) finishHold();
+        else press.frame = requestAnimationFrame(onFrame);
+      };
+      press.frame = requestAnimationFrame(onFrame);
+      press.timer = window.setTimeout(finishHold, Math.ceil(deadline - performance.now()));
     },
     onContextMenu(event: MouseEvent<HTMLElement>) {
       event.preventDefault();
       event.stopPropagation();
       const press = pending.current;
+      const fromTouch = touchPress.current || event.nativeEvent instanceof globalThis.PointerEvent && event.nativeEvent.pointerType === "touch";
+      if (fromTouch && (releaseInPlace || track)) return;
       cancel();
-      if (!eligible()) return;
-      if (touchPress.current || event.nativeEvent instanceof globalThis.PointerEvent && event.nativeEvent.pointerType === "touch") {
+      if (!eligible(event.currentTarget)) return;
+      if (fromTouch) {
         if (press?.kind === "Hold" && press.element === event.currentTarget && current(press)) {
-          press.run({ by: "Hold", pointer: press.pointer });
+          press.run({ by: "Hold", pointer: press.pointer, contact: press });
         }
       } else run({ by: "Tap" });
     },
@@ -117,7 +156,7 @@ export function usePress({ active, admits, resetOn }: {
       if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat && !event.nativeEvent.isComposing && eligible()) run({ by: "Tap" });
+      if (!event.repeat && !event.nativeEvent.isComposing && eligible(event.currentTarget)) run({ by: "Tap" });
     },
   });
   const tap = (run: (element: HTMLElement) => void) => ({
@@ -128,7 +167,7 @@ export function usePress({ active, admits, resetOn }: {
       suppressPointerReleaseClick(start.pointer);
       pending.current = { ...start, kind: "Tap", run: () => run(start.element) };
     },
-    onClick(event: MouseEvent<HTMLElement>) { if (event.detail === 0 && eligible()) run(event.currentTarget); },
+    onClick(event: MouseEvent<HTMLElement>) { if (!isPointerClick(event.nativeEvent) && eligible(event.currentTarget)) run(event.currentTarget); },
     onContextMenu(event: MouseEvent<HTMLElement>) { event.preventDefault(); },
     onKeyDown(event: KeyboardEvent<HTMLElement>) {
       if ((event.key === "Enter" || event.key === " ") && (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();

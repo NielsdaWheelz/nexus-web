@@ -1,8 +1,14 @@
 import { useLayoutEffect, useRef, type PointerEvent } from "react";
 
+/** A WebView can report a real touch click with detail zero. */
+export function isPointerClick(event: MouseEvent): boolean {
+  return event.detail !== 0 || (event instanceof globalThis.PointerEvent && event.pointerType !== "");
+}
+
 /**
  * Physical release ownership outlives the gesture and its mounted origin.
- * Consume only its matching trusted click or auxiliary click.
+ * A compatibility mousedown from this release must also leave focus where
+ * the choice put it. A fresh physical contact clears the claim first.
  */
 export function suppressPointerReleaseClick(pointerId: number, button = 0): void {
   const controller = new AbortController();
@@ -14,9 +20,12 @@ export function suppressPointerReleaseClick(pointerId: number, button = 0): void
   document.addEventListener("pointerdown", (event) => {
     if (event.isPrimary && (event.button === 0 || event.button === button)) clear();
   }, options);
+  window.addEventListener("mousedown", (event) => {
+    if (event.isTrusted && event.button === button) event.preventDefault();
+  }, options);
   // next's document root runs react capture handlers before later document listeners.
   window.addEventListener(button === 0 ? "click" : "auxclick", (event) => {
-    if (!event.isTrusted || event.detail === 0 || event.button !== button) return;
+    if (!event.isTrusted || !isPointerClick(event) || event.button !== button) return;
     if (event instanceof PointerEvent && event.pointerId !== pointerId) return;
     event.preventDefault();
     event.stopImmediatePropagation();
