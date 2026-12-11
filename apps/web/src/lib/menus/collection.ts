@@ -3,9 +3,10 @@ import type { ReviewOverlay } from "@/lib/actions/ResourceActionsProvider";
 import type { CollectionTarget } from "@/lib/consumption/api";
 import type { VerbId } from "./catalog";
 import type { ResourceIntent } from "./perform/command";
-import type { AddRow, Device } from "./verbs";
+import type { Device } from "./device";
+import type { AddRow } from "./verbs";
 
-export function busyReason({ busy }: Pick<Device, "busy">, action: ActionId, reason: string | undefined) {
+export function busyReason(busy: ReadonlySet<ActionId>, action: ActionId, reason: string | undefined) {
   return busy.has(action) ? "in progress." : reason;
 }
 

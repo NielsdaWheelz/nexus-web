@@ -8,9 +8,10 @@ import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 import { highlightSourceHref, localResourceHref, routeFor } from "@/lib/resources/localResource";
 import type { WorkspacePaneEntry } from "@/lib/workspace/targetActivation";
 import { VERBS, type VerbId } from "./catalog";
-import { resourceRows } from "./collection";
+import { busyReason, resourceRows } from "./collection";
+import type { Device } from "./device";
 import type { HereChoice } from "./subject";
-import type { AddRow, BlockRow, Device } from "./verbs";
+import type { AddRow, BlockRow } from "./verbs";
 
 export type AuthoredResource = ResourceProjection & { readonly kind: "note" | "page" | "highlight"; readonly authored_by_viewer: true; readonly visible: true };
 export type AuthoredEditorBinding = Readonly<{ kind: "EditPageTitle" | "EditHighlightAnnotation"; open: HereChoice["run"] }>;
@@ -58,8 +59,9 @@ export function authoredChoices(thing: AuthoredThing, title: string, device: Dev
   const { ref, work } = record;
   const id = parseResourceRef(ref)?.id;
   if (id === undefined) return;
+  const busy = device.busy(ref);
   const offer = (verb: VerbId, act: AuthoredAct, reason?: string) => add(verb, { kind: "Authored", ref, title, ...act }, reason);
-  const blocked = (id: ActionId, reason?: string) => device.busy.has(id) ? "in progress." : pending ? authoredPending : reason;
+  const blocked = (id: ActionId, reason?: string) => busyReason(busy, id, pending ? authoredPending : reason);
   const resource = "kind" in record ? record : null;
   const href = resource ? localResourceHref(resource) : routeFor(ref);
   const edit = (verb: VerbId, entry: AuthoredEditor, destination = href) => {
@@ -99,7 +101,7 @@ export function authoredChoices(thing: AuthoredThing, title: string, device: Dev
   for (const [kind, verb, id] of createWork)
     if (designation?.kind !== kind) designate(verb, id, { kind, enabled: true }, conversion);
   if (work?.designation.kind === "todo" && work.designation.enabled) {
-    const reason = device.busy.has(todoAction.DueDate) ? "in progress." : blocked(todoAction.Status);
+    const reason = busy.has(todoAction.DueDate) ? "in progress." : blocked(todoAction.Status);
     for (const value of [
       { kind: "Status", lifecycle: work.lifecycle ?? { state: "backlog", completed_on: null } },
       { kind: "DueDate", date: work.due_date },

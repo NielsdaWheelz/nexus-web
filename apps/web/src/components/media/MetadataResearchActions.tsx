@@ -5,7 +5,7 @@ import { useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
 import { useTransportVerbs } from "@/components/feedback/stage";
 import { Fact, Failed, VerbControl } from "@/components/feedback/Fact";
 import { sentence } from "@/components/feedback/stage";
-import { deviceFor } from "@/components/menus/MenuHost";
+import { deviceFor } from "@/lib/menus/device";
 import Button from "@/components/ui/Button";
 import { BLOCKED_COPY } from "@/lib/actions/command";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
@@ -53,7 +53,7 @@ export default function MetadataResearchActions({
   const { ctx, run } = useActionRuntime();
   const reasonId = useId();
   const admissions = useMediaAdmissions();
-  const pending = admissions.pending("MetadataResearch", mediaId);
+  const pending = admissions.readPending()("MetadataResearch", mediaId);
   const feedback = useOutcome();
   const resendFeedback = useResendFeedback();
   const ref = `media:${mediaId}`;
@@ -119,7 +119,7 @@ function SourceRemedy({ mediaId }: { readonly mediaId: string }) {
     : <Fact line={TRANSPORT_LINES[heldBack].read("source actions")} verbs={transportVerbs(heldBack) ?? undefined} />;
   const thing = { kind: "Media", summary, href: `/media/${mediaId}`, playbackSource: null, knownDescriptor: null } as const;
   const menu = verbs({ head: { title: summary.title }, thing, here: [], open: null, link: null, revalidate: summaries.retry },
-    deviceFor(runtime, thing, activity));
+    deviceFor(runtime, activity));
   const remedy = menu?.rows.find(row => row.kind === "Act" &&
     (row.verb === "RefreshSource" || row.verb === "RetrySource" || row.verb === "RepairSource"));
   if (remedy?.kind !== "Act") return null;

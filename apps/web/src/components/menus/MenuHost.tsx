@@ -3,19 +3,14 @@
 import { createContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import MobileSheet from "@/components/ui/MobileSheet";
-import { busyActionIds, useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
-import { admissionReason } from "@/lib/actions/command";
-import { isStaleBuild } from "@/lib/api/client";
-import { lecternControl, lecternMembershipIntent } from "@/lib/lectern/lectern";
-import { externalMediaId } from "@/lib/menus/external";
+import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
+import { deviceFor } from "@/lib/menus/device";
 import { openGesture, step, type Gesture, type GestureEvent, type Start } from "@/lib/menus/machine";
 import { runChoice } from "@/lib/menus/perform";
 import type { Run } from "@/lib/menus/perform/command";
-import { feedRef, type MenuOrigin, type Subject, type Thing } from "@/lib/menus/subject";
-import { verbs, type Device, type Menu as MenuData } from "@/lib/menus/verbs";
+import type { MenuOrigin, Subject } from "@/lib/menus/subject";
+import { verbs, type Menu as MenuData } from "@/lib/menus/verbs";
 import { useMobileChromeHold } from "@/lib/mobileShell/chrome";
-import { remoteAdmission } from "@/lib/native/admission";
-import { playbackPhaseFor, queueBlock } from "@/lib/player/playerRuntime";
 import { getBrowserViewportKind } from "@/lib/renderEnvironment/provider";
 import { suppressPointerReleaseClick } from "@/lib/ui/dragGesture";
 import { getModalForTarget, interactionOwnedElsewhere, onOverlayStack, OverlayContext, subscribeOverlayStack, useOverlay, useOverlayContainer, type Layer } from "@/lib/ui/overlay";
@@ -52,31 +47,6 @@ type Router = {
   hold: ReturnType<typeof usePress>["hold"];
 };
 export const MenuContext = createContext<Router | null>(null);
-
-const playbackVerb = { Idle: "Play", Playing: "Pause", Buffering: "Pause", Ended: "Replay", Paused: "Resume" } as const;
-
-export function deviceFor({ ctx, busy }: ReturnType<typeof useActionRuntime>, thing: Thing, activity = busy.keys()): Device {
-  const id = thing.kind === "Media" ? thing.summary.media_id : thing.kind === "External" ? externalMediaId(thing) ?? "" : "";
-  const ref = thing.kind === "Feed" || thing.kind === "FeedRead" ? feedRef(thing.feed)
-    : thing.kind === "Library" ? `library:${thing.library.id}`
-    : thing.kind === "Message" || thing.kind === "Capture" ? thing.ref
-    : thing.kind === "Authored" ? thing.record.ref
-    : thing.kind === "External" && id === "" ? `external:${thing.media.target}` : `media:${id}`;
-  const keys = busyActionIds(activity, ref);
-  const { state, queue } = ctx.player;
-  const { read, revision, collectionPending, itemsById, receipts } = ctx.lectern;
-  const lectern = lecternControl({ read, revision, pending: ctx.lectern.pending.get(id), collectionPending,
-    intent: lecternMembershipIntent(read, receipts.get(id), itemsById.has(id)),
-    blocked: null, busy: keys.has("LecternMembership"), online: ctx.online, admission: remoteAdmission() });
-  const refresh = ctx.admissions.pending("SourceRefresh", id);
-  return {
-    online: ctx.online, admissionReason: ctx.online ? undefined : admissionReason(), busy: keys, undo: ctx.consumptionUndoItems,
-    playback: playbackVerb[playbackPhaseFor(ctx.player, id)],
-    queue: queue.header, queueReason: queueBlock(queue, state, "Queue")?.reason,
-    lectern,
-    pins: ctx.pins, refresh, staleRefresh: !!refresh && isStaleBuild(refresh.error), canReload: ctx.remedy === "Reload",
-  };
-}
 
 const hitControl = ({ clientX, clientY }: PointerEvent) => menuControl(document.elementFromPoint(clientX, clientY));
 
@@ -175,7 +145,7 @@ export function MenuHost({ children }: { readonly children: ReactNode }) {
         const built = source.build();
         if (!built) return;
         const [menu, refresh] = "thing" in built
-          ? [verbs(built, deviceFor(latest.current, built.thing)), built.revalidate] as const
+          ? [verbs(built, deviceFor(latest.current)), built.revalidate] as const
           : [built, () => {}] as const;
         if (!menu) return;
         remnant?.remove();

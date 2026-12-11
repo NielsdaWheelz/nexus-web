@@ -1,7 +1,8 @@
 import type { FeedTarget } from "@/lib/feeds/api";
 import { busyReason, collectionRows, documentCollectionWords, resourceRows, undoRows } from "./collection";
+import type { Device } from "./device";
 import { feedRef, type DiscoveryThing, type FeedReadThing, type FeedThing, type UnresolvedFeedFacts } from "./subject";
-import type { AddRow, Device } from "./verbs";
+import type { AddRow } from "./verbs";
 
 export type FeedChoice = { readonly kind: "Feed"; readonly retry: () => void };
 
@@ -86,6 +87,6 @@ export function feedChoices(thing: FeedThing | FeedReadThing | DiscoveryThing, d
     review("PlaybackDefaults", { kind: "PodcastSettings", podcastId: id }, remote);
   }
   links(verbs.website_url, verbs.feed_url);
-  choose(word.refresh, { act: "RefreshFeed", feedId: id, fact: word.checking }, busyReason(device, "RefreshFeed", remote));
+  choose(word.refresh, { act: "RefreshFeed", feedId: id, fact: word.checking }, busyReason(device.busy(ref), "RefreshFeed", remote));
   if (verbs.has_entries) review(word.remove, { kind: "RemoveFeedItems", feedId: id, feedKind: kind, title }, remote);
 }

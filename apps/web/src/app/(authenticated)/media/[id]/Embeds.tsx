@@ -202,7 +202,7 @@ function PostSaveAction({ post, captureId, hostMediaId, state }: {
   readonly state: PostSaveStates;
 }) {
   const admissions = useMediaAdmissions();
-  const pending = admissions.pending("XPostSave", captureId);
+  const pending = admissions.readPending()("XPostSave", captureId);
   const [preparing, setPreparing] = useState(false);
   const preparingNow = useRef(false);
   const { fail, say } = useOutcome();

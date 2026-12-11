@@ -1,13 +1,10 @@
-import type { ActionContext } from "@/lib/actions/ResourceActionsProvider";
 import type { Schema } from "@/lib/api/wire";
-import type { ActionId } from "@/lib/actions/command";
-import type { LecternControl } from "@/lib/lectern/lectern";
 import type { ItemLinkSource } from "@/lib/resourceGraph/links";
 import { pinOffers, pinSelection, type PinRef } from "@/lib/offline/pins";
-import type { QueueHeader } from "@/lib/player/queue";
 import { authoredChoices, type AuthoredChoice } from "./authored";
 import { busyReason, resourceRows, undoRows } from "./collection";
 import { SLOTS, verbDefinition, type Ask, type Slot, type VerbId } from "./catalog";
+import type { Device } from "./device";
 import { externalChoices, type ExternalChoice } from "./external";
 import { feedChoices, type FeedChoice } from "./feed";
 import { lecternRow } from "./lectern";
@@ -30,20 +27,6 @@ export type Row = RowBase & (
 
 type LiveLine = Readonly<{ read: () => string; subscribe: (changed: () => void) => () => void }>;
 export type Menu = Readonly<{ head: MenuHead; rows: readonly [Row, ...Row[]]; line?: LiveLine }>;
-export type Device = Readonly<{
-  online: boolean;
-  admissionReason: string | undefined;
-  busy: ReadonlySet<ActionId>;
-  undo: ActionContext["consumptionUndoItems"];
-  playback: "Play" | "Pause" | "Resume" | "Replay";
-  queue: Pick<QueueHeader, "queue_id" | "revision"> | null;
-  queueReason: string | undefined;
-  lectern: LecternControl;
-  pins: Pick<ActionContext["pins"], "rows" | "loading" | "available">;
-  refresh: ReturnType<ActionContext["admissions"]["pending"]>;
-  staleRefresh: boolean;
-  canReload: boolean;
-}>;
 
 export type AddRow = (verb: VerbId, choice: Choice, reason?: string, key?: string, word?: string) => void;
 export type BlockRow = (verb: VerbId, reason: string, key?: string, word?: string) => void;
@@ -97,13 +80,13 @@ export function verbs(subject: Subject, device: Device): Menu | null {
   switch (thing.kind) {
     case "Media": mediaChoices(thing, device, add, block); break;
     case "Library": libraryChoices(thing, device, add); break;
-    case "Capture": addPins(thing.ref, subject.head.title, device, { selection: "publication", blocked: null }, add); break;
+    case "Capture": addPins(thing.ref, subject.head.title, device, device.busy(thing.ref), { selection: "publication", blocked: null }, add); break;
     case "Message": {
       const { ref, turn } = thing;
       const { title } = subject.head;
       if (turn.can_retry) add("RetryAnswer", { kind: "Resource", act: "RetryTurn", ref, title, questionId: turn.user_message_id }, device.admissionReason);
       if (turn.can_delete) add("DeleteTurn", { kind: "Resource", act: "DeleteTurn", ref, title, runId: turn.run_id },
-        busyReason(device, "DeleteTurn", device.admissionReason));
+        busyReason(device.busy(ref), "DeleteTurn", device.admissionReason));
       break;
     }
     case "External": externalChoices(thing, device, add, block); break;
@@ -136,7 +119,7 @@ const refreshBlock = {
   TemporarilyUnavailable: "available once this source finishes processing.",
 };
 
-function addPins(ref: PinRef, title: string, { online, busy, pins }: Device,
+function addPins(ref: PinRef, title: string, { online, pins }: Device, busy: ReturnType<Device["busy"]>,
   entitlement: Parameters<typeof pinOffers>[0]["entitlement"], add: AddRow) {
   for (const offer of pinOffers({ ref, ...pins, online, busy: busy.has("Download"), entitlement }))
     add(offer.kind, { kind: "Resource", act: "Pin", ref, title, offer }, offer.reason);
@@ -144,25 +127,27 @@ function addPins(ref: PinRef, title: string, { online, busy, pins }: Device,
 
 function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: BlockRow) {
   const { summary } = thing;
-  const { online, playback, queue } = device;
+  const id = summary.media_id;
+  const ref = `media:${id}` as const;
+  const busy = device.busy(ref);
+  const { playback, queue, queueReason, refresh, staleRefresh, canReload } = device.media(id);
   const facts = summary.verbs;
   const episode = summary.media_kind === "podcast_episode";
-  const remote = online ? undefined : offline;
+  const remote = device.online ? undefined : offline;
   const control = (intent: MediaIntent, reason?: string) => add(intent.verb, { kind: "Media", thing, ...intent }, reason);
-  const id = summary.media_id;
-  const { choose: resource, review, chatAndShare } = resourceRows(add, `media:${id}`, summary.title);
-  const playbackReason = busyReason(device, "Playback", undefined);
+  const { choose: resource, review, chatAndShare } = resourceRows(add, ref, summary.title);
+  const playbackReason = busyReason(busy, "Playback", undefined);
   const play = () => control({ verb: playback }, playbackReason);
   if (summary.can_play) {
     play();
     if (thing.playbackSource) control({ verb: "PlayFromHere", source: thing.playbackSource }, playbackReason);
-    control({ verb: "PlayNext", queue }, device.queueReason);
-    control({ verb: "AddToQueue", queue }, device.queueReason);
+    control({ verb: "PlayNext", queue }, queueReason);
+    control({ verb: "AddToQueue", queue }, queueReason);
   } else if (playback !== "Play") play();
   if (facts.transcript) {
     const rows = {
       not_requested: { verb: "Transcribe", reason: remote },
-      failed_provider: { verb: "RetryTranscript", reason: busyReason(device, "Transcript", remote) },
+      failed_provider: { verb: "RetryTranscript", reason: busyReason(busy, "Transcript", remote) },
       queued: { verb: "OpenTranscript", reason: "transcript queued." },
       running: { verb: "OpenTranscript", reason: "transcribing." },
       unavailable: { verb: "OpenTranscript", reason: "no transcript is available." },
@@ -176,24 +161,24 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
   }
 
   const progress = episode ? episodeProgress : documentProgress;
-  control({ verb: progress.mark[summary.consumption.state] }, busyReason(device, "Consumption", remote));
-  undoRows(device, `media:${id}`, progress.undo, resource, remote);
-  lecternRow(device.lectern, (verb, control) => resource(verb, { act: "Lectern", id, control }), block);
+  control({ verb: progress.mark[summary.consumption.state] }, busyReason(busy, "Consumption", remote));
+  undoRows(device, ref, progress.undo, resource, remote);
+  lecternRow(device.lectern(id, busy.has("LecternMembership")), (verb, control) => resource(verb, { act: "Lectern", id, control }), block);
   resource("Libraries", { act: "MediaLibraries", id }, remote);
-  if (facts.feed_entry === "NotInAll" && episode) control({ verb: "AddToAll" }, busyReason(device, "AddEpisodeToAll", remote));
+  if (facts.feed_entry === "NotInAll" && episode) control({ verb: "AddToAll" }, busyReason(busy, "AddEpisodeToAll", remote));
 
-  addPins(`media:${id}`, summary.title, device, facts.downloadable ? { selection: pinSelection(summary.media_kind), blocked: null } : null, add);
+  addPins(ref, summary.title, device, busy, facts.downloadable ? { selection: pinSelection(summary.media_kind), blocked: null } : null, add);
 
   chatAndShare(remote);
   review("Metadata", { kind: "Metadata", subject: { kind: "Media", mediaId: id, jobId: null } }, remote);
   if (facts.source_url) resource("OpenSource", { act: "OpenLink", id: "OpenSource", href: facts.source_url,
     invalid: "couldn’t open this source." });
   if (facts.has_file) control({ verb: "DownloadOriginal" }, remote);
-  if (device.refresh) {
-    if (device.staleRefresh)
-      control({ verb: "RefreshSource", refresh: { kind: "Reload" } }, device.canReload ? undefined : "update nexus to continue.");
-    else control({ verb: "RefreshSource", refresh: { kind: "Retry", pending: device.refresh } },
-      device.refresh.kind === "sending" ? "already sending." : remote);
+  if (refresh) {
+    if (staleRefresh)
+      control({ verb: "RefreshSource", refresh: { kind: "Reload" } }, canReload ? undefined : "update nexus to continue.");
+    else control({ verb: "RefreshSource", refresh: { kind: "Retry", pending: refresh } },
+      refresh.kind === "sending" ? "already sending." : remote);
   } else if (facts.refresh?.kind === "Admitted") {
     control({ verb: "RefreshSource", refresh: { kind: "Admit", attemptId: facts.refresh.expected_attempt_id } }, remote);
   } else if (facts.refresh?.kind === "Blocked") {
@@ -201,10 +186,10 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
   }
   for (const recovery of facts.recovery) {
     const { offer } = recovery;
-    control({ verb: offer.kind, offer }, recovery.blocked ? ownerOnly : busyReason(device, offer.kind, remote));
+    control({ verb: offer.kind, offer }, recovery.blocked ? ownerOnly : busyReason(busy, offer.kind, remote));
   }
-  if (facts.progress_resettable) control({ verb: "ResetProgress" }, busyReason(device, "ResetProgress", remote));
+  if (facts.progress_resettable) control({ verb: "ResetProgress" }, busyReason(busy, "ResetProgress", remote));
   if (facts.feed_entry === "InAll")
     review("RemoveFromAll", { kind: "RemoveFeedEntry", mediaId: id, title: summary.title }, remote);
-  if (facts.feed_entry === "None") control({ verb: "RemoveFromNexus" }, facts.can_delete ? busyReason(device, "RemoveMedia", remote) : "only its owner can remove it.");
+  if (facts.feed_entry === "None") control({ verb: "RemoveFromNexus" }, facts.can_delete ? busyReason(busy, "RemoveMedia", remote) : "only its owner can remove it.");
 }

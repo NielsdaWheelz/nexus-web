@@ -3,8 +3,8 @@ import type { ActionContext } from "@/lib/actions/ResourceActionsProvider";
 import type { LecternChoice } from "@/lib/lectern/lectern";
 import type { MediaSubject } from "@/lib/media/mediaSummary";
 import type { VerbId } from "./catalog";
+import type { Device } from "./device";
 import { lecternRow } from "./lectern";
-import type { Device } from "./verbs";
 
 type Owner = ActionContext["mediaContinuations"];
 type External = Extract<MediaSubject, { kind: "External" }>;
@@ -48,7 +48,8 @@ export function externalChoices(thing: ExternalThing, device: Device,
       remote ?? (failure.unknown && failure.busy ? "in progress." : undefined));
     return true;
   };
-  if (id !== null) lecternRow(device.lectern, (verb, control) => choose(verb, { act: "Lectern", id, control }), block);
+  if (id !== null) lecternRow(device.lectern(id, device.busy(`media:${id}`).has("LecternMembership")),
+    (verb, control) => choose(verb, { act: "Lectern", id, control }), block);
   else if (!addRecovery("Lectern"))
     choose("AddToLectern", { act: "Lectern", id, control: { kind: "Set", intent: "Ensure" } }, remote ?? held);
   if (!addRecovery("Library"))

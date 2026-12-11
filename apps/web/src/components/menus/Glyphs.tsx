@@ -5,10 +5,10 @@ import FeedSubscriptionIcon from "@/components/feeds/FeedSubscriptionIcon";
 import Button from "@/components/ui/Button";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { verbDefinition, type VerbId } from "@/lib/menus/catalog";
+import { deviceFor } from "@/lib/menus/device";
 import type { Subject } from "@/lib/menus/subject";
 import { verbs } from "@/lib/menus/verbs";
 import { runChoice } from "@/lib/menus/perform";
-import { deviceFor } from "./MenuHost";
 
 const playback = ["Play", "Pause", "Resume", "Replay"] as const;
 const lectern = ["AddToLectern", "RemoveFromLectern", "CheckLectern", "RetryLectern"] as const;
@@ -32,7 +32,7 @@ export default function Glyphs({ subject, show, returnFocus }: {
   const runtime = useActionRuntime();
   const { busy } = runtime;
   const activity = useSyncExternalStore(busy.subscribe, busy.keys, busy.keys);
-  const menu = verbs(subject, deviceFor(runtime, subject.thing, activity));
+  const menu = verbs(subject, deviceFor(runtime, activity));
   return menu?.rows.map(row => {
     if (!show.includes(row.verb)) return null;
     const { glyph: Glyph, popup } = verbDefinition(row.verb);

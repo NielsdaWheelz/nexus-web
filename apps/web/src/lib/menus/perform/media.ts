@@ -22,7 +22,7 @@ type Operands = { [V in QueueVerb]: { readonly queue: Pick<QueueHeader, "queue_i
     PlayFromHere: { readonly source: NonNullable<MediaThing["playbackSource"]> };
     RefreshSource: {
       readonly refresh: { readonly kind: "Admit"; readonly attemptId: string }
-        | { readonly kind: "Retry"; readonly pending: NonNullable<ReturnType<ActionContext["admissions"]["pending"]>> }
+        | { readonly kind: "Retry"; readonly pending: Parameters<ActionContext["admissions"]["retry"]>[0] }
         | { readonly kind: "Reload" };
     };
   };

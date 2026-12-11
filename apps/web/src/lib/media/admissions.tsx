@@ -237,8 +237,11 @@ function createAdmissions(accountId: string, guard: WorkGuard, stage: Stage) {
         publish();
       };
     },
-    pending: (kind: AdmissionIntent["kind"], id: string) =>
-      snapshot.find(entry => entry.intent.kind === kind && subjectId(entry.intent) === id) ?? null,
+    readPending() {
+      const observed = snapshot;
+      return (kind: AdmissionIntent["kind"], id: string) =>
+        observed.find(entry => entry.intent.kind === kind && subjectId(entry.intent) === id) ?? null;
+    },
     admit(original: AdmissionIntent): Promise<AdmissionResult> {
       const scope = lifetime;
       if (scope === null || !live(scope)) return Promise.resolve({ kind: "OwnerGone" });
@@ -293,7 +296,7 @@ function useOwner() {
 export function useMediaAdmissions() {
   const owner = useOwner();
   useSyncExternalStore(owner.subscribe, owner.getSnapshot, () => EMPTY);
-  return { admit: owner.admit, retry: owner.retry, pending: owner.pending };
+  return { admit: owner.admit, retry: owner.retry, readPending: owner.readPending };
 }
 
 /** Each unconfirmed attempt holds one slip until it is accepted or its guarded owner leaves, even after its
