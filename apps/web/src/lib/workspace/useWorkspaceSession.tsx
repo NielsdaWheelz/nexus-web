@@ -11,7 +11,7 @@ import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import { remoteGeneration, remoteReady, subscribeAdmission } from "@/lib/native/admission";
 import { useDeviceWorkspace } from "@/lib/native/workspaceContext";
 import { useDeviceWorkspaceSave } from "@/lib/native/workspaceSave";
-import { saveBrowserWorkspace } from "@/lib/authored/binding";
+import { rememberWorkspaceReload, saveBrowserWorkspace, type BrowserWorkspaceSession } from "@/lib/authored/binding";
 import type { WorkspaceState } from "./model";
 import type { WorkspaceStore } from "./store";
 import { watchWorkspaceSaves } from "./saveEvents";
@@ -33,7 +33,7 @@ function latestWrite<T>(write: (request: T) => Promise<void>) {
   };
 }
 
-export function useWorkspaceSession(store: WorkspaceStore, browserLifetime: string | undefined) {
+export function useWorkspaceSession(store: WorkspaceStore, browser: BrowserWorkspaceSession | undefined) {
   const account = useAuthenticatedAccount();
   const local = useDeviceWorkspace();
   const nativeFailure = useDeviceWorkspaceSave(store, local);
@@ -43,7 +43,10 @@ export function useWorkspaceSession(store: WorkspaceStore, browserLifetime: stri
   useEffect(() => {
     let live = true;
     // Hosted snapshots become eligible after their local commit; the installed app owns its binding separately.
-    let admitted: WorkspaceState | null = null;
+    let admitted = browser?.admitted ?? null;
+    let stamp = browser?.stamp ?? null;
+    let saving: string | null = null;
+    let departure: { workspace: WorkspaceState; stamp: string } | null = null;
     let generation = remoteGeneration();
     let settled: { state: WorkspaceState; generation: number } | null = null;
     const mirror = latestWrite(async (request: { state: WorkspaceState; generation: number }) => {
@@ -58,23 +61,36 @@ export function useWorkspaceSession(store: WorkspaceStore, browserLifetime: stri
     });
     const save = latestWrite(async (pressed: boolean) => {
       if (!live) return;
-      const state = store.value().state;
-      if (browserLifetime !== undefined && admitted !== state) {
+      const state = departure?.workspace ?? store.value().state;
+      if (browser !== undefined && admitted !== state) {
+        const next = departure?.stamp ?? crypto.randomUUID();
+        const base = stamp;
+        saving = next;
         setFailure(previous => previous ? { ...previous, busy: true } : null);
-        try { await saveBrowserWorkspace(account.accountId, browserLifetime, state); }
+        try {
+          if (!await saveBrowserWorkspace(account.accountId, browser.lifetime, { workspace: state, stamp: next },
+            () => departure === null ? undefined : base)) return;
+          stamp = next;
+        }
         catch {
           if (!live) return;
           setFailure(previous => ({ retry: () => events.flush(true), busy: false,
             attempt: previous === null ? 0 : pressed ? previous.attempt + 1 : previous.attempt }));
           return;
-        }
+        } finally { saving = null; }
         if (!live) return;
       }
       admitted = state;
       setFailure(null);
       void mirror({ state, generation });
     });
-    const events = watchWorkspaceSaves(store, true, save);
+    const events = watchWorkspaceSaves(store, true, save, browser === undefined ? undefined : () => {
+      const workspace = store.value().state;
+      departure = { workspace, stamp: crypto.randomUUID() };
+      const pane = workspace.panes.find(pane => pane.id === workspace.active_primary_pane_id);
+      if (workspace === admitted || pane?.current_visit.href !== location.pathname + location.search + location.hash) return;
+      rememberWorkspaceReload({ ...departure, href: location.href, accountId: account.accountId, lifetime: browser.lifetime, base: stamp, saving });
+    });
     const unsubscribe = subscribeAdmission(() => {
       const current = remoteGeneration();
       if (generation === current) return;
@@ -82,7 +98,7 @@ export function useWorkspaceSession(store: WorkspaceStore, browserLifetime: stri
       events.flush();
     });
     return () => { live = false; events.close(); unsubscribe(); };
-  }, [account.accountId, browserLifetime, store]);
+  }, [account.accountId, browser, store]);
   return <>{nativeFailure}{failure ? <Hold id="workspace-session" attempt={failure.attempt}
     line={{ fact: "workspace changes aren’t saved on this device.", reason: "this tab still has them." }}
     verbs={[{ label: "retry", commandKey: "retry workspace save", run: failure.retry, busy: failure.busy }]} /> : null}</>;

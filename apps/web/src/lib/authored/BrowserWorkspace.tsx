@@ -16,7 +16,7 @@ import { startLibraryView } from "@/lib/libraries/entryRead";
 import { startNoteView } from "./noteView";
 import { SelectedReadPlacementContext, createSelectedReadPlacement } from "@/lib/workspace/selectedReadPlacement";
 import BrowserEarlyRead, { type EarlyRead } from "./BrowserEarlyRead";
-import { browserAccountTransition, browserReplicaAbsent, browserSettingsRefreshLock, readBrowserAdmission, saveBrowserSettings, writeBrowserBinding, type BrowserBinding } from "./binding";
+import { browserAccountTransition, browserReplicaAbsent, browserSettingsRefreshLock, readBrowserAdmission, saveBrowserSettings, writeBrowserBinding, type BrowserBinding, type BrowserWorkspaceSession } from "./binding";
 import { watchBrowserRetirement, type BrowserRetirementNotice } from "./binding";
 import type { BrowserRetirementPending } from "./signOut";
 import styles from "./browserWorkspace.module.css";
@@ -36,7 +36,7 @@ type EntryState =
   | { kind: "retiring"; pending: BrowserRetirementPending | null; error?: unknown }
   | { kind: "unavailable"; error: unknown }
   | { kind: "first_read"; early: EarlyRead; failed?: boolean }
-  | { kind: "open"; early: EarlyRead | null; binding: BrowserBinding; lifetime: string | null; locationFailure: LocationFailure; bootHref: string | null; cardsPacingPending: boolean; selected: SelectedEntry | null };
+  | { kind: "open"; early: EarlyRead | null; binding: BrowserBinding; browser: BrowserWorkspaceSession | undefined; locationFailure: LocationFailure; bootHref: string | null; cardsPacingPending: boolean; selected: SelectedEntry | null };
 
 function storageUnavailable(error: unknown) {
   if (!("indexedDB" in globalThis)) return true;
@@ -141,7 +141,9 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
     window.addEventListener("pagehide", cover);
     window.addEventListener("pageshow", resume);
     document.addEventListener("visibilitychange", visibility);
-    const open = async (binding: BrowserBinding, lifetime: string | null, selected: SelectedEntry | null = null, early: EarlyRead | null = null, restored = true) => {
+    const open = async (binding: BrowserBinding, lifetime: string | null, {
+      selected = null, early = null, restored = true, recovered = false,
+    }: { selected?: SelectedEntry | null; early?: EarlyRead | null; restored?: boolean; recovered?: boolean } = {}) => {
       const { enterWorkspace, parseNexusOpenUrl } = await loadShell();
       launch.checkRoute();
       const url = new URL(location.href);
@@ -158,7 +160,9 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       if (opened === null && selected === null) { releaseAccount(); releaseAccount = bindApiAccount(binding.account.account_id); }
       opened = { accountId: binding.account.account_id, lifetime };
       const cardsPacingPending = restored && lifetime !== null && navigator.onLine && navigator.locks !== undefined;
-      setState({ kind: "open", early, binding: { ...binding, workspace: enterWorkspace(binding.workspace, null, href) }, lifetime, locationFailure, bootHref: href, selected, cardsPacingPending });
+      const browser = lifetime === null ? undefined : { lifetime, stamp: binding.workspaceStamp ?? null, admitted: recovered ? binding.workspace : null };
+      const workspace = recovered ? binding.workspace : enterWorkspace(binding.workspace, null, href);
+      setState({ kind: "open", early, binding: { ...binding, workspace }, browser, locationFailure, bootHref: href, selected, cardsPacingPending });
       if (cardsPacingPending) {
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(5_000)]);
         void navigator.locks.request(browserSettingsRefreshLock, { signal: deadline }, async () => {
@@ -169,7 +173,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
           return cards_new_per_day;
         }).catch(() => binding.account.cards_new_per_day).then(cards_new_per_day => {
           if (signal.aborted) return;
-          setState(current => current.kind === "open" && current.lifetime === lifetime
+          setState(current => current.kind === "open" && current.browser?.lifetime === lifetime
             ? { ...current, cardsPacingPending: false, binding: { ...current.binding, account: { ...current.binding.account, cards_new_per_day } } }
             : current);
         });
@@ -228,7 +232,7 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
           if (storageUnavailable(error)) return null;
           throw error;
         }) : null;
-        await open(binding, lifetime, selected, early, false);
+        await open(binding, lifetime, { selected, early, restored: false });
       };
       if (selected !== null && (!local || await browserReplicaAbsent(identity.user_id))) {
         present(selected, identity.user_id, null, local, finish);
@@ -249,15 +253,16 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       }
       if (admission.kind === "bound") {
         const { account, workspace } = admission.binding;
+        const recovered = admission.recoveredWorkspace;
         const held = workspace.panes.find(pane => pane.id === workspace.active_primary_pane_id);
         const match = selectedRoute(location.pathname === "/" ? held?.current_visit.href ?? "/" : location.href);
         if (match !== null && navigator.onLine && await browserReplicaAbsent(account.account_id)) {
           signal.throwIfAborted();
           releaseAccount = bindApiAccount(account.account_id);
           const selected = select(account.account_id, match);
-          return present(selected, account.account_id, admission.lifetime, true, early => open(admission.binding, admission.lifetime, selected, early));
+          return present(selected, account.account_id, admission.lifetime, true, early => open(admission.binding, admission.lifetime, { selected, early, recovered }));
         }
-        return open(admission.binding, admission.lifetime);
+        return open(admission.binding, admission.lifetime, { recovered });
       }
       if (admission.kind === "enter") await enter(admission.identity, admission.signIn, admission.local, admission.selected);
     })().catch(fail);
@@ -280,8 +285,8 @@ export default function BrowserWorkspace({ renderEnvironment }: { renderEnvironm
       {early !== null ? <BrowserEarlyRead early={early} /> : null}
       {state.kind === "first_read" && state.failed ? <EntryNotice fact="couldn’t open the rest of your workspace." actions={[{ label: "retry", run: state.early.proceed }]} /> : null}
       {state.kind === "open" ? <Suspense fallback={early ? null : <EntryNotice fact="opening workspace…" />}>
-        <AuthenticatedShell key={state.lifetime ?? state.binding.account.account_id}
-          binding={state.binding} lifetime={state.lifetime} note={state.selected?.note ?? null} libraries={state.selected?.libraries ?? null}
+        <AuthenticatedShell key={state.browser?.lifetime ?? state.binding.account.account_id}
+          binding={state.binding} browser={state.browser} note={state.selected?.note ?? null} libraries={state.selected?.libraries ?? null}
           renderEnvironment={renderEnvironment} cardsPacingPending={state.cardsPacingPending} locationFailure={state.locationFailure} bootHref={state.bootHref} />
       </Suspense> : null}
     </SelectedReadPlacementContext>;

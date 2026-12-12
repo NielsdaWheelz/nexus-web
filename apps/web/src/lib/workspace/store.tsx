@@ -61,6 +61,7 @@ import {
   type WorkspaceTargetDisposition,
 } from "@/lib/workspace/targetActivation";
 import { useWorkspaceSession } from "@/lib/workspace/useWorkspaceSession";
+import type { BrowserWorkspaceSession } from "@/lib/authored/binding";
 import {
   WORKSPACE_DEFAULT_FALLBACK_HREF,
   normalizeWorkspaceHref,
@@ -918,7 +919,7 @@ export function WorkspaceStoreProvider(props: {
   initialState: WorkspaceState;
   bootHref: string | null;
   columnWidthPx: number;
-  browserLifetime?: string;
+  browser?: BrowserWorkspaceSession;
   children: ReactNode;
 }) {
   const guard = useWorkGuard();
@@ -946,7 +947,7 @@ export function WorkspaceStoreProvider(props: {
   useLayoutEffect(() => { zone.current = calendarTimeZone; }, [calendarTimeZone]);
   // After every child's layout effect (the nexus url ingress runs first).
   useLayoutEffect(() => store.mount(), [store]);
-  const sessionNotice = useWorkspaceSession(store, props.browserLifetime);
+  const sessionNotice = useWorkspaceSession(store, props.browser);
   return (
     <StoreContext value={store}>
       <PaneReturnMementoContext value={memento}>

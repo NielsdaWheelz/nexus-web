@@ -30,6 +30,7 @@ import { MediaContinuationHost } from "@/lib/actions/mediaContinuation";
 import { ServerArrivalsProvider } from "@/lib/api/serverState";
 import { RecentProvider } from "@/lib/recent/store";
 import { AuthoredProvider, useAuthoredSignIn } from "@/lib/authored/provider";
+import type { BrowserWorkspaceSession } from "@/lib/authored/binding";
 import UnauthenticatedApiBoundary from "@/lib/auth/UnauthenticatedApiBoundary";
 import { ActivityCapture } from "@/lib/consumption/capture";
 import { LibraryOrderProvider } from "@/lib/collections/order";
@@ -65,7 +66,7 @@ import { AuthenticatedWorkspaceErrorBoundary } from "./AuthenticatedWorkspaceErr
 import styles from "./layout.module.css";
 
 export default function AuthenticatedShell(props: {
-  browserLifetime?: string;
+  browser?: BrowserWorkspaceSession;
   account: AuthenticatedAccount;
   renderEnvironment: RenderEnvironment;
   initialState: WorkspaceState;
@@ -84,25 +85,26 @@ export default function AuthenticatedShell(props: {
     return { shell, bindSignIn: (signIn: (() => void) | null, busy: boolean) => { owner = signIn; setSignInBusy(busy); } };
   });
   const boundShell = useMemo(() => ({ ...shell, signInBusy }), [shell, signInBusy]);
+  const browserLifetime = props.browser?.lifetime;
   return (
     <AuthenticatedAccountProvider key={props.account.accountId} account={props.account}>
       <RenderEnvironmentProvider value={props.renderEnvironment}>
         <MobileViewportProvider>
           <FeedbackProvider shell={boundShell}>
-            <AuthoredProvider accountId={props.account.accountId} browserDocumentOnly={!installedApp && props.browserLifetime === undefined}>
+            <AuthoredProvider accountId={props.account.accountId} browserDocumentOnly={!installedApp && browserLifetime === undefined}>
               <AccountDayProvider>
               {props.deviceContent}
-              <PinProvider accountId={props.account.accountId} browserLifetime={props.browserLifetime}>
-              <RecentProvider accountId={props.account.accountId} browserLifetime={props.browserLifetime ?? null}>
+              <PinProvider accountId={props.account.accountId} browserLifetime={browserLifetime}>
+              <RecentProvider accountId={props.account.accountId} browserLifetime={browserLifetime ?? null}>
                 <UnauthenticatedApiBoundary>
-                <DeviceSettingsProvider browserLifetime={props.browserLifetime ?? null}>
+                <DeviceSettingsProvider browserLifetime={browserLifetime ?? null}>
                   <MediaAdmissionsProvider accountId={props.account.accountId}>
                   <ImportIntakeProvider accountId={props.account.accountId}>
                     <ActivityCapture />
                     <ServerArrivalsProvider>
                       <ReaderProvider>
                         <Workspace accountId={props.account.accountId} initialState={props.initialState} bootHref={props.bootHref ?? null}
-                          browserLifetime={props.browserLifetime} initialPresentations={props.initialPresentations} locationLinkFailure={props.locationLinkFailure} bindSignIn={bindSignIn} />
+                          browser={props.browser} initialPresentations={props.initialPresentations} locationLinkFailure={props.locationLinkFailure} bindSignIn={bindSignIn} />
                       </ReaderProvider>
                     </ServerArrivalsProvider>
                   </ImportIntakeProvider>
@@ -124,7 +126,7 @@ function Workspace(props: {
   accountId: string;
   initialState: WorkspaceState;
   bootHref: string | null;
-  browserLifetime?: string;
+  browser?: BrowserWorkspaceSession;
   initialPresentations?: InitialPresentations;
   locationLinkFailure: "TooLong" | "CalendarUnavailable" | null;
   bindSignIn: (signIn: (() => void) | null, busy: boolean) => void;
@@ -159,12 +161,12 @@ function Workspace(props: {
         className={styles.columnProbe}
       />
       {columnWidthPx !== null && <WorkspaceStoreProvider
-        browserLifetime={props.browserLifetime} initialState={props.initialState} bootHref={props.bootHref}
+        browser={props.browser} initialState={props.initialState} bootHref={props.bootHref}
         columnWidthPx={columnWidthPx}
       >
         <ChatWorkOwners />
         <WorkspaceEntryNotice locationLinkFailure={props.locationLinkFailure} />
-        <SignOutProvider browserLifetime={props.browserLifetime}>
+        <SignOutProvider browserLifetime={props.browser?.lifetime}>
           <MobileChromeProvider>
             {/* One Lectern owner wraps the workspace leaves and the player
                 runtime. The resource-action runtime reads every provider
