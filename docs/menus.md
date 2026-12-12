@@ -623,6 +623,8 @@ at `1eac077225`, the signed browser ran the new wording case twice in each of de
 
 the signed transcript case failed at `45d65d072` on the queued and running reasons in both the collection row and the header. `c23e4cf85`, with the same product source as `f1827f85a`, passed twice for each state in desktop and touch. the final desktop replay waited for the episode to own its pane menu. both states expose `the transcript is being made.` as the disabled row's accessible description. macbook `menu-transcript-blocked-red-45d65d072-v2`, `menu-transcript-blocked-green-c23e4cf85` and `menu-transcript-blocked-green-c23e4cf85-v3` retain the signed results, exact fixture cleanup and reopened hashes.
 
+at `f1827f85a`, the signed desktop replay twice opened the standalone outline bullet at 980 px and twice checked the subscribed podcast header at 1280 and 1600 px. the outline face stayed inside its pane and the podcast labels and separators held their measured widths. macbook `menu-journal-focus-green-f1827f85a-v2` retains the desktop evidence.
+
 ## decisions and their costs
 
 - **journey 6 identity (owner, 2026-12-12).** the queue admits playable episodes and a library's source cover belongs to its feed. the browser uses two exact identities to compare those real places. the shared projection still governs books in their row, reader header and chip.
@@ -681,15 +683,15 @@ the cutover removes the old preparation and retirement paths. the retired record
 | resource-context-menu-coverage | signed browser comparisons matched the exact episode and feed projections. the outline crossing matched bullet and overflow commands. |
 | action-menu-label-case | all 165 catalog words passed the lowercase check. external names retain their spelling. |
 | mobile-page-menus-ignore-back | both installed running-head runs used android back to close the reader's contents and more sheets, restored focus, and kept the reader in the same pane and document. |
+| menu-prepared-verbs-wrap-mid-word | two signed desktop repeats checked each subscribed podcast header label, row and separator at 1280 and 1600 px. |
+| outline-bullet-menu-opens-over-the-sidebar | two signed standalone outline repeats kept the leading bullet's context menu inside the pane at 980 px and closed it in the same note. |
 
 the original records below still carry specific checks.
 
 | record | remaining check |
 | --- | --- |
-| [menu-prepared-verbs-wrap-mid-word](issues/menu-prepared-verbs-wrap-mid-word.md) | check the complete 320 px typography matrix and the original desktop feed case. |
 | [phone-action-sheet-dies-on-late-keyboard-resize](issues/phone-action-sheet-dies-on-late-keyboard-resize.md) | the handset collection sheet stayed open through keyboard closure. the earlier downloaded-reader report still needs a direct replay. |
 | [outline-touch-menu-ignores-escape](issues/outline-touch-menu-ignores-escape.md) | signed browser escape returned focus on the resource-outline bullet. exercise android back on the editable outline's held bullet. |
-| [outline-bullet-menu-opens-over-the-sidebar](issues/outline-bullet-menu-opens-over-the-sidebar.md) | check the original leading trigger at the narrow desktop pane boundary. |
 | [journal-action-trigger-focus](issues/journal-action-trigger-focus.md) | verify signed focus recovery in both directions between the closed band and day controls. |
 
 `resource-menu-device-qualification` is folded into [menus on a physical handset](issues/menus-handset.md). the handset passed the collection fling, hold, back and keyboard closure checks. spoken labels, actual composition and native admission transitions remain open.
