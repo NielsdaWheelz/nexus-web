@@ -50,7 +50,7 @@ import type { MediaSummary } from "@/lib/media/mediaSummary";
 import { usePaneFreeServerValue, useSettled, type ServerValue } from "@/lib/api/serverState";
 import { assertNever } from "@/lib/assertNever";
 import type { ApiJson } from "@/lib/api/wire";
-import { sourceTarget, type CursorSnapshot, type ReaderTarget } from "@/lib/documentReader/model";
+import { sourceTarget, type CursorSnapshot, type ReaderDocument, type ReaderTarget } from "@/lib/documentReader/model";
 import { PositionRibbon } from "@/lib/documentReader/chrome/MapRail";
 import {
   ReaderRuling,
@@ -97,7 +97,7 @@ import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import { useReaderActivity } from "./activity";
 import { useFailedReadRepair } from "@/lib/api/serverState";
 import { createMediaAnnotations } from "./annotations";
-import { openSavedPassage, type ActiveInspection, type ReaderAnnotation } from "@/lib/documentReader/annotations";
+import { openSavedPassage, type ActiveInspection } from "@/lib/documentReader/annotations";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import { useReaderChrome } from "./chrome";
 import HereEnds from "./HereEnds";
@@ -624,30 +624,39 @@ function MediaPane({ record, lease, overlay }: {
 
   // The chosen pane alone resolves, positions and paints a source arrival.
   const [inspection, setInspection] = useState<ActiveInspection | null>(null);
+  async function waitForAnnotations<T>(signal: AbortSignal, read: () => T | undefined): Promise<T | undefined> {
+    let release = () => {};
+    try {
+      return await new Promise<T | undefined>(resolve => {
+        const abort = () => resolve(undefined);
+        const check = () => {
+          const value = read();
+          if (value !== undefined) resolve(value);
+        };
+        const unsubscribe = store.subscribe(check);
+        release = () => { unsubscribe(); signal.removeEventListener("abort", abort); };
+        signal.addEventListener("abort", abort, { once: true });
+        if (signal.aborted) abort();
+        else check();
+      });
+    } finally { release(); }
+  }
+
   async function deliverEvidence(itemId: string, identity: string, context: SourceArrivalContext): Promise<SourceArrivalOutcome> {
     if (context.restored) return "Applied";
     latestOpenRequest.current?.onResolved(null);
     pendingEvidenceArrival.current = context.signal;
     try {
       // local items are complete once read; remote evidence may still be arriving.
-      const found = await new Promise<boolean | null>((resolve) => {
-        let unsubscribe = () => {};
-        const settle = (value: boolean | null) => { unsubscribe(); context.signal.removeEventListener("abort", abort); resolve(value); };
-        const abort = () => settle(null);
-        const check = () => {
-          const current = store.getState();
-          if (current.local.status === "loading") return;
-          if (current.local.annotations.some(annotation => annotation.id === itemId || annotation.ref === itemId)) return settle(true);
-          if (current.remote.status === "ready" && current.remote.data.identity === identity &&
-            current.remote.data.evidence.roots.some((root) => matchesEvidence(root, itemId))) return settle(true);
-          if (!doc || !store.isMapPending(doc)) settle(false);
-        };
-        unsubscribe = store.subscribe(check);
-        context.signal.addEventListener("abort", abort, { once: true });
-        if (context.signal.aborted) abort(); else check();
+      const found = await waitForAnnotations(context.signal, () => {
+        const current = store.getState();
+        if (current.local.status === "loading") return;
+        if (current.local.annotations.some(annotation => annotation.id === itemId || annotation.ref === itemId)) return true;
+        if (current.remote.status === "ready" && current.remote.data.identity === identity &&
+          current.remote.data.evidence.roots.some((root) => matchesEvidence(root, itemId))) return true;
+        if (!doc || !store.isMapPending(doc)) return false;
       });
-      if (context.signal.aborted || found === null) return "Cancelled";
-      if (context.restored) return "Applied";
+      if (context.signal.aborted || found === undefined) return "Cancelled";
       if (!found) return "Unavailable";
       const delivered = requestEvidence(itemId, context);
       requestSecondarySurface("resource-connections");
@@ -719,35 +728,48 @@ function MediaPane({ record, lease, overlay }: {
     revealLandedPassage(landed, context);
   }
 
-  /** A highlight arrives from local authored state: its placed passage, else its evidence row. */
-  async function deliverHighlight(highlightId: string, context: SourceArrivalContext): Promise<SourceArrivalOutcome> {
-    const annotation = await new Promise<ReaderAnnotation | null | undefined>((resolve) => {
-      let unsubscribe = () => {};
-      const settle = (value: ReaderAnnotation | null | undefined) => { unsubscribe(); context.signal.removeEventListener("abort", abort); resolve(value); };
-      const abort = () => settle(undefined);
-      const check = () => { if (store.getState().local.status !== "loading") settle(store.annotation(highlightId)); };
-      unsubscribe = store.subscribe(check);
-      context.signal.addEventListener("abort", abort, { once: true });
-      if (context.signal.aborted) abort(); else check();
-    });
-    if (annotation === undefined || context.signal.aborted) return "Cancelled";
-    if (!annotation || !doc) return "Unavailable";
-    if (annotation.placement.kind !== "placed") return deliverEvidence(annotation.id, doc.identity, context);
-    const anchor = annotation.placement.anchor;
+  async function deliverPosition(
+    document: ReaderDocument, target: ReaderTarget, context: SourceArrivalContext,
+    paint?: Omit<ActiveInspection, "activationId">,
+  ): Promise<SourceArrivalOutcome> {
     if (!context.restored) {
-      const outcome = await reader.follow(context.activationId, anchor.kind === "text"
-        ? { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end } : { kind: "quads", page: anchor.page, quads: anchor.quads }, context.signal);
+      const outcome = await reader.follow(context.activationId, target, context.signal);
       switch (outcome.kind) {
-        case "Unavailable": return "FailureHandled";
         case "Cancelled": return "Cancelled";
+        case "Unavailable": {
+          if (target.kind !== "pdf_find") return "FailureHandled";
+          const failure = reader.getState().navigation.failure;
+          if (failure) reader.dismissNavigationFailure(failure);
+          return "Unavailable";
+        }
         case "Arrived":
         case "Unchanged": break;
         default: assertNever(outcome);
       }
+    } else if (target.kind === "pdf_find" && !await reader.restorePdfFind(target, context.signal)) {
+      return context.signal.aborted ? "Cancelled" : "Unavailable";
     }
-    paintLandedPassage({ identity: doc.identity, anchors: [anchor], pages: [], precision: "exact" }, context);
+    if (context.signal.aborted) return "Cancelled";
+    const current = reader.getState().document;
+    if (current.status !== "ready" || current.doc.identity !== document.identity) return "Unavailable";
+    if (paint) paintLandedPassage(paint, context);
+    else if (target.kind === "range" || target.kind === "quads") {
+      const anchor: MarkAnchor = target.kind === "range" ? { ...target, kind: "text" } : { ...target, kind: "pdf" };
+      paintLandedPassage({ identity: document.identity, anchors: [anchor], pages: [], precision: "exact" }, context);
+    }
     if (context.mayFocus()) reader.focusSource();
     return "Applied";
+  }
+
+  /** A highlight arrives from local authored state: its placed passage, else its evidence row. */
+  async function deliverHighlight(highlightId: string, context: SourceArrivalContext): Promise<SourceArrivalOutcome> {
+    const annotation = await waitForAnnotations(context.signal, () =>
+      store.getState().local.status === "loading" ? undefined : store.annotation(highlightId));
+    if (annotation === undefined || context.signal.aborted) return "Cancelled";
+    if (!annotation || !doc) return "Unavailable";
+    if (annotation.placement.kind !== "placed") return deliverEvidence(annotation.id, doc.identity, context);
+    const anchor = annotation.placement.anchor;
+    return deliverPosition(doc, anchor.kind === "text" ? { ...anchor, kind: "range" } : { ...anchor, kind: "quads" }, context);
   }
   const arrival = useSourceArrival({
     resolveLocally: overlay && doc ? (target, signal) => resolveEditionArrival(overlay, doc, target, signal) : undefined,
@@ -781,90 +803,41 @@ function MediaPane({ record, lease, overlay }: {
         setInspection(value);
         if (value !== null && typeof value !== "function") revealLandedPassage(value, context);
       });
-      const destination: ReaderDestination | null = result.kind === "reader_destination" ? result.destination : null;
-      let sourcePoint: ReturnType<typeof targetOfLiveLocation> = null;
-      if (result.kind === "source" && (result.source.location.kind === "point" || result.source.location.kind === "live")) {
+      if (result.kind === "reader_destination") {
         if (!doc) return "Unavailable";
-        sourcePoint = result.source.location.kind === "live" ? targetOfLiveLocation(result.source.location, doc) : targetOfSourcePoint(result.source.location, doc);
-        if (sourcePoint === null) return "Unavailable";
-      }
-      if (destination !== null || sourcePoint !== null) {
-        if (!doc) return "Unavailable";
-        if (destination?.target.kind === "evidence_item") {
+        const destination = result.destination;
+        if (destination.target.kind === "evidence_item") {
           return deliverEvidence(destination.target.item_id, destination.source_identity, context);
         }
-        const target = sourcePoint ?? (destination !== null ? destinationTarget(destination, doc, reader.getState().pdf?.pages ?? null) : null);
-        if (!target) return "Unavailable";
-        if (!context.restored) {
-          const outcome = await reader.follow(context.activationId, target, context.signal);
-          switch (outcome.kind) {
-            case "Unavailable": {
-              if (target.kind !== "pdf_find") return "FailureHandled";
-              const failure = reader.getState().navigation.failure;
-              if (failure) reader.dismissNavigationFailure(failure);
-              return "Unavailable";
-            }
-            case "Cancelled": return "Cancelled";
-            case "Arrived":
-            case "Unchanged": break;
-            default: assertNever(outcome);
-          }
-        } else if (target.kind === "pdf_find" && !await reader.restorePdfFind(target, context.signal)) {
-          return context.signal.aborted ? "Cancelled" : "Unavailable";
-        }
-        if (context.signal.aborted) return "Cancelled";
-        if (target.kind === "range" || target.kind === "quads") {
-          const anchor: MarkAnchor = target.kind === "range"
-            ? { ...target, kind: "text" } : { ...target, kind: "pdf" };
-          paintLandedPassage({ identity: doc.identity, anchors: [anchor], pages: [], precision: "exact" }, context);
-        }
-        if (context.mayFocus()) reader.focusSource();
-        return "Applied";
+        const target = destinationTarget(destination, doc, reader.getState().pdf?.pages ?? null);
+        return target ? deliverPosition(doc, target, context) : "Unavailable";
       }
       if (result.kind !== "source") return "Unavailable";
-      const source = result.source;
-      if (source.location.kind === "resource") {
+      const location = result.source.location;
+      if (location.kind === "resource") {
         if (context.mayFocus()) {
           if (doc) reader.focusSource();
           else if (root.current) { root.current.tabIndex = -1; root.current.focus({ preventScroll: true }); }
         }
         return "Applied";
       }
-      if (source.location.kind === "x_post") {
-        if (doc?.kind !== "text") return "Unavailable";
-        const captureId = source.location.capture_id;
+      if (!doc) return "Unavailable";
+      if (location.kind === "point" || location.kind === "live") {
+        const target = location.kind === "point" ? targetOfSourcePoint(location, doc) : targetOfLiveLocation(location, doc);
+        return target ? deliverPosition(doc, target, context) : "Unavailable";
+      }
+      if (location.kind === "x_post") {
+        if (doc.kind !== "text") return "Unavailable";
+        const captureId = location.capture_id;
         const units = doc.units.filter(unit => unit.xPost?.relation === "primary" && unit.xPost.owner?.capture_id === captureId);
         if (units.length !== 1) return "Unavailable";
-        if (!context.restored) {
-          const outcome = await reader.follow(context.activationId, { kind: "point", point: { kind: "text", unit: units[0].id, offset: 0 } }, context.signal);
-          if (outcome.kind === "Cancelled") return "Cancelled";
-          if (outcome.kind === "Unavailable") return "FailureHandled";
-        }
-        if (context.signal.aborted) return "Cancelled";
-        if (context.mayFocus()) reader.focusSource();
-        return "Applied";
+        return deliverPosition(doc, { kind: "point", point: { kind: "text", unit: units[0].id, offset: 0 } }, context);
       }
-      if (!doc || source.location.kind !== "located") return "Unavailable";
-      const located = locatedPassage(doc, source.location);
+      if (location.kind !== "located") return "Unavailable";
+      const located = locatedPassage(doc, location);
       if (located === null) return "Unavailable";
       if (located.kind === "Evidence") return deliverEvidence(located.id, doc.identity, context);
-      const { target, paint } = located;
-      if (!context.restored) {
-        const outcome = await reader.follow(context.activationId, target, context.signal);
-        switch (outcome.kind) {
-          case "Unavailable": return "FailureHandled";
-          case "Cancelled": return "Cancelled";
-          case "Arrived":
-          case "Unchanged": break;
-          default: assertNever(outcome);
-        }
-      }
-      const current = reader.getState().document;
-      if (context.signal.aborted) return "Cancelled";
-      if (current.status !== "ready" || current.doc.identity !== doc.identity) return "Unavailable";
-      paintLandedPassage(paint, context);
-      if (context.mayFocus()) reader.focusSource();
-      return "Applied";
+      return deliverPosition(doc, located.target, context, located.paint);
     },
   });
   arrivalRef.current = arrival;
