@@ -2,7 +2,7 @@ import { startGet, type StartedGet } from "@/lib/api/startedGet";
 import type { ApiJson } from "@/lib/api/wire";
 import { consumeBrowserEntry } from "@/lib/auth/browserEntry";
 import { parseReturnTarget, switchBrowserAccountPath } from "@/lib/auth/urls";
-import { browserAccountTransition, readBrowserAdmission, watchBrowserRetirement, type BrowserAdmission, type BrowserRetirementNotice } from "./binding";
+import { browserAccountTransition, readBrowserAdmission, readBrowserEntryAdmission, watchBrowserRetirement, type BrowserAdmission, type BrowserRetirementNotice } from "./binding";
 import { selectedRoute, startSelected, type StartedSelection } from "./selectedEntryRead";
 
 type Identity = ApiJson<"/me", "get">["data"];
@@ -13,8 +13,8 @@ type Decision =
   | {kind: "identity_error"; request: StartedGet}
   | {kind: "enter"; identity: Identity; signIn: SignIn; local: boolean; selected: StartedSelection};
 
-function readFence() {
-  return readBrowserAdmission().catch(error => {
+function readFence(read: Promise<BrowserAdmission>) {
+  return read.catch(error => {
     if (!("indexedDB" in globalThis) || error instanceof DOMException && error.name === "SecurityError") return null;
     throw error;
   });
@@ -102,7 +102,7 @@ export function beginBrowserEntry(signIn: SignIn = consumeBrowserEntry()) {
     window.removeEventListener("hashchange", reroute);
   };
   const decision = (async (): Promise<Decision> => {
-    const fence = await readFence();
+    const fence = await readFence(readBrowserEntryAdmission(signIn ? null : href, signal));
     signal.throwIfAborted();
     if (fence?.kind === "retiring") return {kind: "retiring"};
     if (fence?.kind === "signed_out" && (!signIn || signIn.fence !== fence.fence)) return {kind: "signed_out"};
@@ -129,7 +129,7 @@ export function beginBrowserEntry(signIn: SignIn = consumeBrowserEntry()) {
       await prompt.clicked;
     }
     const admit = async (): Promise<Decision> => {
-      const current = await readFence();
+      const current = await readFence(readBrowserAdmission());
       checkRoute();
       if (current?.kind === "retiring") return {kind: "retiring"};
       if (current?.kind === "signed_out" && (!signIn || signIn.fence !== current.fence)) return {kind: "signed_out"};

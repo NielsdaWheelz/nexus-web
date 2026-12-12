@@ -1,6 +1,7 @@
 "use client";
 
 import type { ComponentProps, MouseEvent } from "react";
+import type { PassageDoor } from "@/components/resources/Passage";
 import type { Schema } from "@/lib/api/wire";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
@@ -19,13 +20,20 @@ export function useLiveReferenceLink({ reference, item }: {
   const annotation = reference.field === "annotation";
   const href = annotation ? `/highlights/${parseResourceRef(reference.resource_ref)!.id}#annotation` : item.activation.href;
   if (href === null) return null;
+  const door: PassageDoor | null = annotation || item.activation.kind === "route" ? {
+    target: { href, labelHint: item.label },
+    entry: reference.locator === null ? undefined : {
+      kind: "InspectSource", purpose: "Open",
+      target: { kind: "live_reference", reference: { ...reference, quote: "quote" in reference ? reference.quote : null } },
+    },
+  } : null;
   const open = (event: TargetActivationEvent) => {
-    if (!annotation && item.activation.kind !== "route") return;
-    activateTargetLink({ event, runtime, target: { href, labelHint: item.label },
-      entry: { kind: "InspectSource", target: { kind: "live_reference", reference: { ...reference, quote: "quote" in reference ? reference.quote : null } }, purpose: "Open" } });
+    if (door) activateTargetLink({ event, runtime, ...door });
   };
-  return { href, onKeyDown: open, "data-workspace-rich-target": "true", onClick: (event: MouseEvent<HTMLAnchorElement>) => {
-    if (!suppressSelectionActivation(event)) open(event);
+  return { door, link: {
+    href, onKeyDown: open, "data-workspace-rich-target": "true", onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+      if (!suppressSelectionActivation(event)) open(event);
+    },
   } };
 }
 
@@ -52,7 +60,7 @@ export function referenceStatus({ reference, item, locationAvailable }: {
 export default function LiveReference({ reference, item, locationAvailable = true, label, trigger }: {
   reference: Reference; item: Schema<"ResourceItemOut"> | null; locationAvailable?: boolean; label?: string; trigger?: Trigger;
 }) {
-  const link = useLiveReferenceLink({ reference, item });
+  const link = useLiveReferenceLink({ reference, item })?.link;
   const unavailable = referenceStatus({ reference, item, locationAvailable });
   if (!item || item.missing) {
     return <span>{label ? <>{label}<span className="sr-only"> · {unavailable}</span></> : unavailable}</span>;

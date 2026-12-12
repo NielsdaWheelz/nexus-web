@@ -29,6 +29,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from nexus.auth.permissions import (
+    can_read_media,
     highlight_visibility_sql,
     requested_media_ids_cte_sql,
 )
@@ -56,6 +57,7 @@ from nexus.services.reader_excerpts import (
     read_captures,
     scope_excerpts,
 )
+from nexus.services.reader_publication import ready_publication_rows_sql
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
 
 # The index writer emits the same native occurrence in both rows.
@@ -1674,6 +1676,68 @@ def resolve_quote(
             "text_quote_selector": selector,
         }
     return None
+
+
+def read_linked_passage_locators(
+    db: Session, *, viewer_id: UUID, anchors: set[UUID]
+) -> dict[UUID, tuple[UUID, dict[str, Any] | None]]:
+    """Place an owned passage in its canonical source before any reading clips it."""
+    ready = ready_publication_rows_sql()
+    locators: dict[UUID, tuple[UUID, dict[str, Any] | None]] = {}
+    stale = []
+    for row in db.execute(
+        text(f"""WITH ready AS ({ready})
+                SELECT p.id, p.owner_id, p.selector, src.generation,
+                    a.state #>> '{{capture,value,publication,generation}}' AS captured,
+                    a.state #> '{{capture,value,locator}}' AS locator,
+                    COALESCE(piece.source_media_id, p.owner_id) AS source_id,
+                    (piece.media_id IS NULL OR (own.generation IS NOT NULL
+                      AND piece.source_generation=src.generation)) AS current_owner
+                FROM passage_anchors p LEFT JOIN authored_passages a
+                  ON a.account_id=p.user_id AND a.anchor_id=p.id::text
+                LEFT JOIN media_parts piece ON piece.media_id=p.owner_id
+                LEFT JOIN ready src ON src.media_id=COALESCE(piece.source_media_id, p.owner_id)
+                LEFT JOIN ready own ON own.media_id=piece.media_id
+                WHERE p.id=ANY(:anchors) AND p.user_id=:viewer AND p.owner_scheme='media'"""),
+        {"anchors": list(anchors), "viewer": viewer_id},
+    ):
+        location = row.locator
+        if row.current_owner and (
+            row.generation is not None
+            and row.captured == str(row.generation)
+            and location is not None
+            and location["type"] in ("epub_fragment_offsets", "web_text_offsets")
+            and location["media_id"] == str(row.source_id)
+        ):
+            # The same publication owns these offsets, including copies whose surrounding
+            # context a part would clip. Re-matching in that part could move the passage.
+            location.pop("text_quote_selector", None)
+            locators[row.id] = (row.owner_id, location)
+        else:
+            locators[row.id] = (row.owner_id, None)
+            if row.current_owner:
+                stale.append(row)
+    owners = {
+        owner for owner in {row.owner_id for row in stale} if can_read_media(db, viewer_id, owner)
+    }
+    if owners:
+        sources = locator_resolver.read_passage_sources(
+            db, [("media", owner) for owner in owners], viewer_id=viewer_id
+        )
+        for row in stale:
+            if row.owner_id not in owners:
+                continue
+            location = resolve_quote(
+                db,
+                ResourceRef("media", row.owner_id),
+                LocationQuote.model_validate({"color": None, **row.selector["quote"]}),
+                row.selector.get("locator_hint"),
+                sources,
+            )
+            if location is not None:
+                location.pop("text_quote_selector", None)
+                locators[row.id] = (row.owner_id, location)
+    return locators
 
 
 def current_passages(

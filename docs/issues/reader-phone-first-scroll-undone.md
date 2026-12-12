@@ -152,3 +152,7 @@ resolved when [journey 4](../reader-position.md#proof-and-delivery) is green: no
 layout change after the first input moves the port to a place it has since left. and,
 since the original symptom came with the pane menu open, the refs journey's first scroll
 holds in a 20-run repeat at phone width with the menu open.
+
+in a separate apparatus cohort at `8177d43fa`, all 20 physical first
+swipes held while a saved placement was pending. each return reached the
+held paragraph. that cohort had the pane menu closed.

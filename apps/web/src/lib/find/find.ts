@@ -201,13 +201,11 @@ export function highlightPainter<L>(
         active: active < 0 ? [] : frozen(rows[active]!.at),
       });
     else if (!shares.delete(owner)) return;
-    for (const [name, priority] of [
-      ["nexus-find-all", 0],
-      ["nexus-find-active", 1],
+    for (const [name, ranges, priority] of [
+      ["nexus-find-all", "all", 4],
+      ["nexus-find-active", "active", 5],
     ] as const) {
-      const union = [...shares.values()].flatMap((share) =>
-        priority ? share.active : share.all,
-      );
+      const union = [...shares.values()].flatMap((share) => share[ranges]);
       if (union.length === 0) CSS.highlights.delete(name);
       else
         CSS.highlights.set(

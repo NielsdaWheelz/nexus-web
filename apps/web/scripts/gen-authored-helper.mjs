@@ -1,20 +1,12 @@
-// Bundles the shared semantic kernel for the Python transaction owner.
-// An optional output path lets the static gate check freshness without edits.
+// Bundles the shared semantic kernel and its compiled text rules.
 import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const webDir = join(dirname(fileURLToPath(import.meta.url)), "..");
-const output = process.argv[2] === undefined
-  ? join(webDir, "../../node/authored/helper.mjs")
-  : resolve(process.argv[2]);
-const rules = join(webDir, "../../node/authored/dist/text");
-execFileSync(process.execPath, ["run", "build:text-rules"],
-  { cwd: webDir, stdio: ["ignore", "ignore", "inherit"] });
-const bytes = readFileSync(join(rules, "nexus_text_wasm_bg.wasm")).toString("base64");
+const authored = join(dirname(fileURLToPath(import.meta.url)), "../../../node/authored");
+const bytes = readFileSync(join(authored, "dist/text/nexus_text_wasm_bg.wasm")).toString("base64");
 const bundle = await Bun.build({
-  entrypoints: [join(webDir, "../../node/authored/helper.ts")],
+  entrypoints: [join(authored, "helper.ts")],
   target: "node",
   format: "esm",
   minify: true,
@@ -23,4 +15,4 @@ const bundle = await Bun.build({
 });
 if (!bundle.success || bundle.outputs.length !== 1)
   throw new Error("authored helper must build to one file");
-await Bun.write(output, bundle.outputs[0]);
+await Bun.write(join(authored, "helper.mjs"), bundle.outputs[0]);

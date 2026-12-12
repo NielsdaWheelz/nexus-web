@@ -20,7 +20,7 @@ bun --cwd apps/web scripts/copy-pdfjs.mjs
 
 before running unit tests that import `@nexus/authored/rules`, run `bun run --cwd apps/web build:text-rules`. the wasm glue lives in `node/authored/dist/text`. `bun run --cwd apps/web build:extension` also generates it before bundling the firefox extension.
 
-regenerate `node/authored/helper.mjs` with `bun run --cwd apps/web gen:authored-helper` on x86_64 gnu linux with the pinned toolchain. the byte comparison in `./scripts/test` uses that platform's embedded wasm.
+regenerate `node/authored/helper.mjs` with `bun run --cwd apps/web gen:authored-helper`. this command and the byte comparison in `./scripts/test` use docker buildx to build the helper with the same pinned linux/amd64 toolchain on every host.
 
 android builds also need the android ndk `28.2.13676358` and the four native rust targets.
 

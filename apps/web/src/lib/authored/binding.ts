@@ -4,12 +4,19 @@ import type { WorkspaceState } from "@/lib/workspace/model";
 
 import { authoredBrowserDatabase } from "./workerProtocol";
 
-export type BrowserBinding = Pick<NativeBootstrap, "account" | "workspace">;
+export type BrowserBinding = Pick<NativeBootstrap, "account" | "workspace"> & { workspaceStamp?: string };
+export type BrowserWorkspaceSession = { lifetime: string; stamp: string | null; admitted: WorkspaceState | null };
 export type BrowserAdmission =
   | { kind: "retiring"; accountId: string; lifetime: string | null }
   | { kind: "signed_out"; fence: string | null }
   | { kind: "needs_entry" }
-  | { kind: "bound"; binding: BrowserBinding; lifetime: string };
+  | { kind: "bound"; binding: BrowserBinding; lifetime: string; recoveredWorkspace?: true };
+
+const reloadKey = "nexus.workspace-reload";
+type WorkspaceCommit = { workspace: WorkspaceState; stamp: string };
+type WorkspaceReload = WorkspaceCommit & {
+  entryKey: string; href: string; accountId: string; lifetime: string; base: string | null; saving: string | null;
+};
 
 export const browserSettingsRefreshLock = "nexus-browser-settings-refresh";
 export const browserAccountTransition = "nexus-authored-account-transition";
@@ -60,6 +67,52 @@ export function readBrowserAdmission(): Promise<BrowserAdmission> {
   return admissionTransaction("readonly", state => state);
 }
 
+function reloadStorage(): Storage | null {
+  try { return sessionStorage; }
+  catch (error) {
+    if (error instanceof DOMException && error.name === "SecurityError") return null;
+    throw error;
+  }
+}
+
+export function rememberWorkspaceReload(pending: Omit<WorkspaceReload, "entryKey" | "href">): void {
+  const entryKey = window.navigation?.currentEntry?.key;
+  if (!entryKey) return;
+  const checkpoint: WorkspaceReload = { ...pending, entryKey, href: location.href };
+  try { reloadStorage()?.setItem(reloadKey, JSON.stringify(checkpoint)); }
+  catch (error) {
+    if (!(error instanceof DOMException && error.name === "QuotaExceededError")) throw error;
+  }
+}
+
+/** The browser history entry owns its handoff even when an opener copies tab storage. */
+export async function readBrowserEntryAdmission(href: string | null, signal: AbortSignal): Promise<BrowserAdmission> {
+  const storage = reloadStorage();
+  const raw = storage?.getItem(reloadKey);
+  if (!storage || raw == null) return readBrowserAdmission();
+  // justify-type-assertion: rememberWorkspaceReload writes this private, one-use handoff.
+  const pending = JSON.parse(raw) as WorkspaceReload;
+  const navigation = performance.getEntriesByType("navigation")[0];
+  const entryKey = window.navigation?.currentEntry?.key;
+  if (!entryKey || pending.entryKey !== entryKey || pending.href !== href ||
+    !(navigation instanceof PerformanceNavigationTiming) || navigation.type !== "reload") {
+    storage.removeItem(reloadKey);
+    return readBrowserAdmission();
+  }
+  const admission = await admissionTransaction("readwrite", (state, store): BrowserAdmission => {
+    signal.throwIfAborted();
+    if (state.kind !== "bound" || state.lifetime !== pending.lifetime || state.binding.account.account_id !== pending.accountId) return state;
+    const stamp = state.binding.workspaceStamp ?? null;
+    if (stamp === pending.stamp) return { ...state, recoveredWorkspace: true };
+    if (stamp !== pending.base && (stamp === null || stamp !== pending.saving)) return state;
+    const binding = { ...state.binding, workspace: pending.workspace, workspaceStamp: pending.stamp };
+    store.put(binding, "current");
+    return { ...state, binding, recoveredWorkspace: true };
+  });
+  if (storage.getItem(reloadKey) === raw) storage.removeItem(reloadKey);
+  return admission;
+}
+
 /** Recovery and retirement share the durable binding fence even if SQL cannot open. */
 export function setBrowserAccountMode(accountId: string, mode: "frozen" | "resume"): Promise<void> {
   return admissionTransaction("readwrite", (state, store) => {
@@ -86,11 +139,16 @@ export function writeBrowserBinding(binding: BrowserBinding, signInFence: { fenc
   });
 }
 
-export function saveBrowserWorkspace(accountId: string, lifetime: string, workspace: WorkspaceState): Promise<void> {
+export function saveBrowserWorkspace(
+  accountId: string, lifetime: string, commit: WorkspaceCommit, departingBase: () => string | null | undefined,
+): Promise<boolean> {
   return admissionTransaction("readwrite", (state, store) => {
     if (state.kind !== "bound" || state.lifetime !== lifetime || state.binding.account.account_id !== accountId)
       throw new Error("browser account changed before workspace save");
-    store.put({ ...state.binding, workspace }, "current");
+    const base = departingBase();
+    if (base !== undefined && base !== (state.binding.workspaceStamp ?? null)) return false;
+    store.put({ ...state.binding, workspace: commit.workspace, workspaceStamp: commit.stamp }, "current");
+    return true;
   });
 }
 

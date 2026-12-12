@@ -29,10 +29,10 @@ import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/l
 import type { DocumentReaderViewProps } from "../DocumentReader";
 import { ArticleContentNotice } from "../chrome/ArticleContentNotice";
 import { groupUnits, sourceTarget, type Placement, type Structure, type TextDocument, type TextUnit } from "../model";
-import type { NavOutcome } from "../navigator";
+import type { NavOutcome } from "../position";
 import type { ReaderRuntime, SurfaceHandle } from "../runtime";
 import { useReaderSelection } from "../selection";
-import { measureScrollport, nextFrame, useScrollport } from "../scrollport";
+import { inReaderTurnZone, measureScrollport, nextFrame, shiftScrollport, useScrollport } from "../scrollport";
 import { createTextFind, type TextFind } from "./find";
 import { createTextGeometry, type TextGeometry } from "./geometry";
 import { createPainter, type Painter } from "./paint";
@@ -76,6 +76,7 @@ export default function TextSurface({
   const scrollport = useRef<HTMLDivElement>(null);
   const lead = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
+  const turnTick = useRef<HTMLSpanElement>(null);
   const geometry = useRef<TextGeometry | null>(null);
   const painter = useRef<Painter | null>(null);
   // A resize is observed after layout. Keep the last measured point and
@@ -83,7 +84,7 @@ export default function TextSurface({
   const placement = useRef<Placement | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
-  const hovered = useRef("");
+  const hovered = useRef<string | null>(null);
   const linkDestinations = useRef(new WeakMap<HTMLAnchorElement, ReaderLinkBinding>());
   const [embeds, setEmbeds] = useState<
     readonly (readonly [string, HTMLElement])[]
@@ -129,11 +130,9 @@ export default function TextSurface({
 
   const textMarksAt = useCallback((x: number, y: number, target: EventTarget | null) => {
     if (!(target instanceof Element) || !column.current?.contains(target) || target.closest("a, [data-reader-apparatus-item-id]") || isInteractiveTarget(target, column.current)) return [];
-    const ids = painter.current?.hit(x, y) ?? [];
-    const current = viewRef.current.decorations;
     const unit = target.closest<HTMLElement>("[data-reader-unit]")?.dataset.readerUnit;
-    return current?.identity === identity
-      ? ids.flatMap(id => current.marks.filter(mark => mark.id === id && (mark.anchor.kind !== "text" || mark.anchor.unit === unit)))
+    return viewRef.current.decorations?.identity === identity
+      ? painter.current?.hit(x, y).filter(({ anchor }) => anchor.kind === "text" && anchor.unit === unit) ?? []
       : [];
   }, [identity]);
 
@@ -160,6 +159,29 @@ export default function TextSurface({
       retireReflow,
       find: find.update(inputs.current.doc, inputs.current.structure),
       textMarksAt,
+      turn(direction) {
+        const bounds = measureScrollport(port);
+        const tick = turnTick.current;
+        const body = column.current;
+        if (!bounds || !tick || !body) return;
+        const linePitch = Number.parseFloat(getComputedStyle(body).lineHeight);
+        const lines = text.pageLines(bounds, linePitch);
+        const forward = direction === "forward";
+        const carried = forward ? lines?.last : lines?.first;
+        const nominal = carried
+          ? forward ? carried.top - bounds.top : carried.bottom - bounds.bottom
+          : Math.max(0, bounds.height - linePitch) * (forward ? 1 : -1);
+        // When the port rounds to pixels, keep the carried line fully inside.
+        const distance = Math.trunc(nominal);
+        if (!distance) return;
+        const tickTop = carried && (carried.top + carried.bottom) / 2 - body.getBoundingClientRect().top;
+        void runtime.shift(distance).then(outcome => {
+          if (outcome.kind !== "Arrived" || tickTop === undefined || !tick.isConnected) return;
+          for (const animation of tick.getAnimations()) animation.cancel();
+          tick.style.top = `${tickTop}px`;
+          tick.animate({ opacity: [1, 1] }, 600);
+        });
+      },
       measurePassage(passage) {
         return passage.identity === identity && passage.anchor.kind === "text"
           ? text.measurePassage(passage.anchor)
@@ -181,6 +203,11 @@ export default function TextSurface({
           return { kind: "Unavailable", reason: "SourceChanged" };
         }
         if (signal.aborted) return { kind: "Cancelled" };
+        if ("kind" in to && to.kind === "shift") {
+          const outcome = shiftScrollport(port, to.by);
+          placement.current = handle.capture();
+          return outcome;
+        }
         const before = port.scrollTop;
         const arrived = (): NavOutcome => {
           placement.current = handle.capture();
@@ -342,6 +369,8 @@ export default function TextSurface({
     const { onMarks } = viewRef.current;
     if (!onMarks || isInteractiveTarget(event.target, event.currentTarget)) return;
     const marks = textMarksAt(event.clientX, event.clientY, event.target);
+    if (viewRef.current.isMobile && event.detail > 0 && marks.length &&
+      marks.every(mark => mark.ink.kind === "pencil") && inReaderTurnZone(scrollport.current, event.clientY)) return;
     if (marks.length) event.preventDefault();
     onMarks({
       kind: "activate", identity, marks,
@@ -351,11 +380,12 @@ export default function TextSurface({
 
   /** Hover hit-tests marks under a mouse; only a change is reported. */
   function hover(event: MouseEvent<HTMLDivElement>) {
-    const ids = painter.current?.hit(event.clientX, event.clientY) ?? [];
-    event.currentTarget.style.cursor = ids.length ? "pointer" : "";
-    if (ids.join(" ") === hovered.current) return;
-    hovered.current = ids.join(" ");
-    viewRef.current.onMarks?.({ kind: "hover", ids });
+    const marks = painter.current?.hit(event.clientX, event.clientY) ?? [];
+    event.currentTarget.style.cursor = marks.length ? "pointer" : "";
+    const id = marks.find(({ ink }) => ink.kind === "fill")?.id ?? null;
+    if (id === hovered.current) return;
+    hovered.current = id;
+    viewRef.current.onMarks?.({ kind: "hover", id });
     const note = (event.target as Element).closest<HTMLElement>(
       "[data-reader-apparatus-item-id]",
     );
@@ -500,6 +530,7 @@ export default function TextSurface({
           .map((embed) => <div key={embed.occurrence_key} className={styles.postMeta}>{renderEmbed(embed.occurrence_key)}</div>)}
         {renderCitations(doc.citationOccurrences.filter(occurrence => occurrence.at === null), doc.title)}
         {view.end ? <section className={styles.end}>{view.end}</section> : null}
+        <span key={identity} ref={turnTick} className={styles.turnTick} data-reader-turn-tick="" aria-hidden="true" />
         {embeds.map(([id, slot]) => {
           const parent = slot.closest<HTMLElement>("[data-reader-unit]")?.dataset.readerUnit;
           const children = unitTree.byEmbed.get(id)?.filter((unit) => unit.xPost?.parent_unit_id === parent) ?? [];

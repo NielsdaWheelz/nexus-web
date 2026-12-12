@@ -101,3 +101,8 @@ same evidence directory.
 the second reboot released five more completed footnote browser and
 offline checkouts. their removal and reopened evidence are recorded in
 `second-reboot-cleanup/receipt.json`.
+
+on 2026-12-10 and 2026-12-11 the apparatus browser and android rehearsals
+hit the same guard with pid `3997`. the repository gate passed independently.
+the apparatus [pull request](https://github.com/NielsdaWheelz/nexus-web/pull/1238)
+records the product checks and cleanup status.

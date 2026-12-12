@@ -13,9 +13,10 @@ metadata never authorizes killing a saved pid. Caller files are never removed.
 Host admission reads capacity.json once from the existing host state directory;
 its sole max_parallel_labs integer defaults to six when the file is absent.
 Ordinary runs hold one persistent flock slot through teardown; client throttling
-takes all configured slots in ascending order. Waiters release partial locks and
-report observed diagnostic run ids for at most 1800 seconds; only the kernel owns
-slot release, never a saved pid. Capacity changes require drained labs and waiters.
+takes all configured slots in ascending order. A layout is checked while its
+lease is held. Waiters release partial locks and report diagnostic run ids for
+at most 1800 seconds; only the kernel owns slot release. Capacity changes require
+drained labs and waiters.
 
 Use a dedicated checkout with no root/web dotenv files, concurrent next/static
 checks or application edits. Context is published only after /me bootstrap. Its
@@ -423,6 +424,10 @@ def native_composition(
     return compose_env
 
 
+class LabLayoutUnavailable(RuntimeError):
+    """A fixed port in a leased layout cannot be used."""
+
+
 def lab_ports(host_slot: int, *, fake_providers: bool) -> tuple[list[int], dict[str, str]]:
     sockets: list[socket.socket] = []
     fake_ports: dict[str, str] = {}
@@ -439,7 +444,7 @@ def lab_ports(host_slot: int, *, fake_providers: bool) -> tuple[list[int], dict[
                     raise OSError("port already has a listener")
                 listener = socket.create_server(("127.0.0.1", port))
             except OSError as exc:
-                raise RuntimeError(
+                raise LabLayoutUnavailable(
                     f"lab slot {host_slot} port {port} unavailable; inspect the port owner"
                 ) from exc
             sockets.append(listener)
@@ -458,6 +463,87 @@ def lab_ports(host_slot: int, *, fake_providers: bool) -> tuple[list[int], dict[
         for listener in sockets:
             listener.close()
     return ports, fake_ports
+
+
+def acquire_lab_layout(
+    slot_files: list[TextIO], *, run_id: str, exclusive: bool, fake_providers: bool
+) -> tuple[int, list[int], dict[str, str]]:
+    max_parallel_labs = len(slot_files)
+    deadline = time.monotonic() + HOST_SLOT_WAIT_SECONDS
+    previous_blockers = None
+    requested_slots = (
+        f"all {max_parallel_labs} lab slots"
+        if exclusive
+        else f"one of {max_parallel_labs} lab slots"
+    )
+
+    def try_ports(
+        number: int, unavailable: list[str]
+    ) -> tuple[int, list[int], dict[str, str]] | None:
+        try:
+            ports, fake_ports = lab_ports(number, fake_providers=fake_providers)
+            return number, ports, fake_ports
+        except LabLayoutUnavailable as exc:
+            unavailable.append(str(exc))
+            return None
+
+    while True:
+        holders: list[str] = []
+        unavailable: list[str] = []
+        acquired: list[tuple[int, TextIO]] = []
+        layout = None
+        for number, slot_file in enumerate(slot_files, 1):
+            try:
+                fcntl.flock(slot_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                slot_file.seek(0)
+                holders.append(f"slot-{number}={slot_file.read().strip() or 'acquiring holder'}")
+                if exclusive:
+                    break
+                continue
+            if exclusive:
+                acquired.append((number, slot_file))
+                continue
+            layout = try_ports(number, unavailable)
+            if layout is not None:
+                acquired.append((number, slot_file))
+                break
+            fcntl.flock(slot_file, fcntl.LOCK_UN)
+        if exclusive and len(acquired) == max_parallel_labs:
+            for number, _ in acquired:
+                layout = try_ports(number, unavailable)
+                if layout is not None:
+                    break
+        if layout is not None:
+            host_slot = layout[0]
+            for _, slot_file in acquired:
+                slot_file.seek(0)
+                slot_file.truncate()
+                slot_file.write(run_id + "\n")
+                slot_file.flush()
+            message(
+                f"acquired all {max_parallel_labs} lab slots for run {run_id}"
+                if exclusive
+                else f"acquired lab slot {host_slot} of {max_parallel_labs} for run {run_id}"
+            )
+            return layout
+        for _, slot_file in acquired:
+            fcntl.flock(slot_file, fcntl.LOCK_UN)
+        if not holders:
+            raise RuntimeError("no usable lab layout: " + "; ".join(unavailable))
+        blockers = ", ".join(holders + unavailable)
+        if blockers != previous_blockers:
+            message(
+                f"waiting for {requested_slots}; observed blockers: {blockers}; "
+                f"limit {HOST_SLOT_WAIT_SECONDS}s"
+            )
+            previous_blockers = blockers
+        if time.monotonic() >= deadline:
+            raise TimeoutError(
+                f"wait for {requested_slots} exceeded {HOST_SLOT_WAIT_SECONDS}s; "
+                f"observed blockers: {blockers}"
+            )
+        time.sleep(0.2)
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -928,60 +1014,12 @@ def main() -> int:
         slot_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         for number in range(1, max_parallel_labs + 1):
             slot_files.append((slot_dir / f"slot-{number}").open("a+"))
-        deadline = time.monotonic() + HOST_SLOT_WAIT_SECONDS
-        previous_holders = None
-        exclusive = args.client_throttle is not None
-        required_slots = max_parallel_labs if exclusive else 1
-        requested_slots = (
-            f"all {max_parallel_labs} lab slots"
-            if exclusive
-            else f"one of {max_parallel_labs} lab slots"
+        host_slot, ports, fake_ports = acquire_lab_layout(
+            slot_files,
+            run_id=run_id,
+            exclusive=args.client_throttle is not None,
+            fake_providers=args.fake_providers,
         )
-        while True:
-            holders: list[str] = []
-            acquired: list[tuple[int, TextIO]] = []
-            for number, slot_file in enumerate(slot_files, 1):
-                try:
-                    fcntl.flock(slot_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    slot_file.seek(0)
-                    holders.append(
-                        f"slot-{number}={slot_file.read().strip() or 'acquiring holder'}"
-                    )
-                    if exclusive:
-                        break
-                    continue
-                acquired.append((number, slot_file))
-                if len(acquired) == required_slots:
-                    break
-            if len(acquired) == required_slots:
-                host_slot = acquired[0][0]
-                for _, slot_file in acquired:
-                    slot_file.seek(0)
-                    slot_file.truncate()
-                    slot_file.write(run_id + "\n")
-                    slot_file.flush()
-                message(
-                    f"acquired all {max_parallel_labs} lab slots for run {run_id}"
-                    if exclusive
-                    else f"acquired lab slot {host_slot} of {max_parallel_labs} for run {run_id}"
-                )
-                break
-            for _, slot_file in acquired:
-                fcntl.flock(slot_file, fcntl.LOCK_UN)
-            current_holders = ", ".join(holders)
-            if current_holders != previous_holders:
-                message(
-                    f"waiting for {requested_slots}; observed holders: {current_holders}; "
-                    f"limit {HOST_SLOT_WAIT_SECONDS}s"
-                )
-                previous_holders = current_holders
-            if time.monotonic() >= deadline:
-                raise TimeoutError(
-                    f"wait for {requested_slots} exceeded {HOST_SLOT_WAIT_SECONDS}s; "
-                    f"observed holders: {current_holders}"
-                )
-            time.sleep(0.2)
         if args.live_codex:
             phase = "shared live codex host"
             from lab_codex import attach
@@ -992,7 +1030,6 @@ def main() -> int:
             from lab_codex import owned_account
 
             native_access.enter_context(owned_account(args.owned_live_codex))
-        ports, fake_ports = lab_ports(host_slot, fake_providers=args.fake_providers)
         (
             db_port,
             storage_port,

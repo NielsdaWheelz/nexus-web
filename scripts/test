@@ -9,7 +9,7 @@ if [ "$#" -ne 0 ]; then
   exit 2
 fi
 
-for command in actionlint bun cargo git shellcheck uv; do
+for command in actionlint bun cargo docker git shellcheck uv; do
   command -v "$command" >/dev/null 2>&1 || {
     echo "error: $command is required" >&2
     exit 1
@@ -20,7 +20,7 @@ cd "$repo_root"
 
 actionlint .github/workflows/*.yml
 
-shell_files=(scripts/test scripts/lab scripts/lab-codex)
+shell_files=(scripts/test scripts/lab scripts/lab-codex scripts/gen-authored-helper)
 while IFS= read -r -d '' file; do
   if [[ -f "$file" ]]; then
     shell_files+=("$file")
@@ -74,7 +74,7 @@ cargo check --locked --manifest-path rust/server/Cargo.toml
   }
   bun run gen:authored-helper "$authored_helper"
   cmp -s "$authored_helper" ../../node/authored/helper.mjs || {
-    echo "error: node/authored/helper.mjs is stale; regenerate with bun run --cwd apps/web gen:authored-helper on x86_64 gnu linux, the only platform with reproducible embedded wasm" >&2
+    echo "error: node/authored/helper.mjs is stale; run bun run --cwd apps/web gen:authored-helper" >&2
     exit 1
   }
   bun run lint

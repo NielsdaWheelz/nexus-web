@@ -17,7 +17,7 @@ import { ACCOUNT_DAY_UNAVAILABLE } from "@/lib/notes/accountDay";
 import { getDestination } from "@/lib/navigation/destinations";
 import { hello } from "@/lib/native/client";
 import { installedApp } from "@/lib/native/admission";
-import { useHostPolicy } from "@/lib/host/policy";
+import { useHostPolicy, type HostPolicy } from "@/lib/host/policy";
 import { overlayOwnsHistoryTraversal } from "@/lib/ui/overlay";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import { sourceTargetFromHref } from "@/lib/resources/sourceTarget";
@@ -61,6 +61,7 @@ import {
   type WorkspaceTargetDisposition,
 } from "@/lib/workspace/targetActivation";
 import { useWorkspaceSession } from "@/lib/workspace/useWorkspaceSession";
+import type { BrowserWorkspaceSession } from "@/lib/authored/binding";
 import {
   WORKSPACE_DEFAULT_FALLBACK_HREF,
   normalizeWorkspaceHref,
@@ -177,11 +178,12 @@ function withoutPane(state: WorkspaceState, paneId: string, shown: readonly stri
 
 function createWorkspaceStore(
   initial: WorkspaceState,
+  bootHref: string | null,
   columnWidthPx: number,
   memento: PaneReturnMemento,
   guard: WorkGuard,
   timeZone: () => string,
-  projectHref: (href: string, replace?: boolean) => void,
+  browser: Pick<HostPolicy, "project" | "hasSourceOffer" | "offerSource" | "spendSource">,
   recordUse: (value: RecentValue) => Promise<RecentEntry | null>,
   rekey: (from: RecentValue, to: RecentValue, pending: Promise<RecentEntry | null> | null) => void,
   recordInitialUse: (value: RecentValue | null) => Promise<RecentEntry | null>,
@@ -189,6 +191,7 @@ function createWorkspaceStore(
 ) {
   const listeners = new Set<() => void>();
   let mounted = false;
+  let lastNativeSequence = 0;
   let initialRequested = false;
   const pendingUses = new Map<string, Promise<RecentEntry | null>>();
   function record(pane: WorkspacePane | undefined, previous?: WorkspacePane, initial = false): void {
@@ -223,9 +226,14 @@ function createWorkspaceStore(
     recentlyClosedPanes: [],
     pendingPaneFocus: null,
     pendingPaneEntryDeliveryByPaneId: new Map(initial.panes.flatMap((pane) => {
-      const target = sourceTargetFromHref(pane.current_visit.href);
-      const entry: WorkspacePaneEntry | null = resolvePaneRouteModel(pane.current_visit.href).id === "dailyDate"
-        ? {kind: "RevealDailyDate"} : target ? {kind: "InspectSource", target, purpose: "Open"} : null;
+      const { href } = pane.current_visit;
+      const active = pane.id === initial.active_primary_pane_id;
+      const incoming = bootHref !== null && active;
+      const reader = readerRoute(href);
+      const target = active || !reader ? sourceTargetFromHref(href) : null;
+      const entry: WorkspacePaneEntry | null = resolvePaneRouteModel(href).id === "dailyDate"
+        ? {kind: "RevealDailyDate"} : target ? {kind: "InspectSource", target,
+          purpose: reader && (!incoming || browser.hasSourceOffer(bootHref)) ? "PaintAddress" : incoming ? "Open" : "RestoreVisit"} : null;
       return entry ? [[pane.id, {
         activationId: crypto.randomUUID(), paneId: pane.id, visitId: pane.current_visit.id, entry,
       }]] : [];
@@ -244,8 +252,25 @@ function createWorkspaceStore(
   }
 
   function project(replace = false): void {
-    const href = find(data.state.active_primary_pane_id)?.current_visit.href ?? WORKSPACE_DEFAULT_FALLBACK_HREF;
-    if (href !== `${window.location.pathname}${window.location.search}${window.location.hash}`) projectHref(href, replace);
+    const pane = find(data.state.active_primary_pane_id);
+    const href = pane?.current_visit.href ?? WORKSPACE_DEFAULT_FALLBACK_HREF;
+    if (href !== `${window.location.pathname}${window.location.search}${window.location.hash}`) browser.project(href, replace);
+    const delivery = pane && data.pendingPaneEntryDeliveryByPaneId.get(pane.id);
+    if (pane && delivery) offerSource(pane, delivery);
+  }
+
+  function readerRoute(href: string): boolean {
+    const route = resolvePaneRouteModel(href).id;
+    return route === "media" || route === "xCapture";
+  }
+
+  function offerSource(pane: WorkspacePane, delivery: PaneEntryDelivery): void {
+    const { href, id } = pane.current_visit;
+    if (pane.id === data.state.active_primary_pane_id && id === delivery.visitId && readerRoute(href) &&
+      delivery.entry.kind === "InspectSource" && delivery.entry.purpose === "Open" &&
+      href === `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      browser.offerSource(href, delivery.activationId);
+    }
   }
 
   function admit(next: WorkspaceState, ownerIds: readonly string[] = []): boolean {
@@ -573,7 +598,7 @@ function createWorkspaceStore(
     navigatePane(
       paneId: string,
       href: string,
-      options: { replace?: boolean; activate?: boolean; labelHint?: string; discardOwnerIds?: readonly string[]; entry?: WorkspacePaneEntry; newVisit?: true } = {},
+      options: { replace?: boolean; activate?: boolean; labelHint?: string; discardOwnerIds?: readonly string[]; entry?: WorkspacePaneEntry | null; newVisit?: true } = {},
     ): WorkspaceNavigationResult {
       const resolved = resolveTodayHref(href, timeZone());
       if (resolved === null) { calendarUnavailable(); return "cancelled"; }
@@ -602,14 +627,14 @@ function createWorkspaceStore(
       if (!admit(state, options.discardOwnerIds)) return "cancelled";
       const deliveries = new Map(data.pendingPaneEntryDeliveryByPaneId);
       const arrival = sourceTargetFromHref(target, true);
-      const entry: WorkspacePaneEntry | null = options.entry ?? (resolvePaneRouteModel(target).id === "dailyDate" ? {kind: "RevealDailyDate"}
+      const entry: WorkspacePaneEntry | null = options.entry !== undefined ? options.entry : (resolvePaneRouteModel(target).id === "dailyDate" ? {kind: "RevealDailyDate"}
         : arrival ? {kind: "InspectSource", target: arrival, purpose: "Open"} : null);
       const delivery = entry === null ? null : {activationId: crypto.randomUUID(), paneId, visitId: visit.id, entry};
       if (delivery) deliveries.set(paneId, delivery);
       else deliveries.delete(paneId);
       const previousForeground = find(data.state.active_primary_pane_id);
       commit(state, { pendingPaneEntryDeliveryByPaneId: deliveries,
-        ...(isFieldFocusDelivery(delivery) ? {pendingPaneFocus: delivery} : {}) }, arrival ? visit.id : null);
+        ...(isFieldFocusDelivery(delivery) ? {pendingPaneFocus: delivery} : {}) }, entry?.kind === "InspectSource" && entry.purpose === "Open" ? visit.id : null);
       if (options.activate !== false) record(find(paneId), previousForeground);
       else if (options.replace) {
         const from = recentValueForHref(pane.current_visit.href, pane.current_visit.title_hint);
@@ -748,6 +773,7 @@ function createWorkspaceStore(
       const next = new Map(deliveries);
       next.delete(delivery.paneId);
       const pane = find(delivery.paneId);
+      if (pane) offerSource(pane, pending);
       if (pane && retainedEntry(pane.current_visit)?.activationId === delivery.activationId) {
         memento.write(delivery.visitId, routeKeyOf(pane), PENDING_ENTRY, null);
         memento.forgetWorkOwner(paneEntryWorkOwnerId(delivery));
@@ -755,6 +781,9 @@ function createWorkspaceStore(
       set({ pendingPaneEntryDeliveryByPaneId: next,
         ...(isFieldFocusDelivery(pending) ? {pendingPaneFocus: null} : {}) });
       return true;
+    },
+    spendSource(activation: string) {
+      browser.spendSource(activation);
     },
   };
 
@@ -769,7 +798,7 @@ function createWorkspaceStore(
     const routeKey = resolvePaneRouteModel(visit.href).routeKey;
     memento.forkVisitPresentation(visit.id, routeKey, destination.current_visit.id, routeKey);
     const deliveries = new Map(data.pendingPaneEntryDeliveryByPaneId);
-    const target = sourceTargetFromHref(visit.href, true);
+    const target = readerRoute(visit.href) ? null : sourceTargetFromHref(visit.href, true);
     const entry = requestedEntry ?? (target ? { kind: "InspectSource" as const, target, purpose: "RestoreVisit" as const } : null);
     const delivery = entry === null ? null : preparePaneEntry(destination.id, destination.current_visit, entry);
     if (delivery) deliveries.set(destination.id, delivery);
@@ -804,7 +833,7 @@ function createWorkspaceStore(
     const ownerIds = [...(options.discardOwnerIds ?? []), ...(previous ? [paneEntryWorkOwnerId(previous)] : [])];
     if (!admit(next, ownerIds)) return "cancelled";
     const deliveries = new Map(data.pendingPaneEntryDeliveryByPaneId);
-    const target = sourceTargetFromHref(visit.href, true);
+    const target = readerRoute(visit.href) ? null : sourceTargetFromHref(visit.href, true);
     const delivery = options.entry ? preparePaneEntry(pane.id, visit, options.entry) : target ? {
       activationId: crypto.randomUUID(), paneId: pane.id, visitId: visit.id,
       entry: { kind: "InspectSource" as const, target, purpose: "RestoreVisit" as const },
@@ -836,29 +865,33 @@ function createWorkspaceStore(
         if (event && overlayOwnsHistoryTraversal()) return;
         const pane = find(data.state.active_primary_pane_id);
         const { pathname, search, hash } = window.location;
+        const href = `${pathname}${search}${hash}`;
+        const options = readerRoute(href) ? { replace: true, entry: null } : { replace: true };
         if (installedApp && pane && mounted) {
-          const result = commands.navigatePane(pane.id, `${pathname}${search}${hash}`, { replace: true });
+          const result = commands.navigatePane(pane.id, href, options);
           if (result === "cancelled") project(true);
           return;
         }
         const [path] = pane?.current_visit.href.split("#") ?? [];
         if (path !== `${pathname}${search}`) {
           if (mounted) project();
-        } else if (pane && `${path}${hash}` !== pane.current_visit.href) {
-          commands.navigatePane(pane.id, `${path}${hash}`, { replace: true });
+        } else if (pane && href !== pane.current_visit.href) {
+          commands.navigatePane(pane.id, href, options);
         }
       };
-      if (installedApp) {
-        const href = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-        if (href !== "/") commands.activateWorkspaceTarget({ originPaneId: data.state.active_primary_pane_id, target: { href }, disposition: { kind: "Follow" } });
-      } else foldHash();
+      if (!installedApp) foldHash();
       mounted = true;
       recordInitial();
       document.addEventListener("visibilitychange", recordInitial);
       project(true);
       const navigate = (event: Event) => {
         event.preventDefault();
-        const href = normalizeWorkspaceHref((event as CustomEvent<{ href: string }>).detail.href);
+        const request = (event as CustomEvent<{ href: string; nativeSequence?: number }>).detail;
+        if (request.nativeSequence !== undefined) {
+          if (request.nativeSequence <= lastNativeSequence) return;
+          lastNativeSequence = request.nativeSequence;
+        }
+        const href = normalizeWorkspaceHref(request.href);
         if (href) commands.activateWorkspaceTarget({ originPaneId: data.state.active_primary_pane_id, target: { href }, disposition: { kind: "Follow" } });
       };
       window.addEventListener("nexus:navigate", navigate);
@@ -884,8 +917,9 @@ const SessionNoticeContext = createContext<ReactNode>(null);
 
 export function WorkspaceStoreProvider(props: {
   initialState: WorkspaceState;
+  bootHref: string | null;
   columnWidthPx: number;
-  browserLifetime?: string;
+  browser?: BrowserWorkspaceSession;
   children: ReactNode;
 }) {
   const guard = useWorkGuard();
@@ -898,7 +932,7 @@ export function WorkspaceStoreProvider(props: {
   const zone = useRef(calendarTimeZone);
   const [memento] = useState(() => createPaneReturnMemento(guard));
   const [store] = useState(() =>
-    createWorkspaceStore(props.initialState, props.columnWidthPx, memento, guard, () => zone.current, host.project, recent.use, (from, to, pending) => {
+    createWorkspaceStore(props.initialState, props.bootHref, props.columnWidthPx, memento, guard, () => zone.current, host, recent.use, (from, to, pending) => {
       const current = recentRef.current;
       const entry = current.snapshot?.entries.find(item => recentTargetKey(item.target) === recentTargetKey(from.target));
       const apply = (source: RecentEntry | null) => {
@@ -913,7 +947,7 @@ export function WorkspaceStoreProvider(props: {
   useLayoutEffect(() => { zone.current = calendarTimeZone; }, [calendarTimeZone]);
   // After every child's layout effect (the nexus url ingress runs first).
   useLayoutEffect(() => store.mount(), [store]);
-  const sessionNotice = useWorkspaceSession(store, props.browserLifetime);
+  const sessionNotice = useWorkspaceSession(store, props.browser);
   return (
     <StoreContext value={store}>
       <PaneReturnMementoContext value={memento}>

@@ -33,14 +33,15 @@ export const MODAL_GEOMETRY_CHANGE = "nexus-modal-geometry-change";
 
 export type DismissDecision = "accepted" | "blocked";
 export type DismissReason = "escape" | "back" | "outside" | "tab" | "navigation";
+type Dismissal = [reason: DismissReason] | [reason: "outside", press: PointerEvent];
 export type ReturnFocusTarget = () =>
   | HTMLElement
   | { readonly element: HTMLElement; readonly preventScroll: true }
   | null;
 
 export type OverlayOptions = {
-  /** The one dismissal entry point; the feature closes by changing its state. */
-  readonly onDismiss: (reason: DismissReason) => void;
+  /** The feature closes by changing its state. An outside pointer-down carries the press. */
+  readonly onDismiss: (reason: DismissReason, press?: PointerEvent) => void;
 } & (
   | ((
       | { readonly kind: "modal"; readonly dismissOnNavigation?: never }
@@ -148,9 +149,9 @@ function owner(excludingTransient?: Layer): Layer | undefined {
   );
 }
 
-function dispatch(layer: Layer, reason: DismissReason): void {
+function dispatch(layer: Layer, ...[reason, press]: Dismissal): void {
   layer.reason = reason;
-  layer.options.current.onDismiss(reason);
+  layer.options.current.onDismiss(reason, press);
 }
 
 const openerElement = (layer: Layer) =>
@@ -501,7 +502,7 @@ function onPointerDown(event: PointerEvent): void {
       const trigger = options.kind === "tooltip" ? options.trigger() : null;
       if (trigger && topmost(layer)) target = trigger;
     } else if (options.kind !== "transient" || options.dismissOnOutside !== false) {
-      dispatch(layer, "outside");
+      dispatch(layer, "outside", event);
       if (kind === "transient") closed = true;
     }
   }

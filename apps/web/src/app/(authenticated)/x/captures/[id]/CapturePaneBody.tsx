@@ -43,7 +43,7 @@ import { useWorkGuard } from "@/lib/unsavedWork";
 import { usePaneLayout } from "@/lib/panes/paneChrome";
 import { publishPaneScroll } from "@/lib/panes/paneScroll";
 import { MapRail, MAP_RAIL_WIDTH_PX } from "@/lib/documentReader/chrome/MapRail";
-import { destinationTarget, inspectionOfLocator, targetOfLocator, targetOfResolution, targetOfSourcePoint, targetOfLiveLocation, resolveEditionArrival, useDevicePositionObservation, useReaderVisit } from "@/app/(authenticated)/media/[id]/hostedReader";
+import { destinationTarget, locatedPassage, resolvedArrivalTarget, targetOfResolution, targetOfSourcePoint, targetOfLiveLocation, resolveEditionArrival, useDevicePositionObservation, useReaderVisit } from "@/app/(authenticated)/media/[id]/hostedReader";
 import { PostActions, PostSaveReadFailure } from "@/app/(authenticated)/media/[id]/Embeds";
 import { usePostSaveStates } from "@/lib/media/xPostSaves";
 import { evidenceRootKey, factFacet } from "@/app/(authenticated)/media/[id]/evidence/model";
@@ -95,10 +95,11 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
     return identity ? deviceProgress(store, `x_capture:${id}`, identity, null, async () =>
       (await readEdition<{ data: CursorSnapshot }>(lease, "cursor")).data, lease) : null;
   }, [id, lease, store]);
-  const reader = useDocumentReader(id, useMemo(() => ({ source, progress, entry: { fresh: null, cold: null, view: savedView }, host: {
+  const reader = useDocumentReader(id, useMemo(() => ({ source, progress, entry: { visit: savedView,
+    link: (doc: import("@/lib/documentReader/model").ReaderDocument) => arrivalRef.current?.initialLink(doc) ?? null }, host: {
     scrollport: (element: HTMLElement, geometryChanged: (reason: "Occlusion" | "Layout") => void) => {
       const releaseScroll = publishPaneScroll(element);
-      const releaseChrome = chrome.registerReaderScrollport(element);
+      const releaseChrome = chrome.registerReaderScrollport(element, () => readerRef.current?.turn("forward") ?? false);
       const releaseViewport = viewport.registerReaderScrollport(element, geometryChanged);
       return () => { releaseScroll(); releaseChrome(); releaseViewport(); };
     },
@@ -182,7 +183,9 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
     const stops = fragments.map(fragment => store.subscribe({ kind: "annotations", source_ref: `fragment:${fragment}`, cursor: null, limit: 100 }, () => refreshMap.current(), () => {}));
     return () => { for (const stop of stops) stop(); };
   }, [doc, store]);
-  const arrival = useSourceArrival({ resolveLocally: overlay && doc ? (target, signal) => resolveEditionArrival(overlay, doc, target, signal) : undefined, ready: state.restored, sourceIdentity: doc?.identity ?? null, apply: async (target, context) => {
+  const arrival = useSourceArrival({ resolveLocally: overlay && doc ? (target, signal) => resolveEditionArrival(overlay, doc, target, signal) : undefined,
+    reader: { waitForLocalSource: overlay !== null, locate: (target, supplied) => resolvedArrivalTarget(target, supplied, { kind: "capture", id }, null) },
+    ready: state.restored, sourceIdentity: doc?.identity ?? null, apply: async (target, context) => {
     if (!doc || context.signal.aborted) return "Cancelled";
     if (target.kind === "resource") {
       if (context.mayFocus()) reader.focusSource();
@@ -200,15 +203,14 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
       if (location.kind === "live") destination = targetOfLiveLocation(location, doc);
       else if (location.kind === "point") destination = targetOfSourcePoint(location, doc);
       else if (location.kind === "located") {
-        const locator = location.locator;
-        if (locator.type !== "x_capture_offsets" || location.source_identity !== locator.capture_id || doc.kind !== "text") return "Unavailable";
-        const unit = doc.units.find(unit => unit.xPost?.owner?.capture_id === locator.capture_id && unit.xPost.owner.fragment_id === locator.fragment_id);
-        if (!unit || locator.end_offset > unit.length || locator.text_quote_selector && Array.from(unit.text).slice(locator.start_offset, locator.end_offset).join("") !== locator.text_quote_selector.exact) return "Unavailable";
-        destination = targetOfLocator(locator, doc);
-        paint = inspectionOfLocator(locator, doc, location.precision);
+        if (location.locator.type !== "x_capture_offsets") return "Unavailable";
+        const located = locatedPassage(doc, location);
+        if (located?.kind !== "Passage") return "Unavailable";
+        destination = located.target;
+        paint = located.paint;
       }
     }
-    if (target.kind === "reader_destination") destination = destinationTarget(target.destination, reader);
+    if (target.kind === "reader_destination") destination = destinationTarget(target.destination, doc, null);
     if (target.kind === "highlight") {
       const row = (await store.query({ kind: "resource", ref: `highlight:${target.highlight_id}` })).rows[0]?.resource;
       const placed = row?.selection ? placeSelection(doc, id, row.selection) : null;
@@ -216,7 +218,7 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
     }
     if (!destination) return "Unavailable";
     if (!context.restored) {
-      const result = await reader.inspect({ target: destination, signal: context.signal });
+      const result = await reader.follow(context.activationId, destination, context.signal);
       if (result.kind === "Cancelled") return "Cancelled";
       if (result.kind === "Unavailable") return "FailureHandled";
     }

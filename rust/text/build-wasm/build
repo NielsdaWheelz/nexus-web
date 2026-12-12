@@ -16,7 +16,7 @@ fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-../target}"
 # Remap paths recorded by rustc. Cargo hashes workspace-relative package paths
 # for symbols. Host-built dependencies still affect those hashes, so the
-# helper's byte comparison uses the pinned toolchain on x86_64 gnu linux.
+# helper's byte gate builds with the pinned linux/amd64 image.
 crate=$(cd .. && pwd)
 cargo_home=${CARGO_HOME:-"$HOME/.cargo"}
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$crate=rust/text"$'\x1f'"--remap-path-prefix=$cargo_home=/cargo"

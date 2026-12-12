@@ -18,3 +18,10 @@ app setup at 20:42:37 pst on 2026-11-24. the crash report is
 reported `emulator-5554` absent during both uptime polling and cleanup. the
 lab removed its owned backend runtime. private evidence is
 `integration-current-main/android-offline-42656bc7/` in the epub state directory.
+
+on 2026-12-10, the apparatus replay at `5b60f587` booted an owned api 35 profile
+on `emulator-5582`. while gradle prepared the apk, the emulator logged the
+netsim wifi socket closure and aborted. the apk built, but adb had lost the
+device before app setup. the lab removed its owned runtime. the run and host
+cleanup receipts are under `~/.local/state/dev-server/evidence/nexus-apparatus/apparatus-android-menu/`
+on macbook.

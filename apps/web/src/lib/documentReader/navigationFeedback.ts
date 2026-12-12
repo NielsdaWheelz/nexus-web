@@ -1,5 +1,5 @@
 import type { Line } from "@/components/feedback/stage";
-import type { NavigationFailure } from "./navigator";
+import type { NavigationFailure } from "./position";
 
 const NAVIGATION_FACTS: Record<NavigationFailure["operation"], string> = {
   Open: "couldn’t open that passage.",
