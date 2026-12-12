@@ -668,27 +668,29 @@ at `1eac077225`, the signed browser ran the new wording case twice in each of de
 
 ## records
 
-z closes these by construction, each shown by a journey:
+the cutover removes the old preparation and retirement paths. the retired records and their evidence are below.
 
-| record | journey |
+| retired record | evidence |
 | --- | --- |
-| action-menu-early-geometry-retirement | 2 |
-| source-menu-initial-publication | 1 |
-| menu-prepared-verbs-wrap-mid-word | 13 |
-| menu-late-arrival-needs-latency-data | 1 |
-| action-menu-retirement-announcement-contract | 2 |
-| resource-action-reads-wait-before-send | 1: no read precedes a menu |
-| account-menu-closes-while-sync-status-turns | 2 |
-| phone-action-sheet-dies-on-late-keyboard-resize | 7 |
-| android-webview-post-drag-menu-reopen | 7 |
-| outline-touch-menu-ignores-escape | 7 |
-| outline-bullet-menu-opens-over-the-sidebar | 11 |
-| journal-action-trigger-focus | 7: focus returns to the opener, or to the row that took its place |
-| resource-context-menu-coverage | 6 |
-| action-menu-label-case | 13 |
-| mobile-page-menus-ignore-back | 7 |
+| action-menu-early-geometry-retirement, source-menu-initial-publication, action-menu-retirement-announcement-contract | journeys 1 and 2 exercise first-frame publication and the held face. the old late-publish and geometry invalidators are gone. |
+| menu-late-arrival-needs-latency-data, resource-action-reads-wait-before-send | journeys 1 and 12 check that opening starts no action read and that the retired route returns 404. |
+| account-menu-closes-while-sync-status-turns | both installed v20 runs held the same face, focus and rows through the sync status changes. |
+| android-webview-post-drag-menu-reopen | signed emulator and physical handset input reopened the same item's menu immediately after dragging its sheet closed. |
+| resource-context-menu-coverage | signed browser comparisons matched the exact episode and feed projections. the outline crossing matched bullet and overflow commands. |
+| action-menu-label-case | all 165 catalog words passed the lowercase check. external names retain their spelling. |
+| mobile-page-menus-ignore-back | both installed running-head runs used android back to close the reader's contents and more sheets, restored focus, and kept the reader in the same pane and document. |
 
-z folds `resource-menu-device-qualification` into a new `issues/menus-handset.md`. it records whatever the handset leaves unproved: the fling at 400 ms, back, and talkback.
+the original records below still carry specific checks.
+
+| record | remaining check |
+| --- | --- |
+| [menu-prepared-verbs-wrap-mid-word](issues/menu-prepared-verbs-wrap-mid-word.md) | check the complete 320 px typography matrix and the original desktop feed case. |
+| [phone-action-sheet-dies-on-late-keyboard-resize](issues/phone-action-sheet-dies-on-late-keyboard-resize.md) | the handset collection sheet stayed open through keyboard closure. the earlier downloaded-reader report still needs a direct replay. |
+| [outline-touch-menu-ignores-escape](issues/outline-touch-menu-ignores-escape.md) | signed browser escape returned focus on the resource-outline bullet. exercise android back on the editable outline's held bullet. |
+| [outline-bullet-menu-opens-over-the-sidebar](issues/outline-bullet-menu-opens-over-the-sidebar.md) | check the original leading trigger at the narrow desktop pane boundary. |
+| [journal-action-trigger-focus](issues/journal-action-trigger-focus.md) | verify signed focus recovery in both directions between the closed band and day controls. |
+
+`resource-menu-device-qualification` is folded into [menus on a physical handset](issues/menus-handset.md). the handset passed the collection fling, hold, back and keyboard closure checks. spoken labels, actual composition and native admission transitions remain open.
 
 ## review
 
