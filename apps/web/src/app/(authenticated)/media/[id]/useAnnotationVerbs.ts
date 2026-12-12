@@ -10,6 +10,7 @@ import { CommandTooLargeError, HighlightCaptureRefusal } from "@nexus/authored/t
 // once its marks load. Resizing and relocation replace one highlight's whole
 // selection capture locally; its identity, colour and notes stay.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useOutcome } from "@/components/feedback/Feedback";
 import type { Line, Retract, Verb, Verbs } from "@/components/feedback/stage";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
@@ -17,6 +18,7 @@ import { createRandomId } from "@/lib/createRandomId";
 import {
   rejectedSelectionFact,
   useReaderState,
+  type FillMark,
   type Mark,
   type MarkEvent,
   type SelectionEvent,
@@ -57,8 +59,10 @@ interface BoundsSession {
   readonly issue: Line | null;
 }
 
+type MarkMenu = Omit<Extract<MarkEvent, { kind: "activate" }>, "marks"> & { readonly marks: readonly FillMark[] };
+
 export interface AnnotationVerbs {
-  readonly menu: Extract<MarkEvent, { kind: "activate" }> | null;
+  readonly menu: MarkMenu | null;
   readonly composer: SelectionComposer;
   readonly focused: string | null;
   readonly hovered: string | null;
@@ -124,6 +128,13 @@ export function useAnnotationVerbs(input: {
   const [focused, setFocused] = useState<string | null>(null);
   const activatedMark = useRef<Mark | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
+  const currentHover = useRef<string | null>(null);
+  const hover = useCallback((id: string | null) => {
+    if (currentHover.current === id) return;
+    currentHover.current = id;
+    // Continuous pointer events must commit the mark before the next paint.
+    flushSync(() => setHovered(id));
+  }, []);
   const [noteEdit, setNoteEdit] = useState<AnnotationVerbs["noteEdit"]>(null);
   // A mounted row outlives closeNoteEdit, so a request number never repeats within a pane visit.
   const noteRequest = useRef(0);
@@ -265,7 +276,7 @@ export function useAnnotationVerbs(input: {
     if (composer.draft?.highlightId !== id) {
       const annotation = store.annotation(id);
       if (annotation?.placement.kind === "placed") {
-        if (!composer.activate({id, color: annotation.color, anchor: annotation.placement.anchor}, publication, false)) return;
+        if (!composer.activate({ id, ink: { kind: "fill", color: annotation.color }, anchor: annotation.placement.anchor }, publication, false)) return;
       } else if (!composer.dismiss()) return;
     }
     composer.cancelReselection();
@@ -428,7 +439,7 @@ export function useAnnotationVerbs(input: {
       composer.select(next); setMenu(null);
     },
     onMarks(event) {
-      if (event.kind === "hover") return setHovered(event.ids[0] ?? null);
+      if (event.kind === "hover") return hover(event.id);
       if (!event.marks.length) {
         if (!currentBounds.current) composer.release();
         return;
@@ -437,13 +448,19 @@ export function useAnnotationVerbs(input: {
       retireSelection();
       showBounds(null);
       setSelectionIssue(null);
-      setFocused(event.marks[0]?.id ?? null);
-      const only = event.marks.length === 1 ? event.marks[0] : null;
-      activatedMark.current = only ?? null;
-      if (!only) { setMenu(event); return; }
+      const fills = event.marks.filter((mark): mark is FillMark => mark.ink.kind === "fill");
+      const [first, second] = fills;
+      if (!first) {
+        setMenu(null);
+        openEvidence(event.marks[0].id);
+        return;
+      }
+      setFocused(first.id);
+      activatedMark.current = second ? null : first;
+      if (second) { setMenu({ ...event, marks: fills }); return; }
       // library members' highlights are read-only server evidence.
-      if (store.annotation(only.id)) composer.activate(only, event.identity, event.input !== "touch");
-      else openEvidence(only.id);
+      if (store.annotation(first.id)) composer.activate(first, event.identity, event.input !== "touch");
+      else openEvidence(first.id);
     },
     share(trigger) {
       void withHighlight().then((result) => {
@@ -451,7 +468,7 @@ export function useAnnotationVerbs(input: {
       });
     },
     focus: setFocused,
-    hover: setHovered,
+    hover,
     chooseMark(id) {
       const mark = menu?.marks.find((entry) => entry.id === id);
       if (mark && menu) {

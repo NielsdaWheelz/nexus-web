@@ -165,12 +165,24 @@ class ReaderDirectFactOut(_ReaderMapOut):
 
 
 class ReaderEvidenceRootOut(_ReaderMapOut):
-    """One exact resource; native content owns its placement when present."""
+    """One exact resource or a link occurrence placed at its near passage."""
 
     ref: str
     content: ReaderEvidenceContentOut
     resolution: ReaderEvidenceResolutionOut | None
     direct_facts: list[ReaderDirectFactOut] = Field(default_factory=list)
+    near: str | None = None
+
+    @model_validator(mode="after")
+    def validate_occurrence(self) -> ReaderEvidenceRootOut:
+        if self.near is not None and (
+            self.resolution is None
+            or len(self.direct_facts) != 1
+            or self.direct_facts[0].origin != "assistant"
+            or self.direct_facts[0].ordinal is not None
+        ):
+            raise ValueError("a placed occurrence requires a resolution and one assistant fact")
+        return self
 
 
 class ReaderEvidenceOut(_ReaderMapOut):

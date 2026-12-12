@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# > 1 )); then
+  echo 'usage: gen-authored-helper [output]' >&2
+  exit 2
+fi
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+output=${1-$repo_root/node/authored/helper.mjs}
+if [[ -z $output || -d $output ]]; then
+  echo 'error: output must name a file' >&2
+  exit 2
+fi
+generated=$(mktemp -d)
+trap 'rm -rf -- "$generated"' EXIT
+docker buildx build --platform linux/amd64 \
+  --file "$repo_root/docker/Dockerfile.authored-helper" \
+  --output "type=local,dest=$generated" "$repo_root"
+mv -- "$generated/helper.mjs" "$output"

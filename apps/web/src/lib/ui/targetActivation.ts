@@ -37,12 +37,19 @@ export type TargetActivation =
   | { readonly kind: "Consume" }
   | { readonly kind: "Unowned" };
 
-/** A pointer's plain click can end text selection; keyboard and modified links keep their intent. */
-export function suppressSelectionActivation(event: TargetActivationEvent): boolean {
+export function selectionIntersects(element: Element): boolean {
+  const selection = element.ownerDocument.getSelection();
+  return selection?.isCollapsed === false && selection.containsNode(element, true);
+}
+
+/** A pointer's plain click can end its link's selection. */
+export function suppressSelectionActivation(event: TargetActivationEvent, anchor?: Element): boolean {
   const intent = workspaceTargetActivationIntent(event);
   const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+  const target = "target" in event && event.target instanceof Element ? event.target : null;
+  const link = anchor ?? target?.closest("a[href]");
   if (intent.kind !== "Open" || intent.intent !== "default" || !(nativeEvent instanceof PointerEvent) ||
-    nativeEvent.pointerType === "" || window.getSelection()?.isCollapsed !== false) return false;
+    nativeEvent.pointerType === "" || !link || !selectionIntersects(link)) return false;
   event.preventDefault();
   return true;
 }

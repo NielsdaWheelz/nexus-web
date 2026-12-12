@@ -1,7 +1,7 @@
 // GENERATED from the API wire schema by scripts/gen-wire.mjs; do not edit.
 // Regenerate: cd apps/web && bun run gen:wire
 
-export const WIRE_REVISION = 29;
+export const WIRE_REVISION = 30;
 
 export interface paths {
     "/assistant-writes": {
@@ -12573,13 +12573,15 @@ export interface components {
         };
         /**
          * ReaderEvidenceRootOut
-         * @description One exact resource; native content owns its placement when present.
+         * @description One exact resource or a link occurrence placed at its near passage.
          */
         ReaderEvidenceRootOut: {
             /** Content */
             content: components["schemas"]["ReaderEvidenceHighlightOut"] | components["schemas"]["ReaderEvidenceSourceReferenceOut"] | components["schemas"]["ReaderEvidenceResourceOut"];
             /** Direct Facts */
             direct_facts: components["schemas"]["ReaderDirectFactOut"][];
+            /** Near */
+            near: string | null;
             /** Ref */
             ref: string;
             /** Resolution */

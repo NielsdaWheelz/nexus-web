@@ -14,7 +14,36 @@
 .list .note :is(sup, sub) { line-height: 0; }
 .text { white-space: pre-wrap; }
 .quiet { color: var(--ink-muted); }
+.lead { margin-block-end: var(--space-1); }
+.lemmaKey {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+  overflow-x: clip;
+  font-family: var(--reader-font-family);
+  font-weight: var(--weight-regular);
+  color: var(--ink);
+  font-size: min(var(--reader-font-size-px),
+    max(.875rem, calc(var(--reader-font-size-px) * var(--excerpt-scale, 1))),
+    var(--excerpt-max-size, 100rem));
+  line-height: var(--content-line-height, var(--reader-line-height));
+}
+.lemma, .showLemma { display: flex; min-inline-size: 0; }
+.showLemma { margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; }
+.showLemma:focus-visible { outline: var(--focus-ring-width) solid var(--ring); outline-offset: calc(-1 * var(--focus-ring-width)); }
+.lemmaHead { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.lemmaTail { flex: none; margin-inline-start: .25em; }
+.lemma [data-color="yellow"] { background: var(--highlight-yellow); }
+.lemma [data-color="green"] { background: var(--highlight-green); }
+.lemma [data-color="blue"] { background: var(--highlight-blue); }
+.lemma [data-color="pink"] { background: var(--highlight-pink); }
+.lemma [data-color="purple"] { background: var(--highlight-purple); }
+.bracket { flex: none; color: var(--ink-muted); }
+.bracket:not(:first-child) { margin-inline-start: .2em; }
+.gloss { font-size: var(--content-meta-font-size, var(--text-sm)); color: var(--ink-muted); }
 @media (forced-colors: active) {
-  .count { color: CanvasText; }
+  .count, .lemmaKey, .bracket, .gloss { color: CanvasText; }
+  .lemma [data-color] { background: transparent; }
+  .showLemma:focus-visible { outline-color: Highlight; }
   .group[data-active="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
 }

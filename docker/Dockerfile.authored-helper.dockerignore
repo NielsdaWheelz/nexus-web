@@ -1,0 +1,13 @@
+**
+!apps/web/scripts/gen-authored-helper.mjs
+!node/authored/package.json
+!node/authored/bun.lock
+!node/authored/helper.ts
+!node/authored/src/**
+!rust/text/Cargo.toml
+!rust/text/Cargo.lock
+!rust/text/rust-toolchain.toml
+!rust/text/src/**
+!rust/text/build-wasm/Cargo.toml
+!rust/text/build-wasm/build
+!rust/text/build-wasm/src/**

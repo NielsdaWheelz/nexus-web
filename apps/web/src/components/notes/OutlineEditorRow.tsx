@@ -8,7 +8,7 @@ import {useRef, type HTMLAttributes, type ReactNode, type MouseEvent as ReactMou
 import type {ResourceProjection} from "@nexus/authored/types";
 import {useThingMenu} from "@/components/menus/useThingMenu";
 import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
-import {FullResourceBody} from "@/components/resources/ExcerptDisclosure";
+import {ItemPassage, lemma} from "@/components/resources/Passage";
 import ResourceMetadata from "@/components/resources/ResourceMetadata";
 import {Fact, Failed} from "@/components/feedback/Fact";
 import {authoredItem} from "@/lib/notes/presentation";
@@ -134,14 +134,16 @@ export interface OutlineRowChrome {
 /** `openMenu` is the bullet menu's opener while the bullet is mounted; a touch hold released in place calls it. */
 export interface OutlineRowMount {row_id: string; dom: HTMLElement; leading: HTMLElement; disclose: HTMLElement; trailing: HTMLElement; content: HTMLElement; presentation: HTMLElement; annotation: HTMLElement; openMenu: ((opener: HTMLElement, point: Point) => void) | null}
 
-function OutlineMenu({mount, row, history, today, day, checked, marker, glyph, identity, sourceMissing}: {
+function OutlineMenu({mount, row, history, today, day, checked, marker, glyph, identity, excerpt, sourceMissing}: {
   mount: OutlineRowMount; row: OutlineRowChrome; history: OutlineHistory; today: string | null; day: string | null;
-  checked: boolean; marker: Marker; glyph: ReactNode; identity: string; sourceMissing: boolean;
+  checked: boolean; marker: Marker; glyph: ReactNode; identity: string; excerpt: ResourceProjection["excerpt"]; sourceMissing: boolean;
 }) {
   const runtime = usePaneRuntime();
   const authored = useAuthoredThing(row.resource, history);
   const dragOwns = useOutlineDragContact();
   const {href, label} = row;
+  const lang = excerpt?.kind === "content" ? excerpt.body.lang ?? undefined : undefined;
+  const head = excerpt ? lemma(label, lang, 6, 2).head : null;
   const target = href !== null ? {href, labelHint: label} : null;
   const {thing, more, releaseHold} = useThingMenu(() => {
     const here: HereRow[] = [];
@@ -187,12 +189,12 @@ function OutlineMenu({mount, row, history, today, day, checked, marker, glyph, i
     : checked && row.resource ? <WorkSign resource={row.resource} today={today} date={day} history={history} context={context} anchorRef={anchorRef}
       className={bullet} marker={marker} href={href} label={label} extended={extended}/>
     : href ? <a {...context} ref={anchorRef} className={bullet} href={href} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
-      aria-label={`open ${identity}: ${label}`} data-workspace-rich-target="true"
+      aria-label={head ?? `open ${identity}: ${label}`} lang={lang} data-workspace-rich-target="true"
       onClick={event => {if (!extended(event)) activate(event);}}
       onKeyDown={event => {context.onKeyDown?.(event); if (!event.defaultPrevented) activate(event);}}>{glyph}</a>
     : <button {...context} ref={anchorRef} type="button" className={bullet} tabIndex={0} data-outline-bullet="true" data-marker={marker}
-      data-row-focusable="true" aria-label={`actions for ${identity}: ${label}`} onClick={extended}>{glyph}</button>}
-  </span>, mount.leading)}{createPortal(<OverflowMenuButton {...more} className={styles.menu} aria-label={`more actions for ${label}`}/>, mount.trailing)}</>;
+      data-row-focusable="true" aria-label={`actions for ${identity}: ${head ?? label}`} lang={lang} onClick={extended}>{glyph}</button>}
+  </span>, mount.leading)}{createPortal(<OverflowMenuButton {...more} className={styles.menu} aria-label={`more actions for ${head ?? label}`} lang={lang}/>, mount.trailing)}</>;
 }
 
 function ReturnLine({back, mount, reveal}: {back: Extract<OutlineRowChrome["returnLine"], {kind: "return"}>; mount: OutlineRowMount; reveal(target: OutlineTarget): void}) {
@@ -224,6 +226,7 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
     const type = resourceType(scheme, null);
     const identity = resourceTypeName(type);
     const resource = row.resource;
+    const excerpt = row.oversized ? null : resource?.excerpt ?? null;
     const workView = resource?.kind === "note" ? resource.work : null;
     const work = workView?.designation.kind === "card" && !workView.designation.enabled ? null : workView?.designation.kind ?? null;
     const day = row.day ?? today;
@@ -259,15 +262,18 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
     </>;
     if (!row.oversized && row.kind === "reference" && resource?.kind === "highlight" && resource.source_ref !== null) {
       const locator = resource.selection?.locator;
-      const citation = {mount, page: locator?.type === "pdf_page_geometry" ? locator.page_number : null};
+      const citation = {mount, href: row.href, page: locator?.type === "pdf_page_geometry" ? locator.page_number : null};
       citations.get(resource.source_ref)!.push(citation);
     }
     return [<OutlineMenu key={`${row.row_id}:menu`} mount={mount} row={row} history={history} today={today} day={day}
-      checked={check} marker={marker} glyph={glyph} identity={identity} sourceMissing={sourceMissing}/>,
+      checked={check} marker={marker} glyph={glyph} identity={identity} excerpt={excerpt} sourceMissing={sourceMissing}/>,
       createPortal(disclose, mount.disclose, `${row.row_id}:disclose`), createPortal(trailing, mount.trailing, `${row.row_id}:trailing`),
       ...(returnLine ? [createPortal(returnLine, mount.dom, `${row.row_id}:return`)] : []),
       ...(row.kind === "reference" && row.ref !== null ? [createPortal(<>
-        {!row.oversized && resource?.kind === "highlight" ? <div className={styles.excerpt}><FullResourceBody item={authoredItem(resource, null, row.href)}/></div> : resource?.excerpt ? <FullResourceBody item={authoredItem(resource, null, row.href)} /> : row.href ? <a href={row.href} data-workspace-rich-target="true" onClick={event => activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}})}>{row.label}</a> : row.label}
+        {excerpt && resource ? <div className={resource.kind === "highlight" ? styles.excerpt : undefined}>
+          <ItemPassage item={authoredItem(resource, null, row.href)} lines={4}/>
+        </div>
+          : row.href ? <a href={row.href} data-workspace-rich-target="true" onClick={event => activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}})}>{row.label}</a> : row.label}
         {scheme === "media" ? <EpisodeBibliography mediaId={parsed!.id} returnFocus={() => mount.leading.querySelector<HTMLElement>("[data-row-focusable]")}/> : null}
       </>, mount.presentation, `${row.row_id}:content`), ...(!row.oversized && resource?.kind === "highlight" ? [createPortal(<HighlightAnnotation highlightRef={resource.ref} resource={resource} occurrenceKey={row.row_id} editable={row.annotation !== null} outline={row.annotation} onWorkOwners={row.workOwners}/>, mount.annotation, `${row.row_id}:annotation`)] : [])] : [])];
   };
@@ -296,7 +302,7 @@ function LinkedMessage({subject, children}: {subject: string; children(item: Res
   return children(remote.status === "ready" ? remote.data : null);
 }
 
-type Citation = {mount: OutlineRowMount; page: number | null};
+type Citation = {mount: OutlineRowMount; page: number | null; href: string | null};
 
 /** Each local resolve admits up to 100 distinct sources. Keep the excerpt and annotation mounted
  * when a source enters or leaves a batch. Only its citation depends on this read; a citation already
@@ -308,8 +314,8 @@ function HighlightCitations({sources, citations}: {sources: string[]; citations:
     {[...read.resources.values()].flatMap(resource => {
       const title = resource.title?.trim();
       if (!title) return [];
-      return (citations.get(resource.ref) ?? []).map(({mount, page}) => createPortal(
-        <span className={styles.citation}>{title}{page !== null ? <><span aria-hidden="true"> · </span>page {page}</> : null}</span>,
+      return (citations.get(resource.ref) ?? []).map(({mount, page, href}) => createPortal(
+        <span className={styles.citation}><span dir="auto">{title}</span>{href === null || page !== null ? <><span aria-hidden="true"> · </span>{href === null ? "source not on this device" : `page ${page}`}</> : null}</span>,
         mount.presentation, mount.row_id,
       ));
     })}

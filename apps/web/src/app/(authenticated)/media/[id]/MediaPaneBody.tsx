@@ -4,7 +4,6 @@
 // over the media's publication and cursor, the annotations painted over it,
 // find, the chrome around it, and reading activity. Everything positional is
 // the reader's; this file only composes.
-import { normalize } from "@nexus/authored/rules";
 import {
   useCallback,
   useEffect,
@@ -23,6 +22,7 @@ import { Ruling } from "@/components/feedback/Ruling";
 import type { Line, Retract } from "@/components/feedback/stage";
 import ReaderCitation from "@/components/ui/ReaderCitation";
 import { remoteArtwork } from "@/components/ui/Artwork";
+import { useCompanionPresentation } from "@/components/workspace/companionPresentation";
 import HostedContents from "./HostedContents";
 import { useShareController } from "@/lib/sharing/controller";
 import { resourceShareTarget } from "@/lib/sharing/targets";
@@ -40,7 +40,7 @@ import { usePinnedEdition } from "@/lib/offline/PinProvider";
 import { editionHtml, editionMember, editionReader, readEdition } from "@/lib/offline/readerEdition";
 import { EditionOverlay, useEditionOverlay } from "@/lib/offline/EditionOverlay";
 import type { EditionLease } from "@/lib/offline/pins";
-import { usePaneReturnReady } from "@/lib/workspace/paneReturnMemento";
+import { definePaneVisitDataKey, usePaneReturnReady, usePaneVisitData } from "@/lib/workspace/paneReturnMemento";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
 import { paneScrollRef, publishPaneScroll } from "@/lib/panes/paneScroll";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
@@ -51,16 +51,19 @@ import type { MediaSummary } from "@/lib/media/mediaSummary";
 import { usePaneFreeServerValue, useSettled, type ServerValue } from "@/lib/api/serverState";
 import { assertNever } from "@/lib/assertNever";
 import type { ApiJson } from "@/lib/api/wire";
-import { localRange, readingPublicationIdentity, sourceUnit, type CursorSnapshot } from "@/lib/documentReader/model";
+import { sourceTarget, type CursorSnapshot, type ReaderDocument, type ReaderTarget } from "@/lib/documentReader/model";
 import { PositionRibbon } from "@/lib/documentReader/chrome/MapRail";
 import {
   ReaderRuling,
   useDocumentReader,
   useReaderState,
   type Decorations,
+  type Mark,
+  type MarkAnchor,
   type Reader,
 } from "@/lib/documentReader/DocumentReader";
 import { sameAnchor } from "@/lib/documentReader/anchors";
+import { activateReaderDestination } from "@/lib/documentReader/navigation";
 import type { ReaderOptions } from "@/lib/documentReader/runtime";
 import { useFind } from "@/lib/find/useFind";
 import { holdProgress } from "@/lib/consumption/state";
@@ -85,7 +88,7 @@ import { useArrivalFailure, useSourceArrival, type SourceArrivalContext, type So
 import { deviceProgress, retainedProgress } from "@/lib/reader/deviceProgress";
 import { sourceTargetFromHref } from "@/lib/resources/sourceTarget";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
-import type { OpenIntent, TargetActivationEvent } from "@/lib/ui/targetActivation";
+import { workspaceTargetActivationIntent, type OpenIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import { openAsyncResult } from "@/lib/panes/openResult";
 import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
 import { useIntervalPoll } from "@/lib/useIntervalPoll";
@@ -96,7 +99,7 @@ import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import { useReaderActivity } from "./activity";
 import { useFailedReadRepair } from "@/lib/api/serverState";
 import { createMediaAnnotations } from "./annotations";
-import { openSavedPassage, type ActiveInspection, type ReaderAnnotation } from "@/lib/documentReader/annotations";
+import { openSavedPassage, type ActiveInspection } from "@/lib/documentReader/annotations";
 import { useAuthoredStore } from "@/lib/authored/provider";
 import { useReaderChrome } from "./chrome";
 import HereEnds from "./HereEnds";
@@ -105,26 +108,35 @@ import { usePostSaveStates } from "@/lib/media/xPostSaves";
 import EvidencePane from "./evidence/EvidencePane";
 import type { EvidenceActions } from "./evidence/EvidenceRow";
 import type { EvidenceOpenRequest } from "./evidence/EvidenceRow";
-import { matches as matchesEvidence, near } from "./evidence/model";
+import { evidenceRootKey, facets, matches as matchesEvidence, near, passageAnchor, revealFacet, type Filter } from "./evidence/model";
 import type { ReaderDestination } from "@/lib/documentReader/location";
 import {
   hostedProgress,
   usePositionFeedback,
   hostedSource,
-  inspectionOfLocator,
-  targetOfLocator,
   targetOfSourcePoint, targetOfLiveLocation,
   useReaderVisit,
   useDevicePositionObservation,
   resolveEditionArrival,
   readerDestinationHref,
   destinationTarget,
+  locatedPassage,
+  resolvedArrivalTarget,
 } from "./hostedReader";
 import InkStroke, { measureInk, type Ink } from "./InkStroke";
 import SelectionDock from "./SelectionDock";
 import { HostedReaderView, TranscriptChrome, TranscriptState } from "./Transcript";
 import { useAnnotationVerbs, type AnnotationVerbs } from "./useAnnotationVerbs";
 import styles from "./media.module.css";
+
+const FACETS = definePaneVisitDataKey<ReadonlySet<Filter>>("Reader.Facets");
+const EMPTY_FACETS: ReadonlySet<Filter> = new Set();
+const FORCED_COLOURS = "(forced-colors: active)";
+function subscribeForcedColours(change: () => void) {
+  const colors = matchMedia(FORCED_COLOURS);
+  colors.addEventListener("change", change);
+  return () => colors.removeEventListener("change", change);
+}
 
 export default function MediaPaneBody() {
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
@@ -304,6 +316,17 @@ function MediaPane({ record, lease, overlay }: {
 }) {
   const runtime = requirePaneRuntime(usePaneRuntime(), "MediaPaneBody");
   const { requestSecondarySurface } = runtime;
+  const companion = useCompanionPresentation();
+  const capturedFacets = useRef<ReadonlySet<Filter>>(EMPTY_FACETS);
+  const savedFacets = usePaneVisitData(FACETS, () => capturedFacets.current);
+  const facetScope = `${runtime.visitId}:${runtime.routeKey}`;
+  const [facetsVisit, setFacetsVisit] = useState(facetScope);
+  const [hidden, setHidden] = useState(() => savedFacets ?? EMPTY_FACETS);
+  if (facetsVisit !== facetScope) {
+    setFacetsVisit(facetScope);
+    setHidden(savedFacets ?? EMPTY_FACETS);
+  }
+  capturedFacets.current = hidden;
   const paneActive = usePaneIsActive();
   const presented = usePaneIsPresented();
   const observing = useObservationDemand(presented);
@@ -377,9 +400,10 @@ function MediaPane({ record, lease, overlay }: {
     fork.current.retract();
     fork.current.retract = fact === null ? () => {} : fork.current.outcome.say({ fact });
   }, []);
-  const [openingActivation] = useState(() => runtime.paneEntryDelivery?.activationId);
   const savedView = useReaderVisit(readerRef);
-  const entry = useMemo(() => ({ fresh: null, cold: null, view: savedView }), [savedView]);
+  const entry = useMemo<ReaderOptions["entry"]>(() => ({
+    visit: savedView, link: doc => arrivalRef.current?.initialLink(doc) ?? null,
+  }), [savedView]);
   const chrome = useMobileChrome();
   const viewport = useMobileViewport();
   const readerScrollport = useRef<HTMLElement | null>(null);
@@ -393,7 +417,7 @@ function MediaPane({ record, lease, overlay }: {
         host: { scrollport: (element: HTMLElement, geometryChanged: (reason: "Occlusion" | "Layout") => void) => {
           const releaseScroll = publishPaneScroll(element);
           readerScrollport.current = element;
-          const releaseChrome = chrome.registerReaderScrollport(element);
+          const releaseChrome = chrome.registerReaderScrollport(element, () => readerRef.current?.turn("forward") ?? false);
           const releaseViewport = viewport.registerReaderScrollport(element, geometryChanged);
           return () => {
             if (readerScrollport.current === element) readerScrollport.current = null;
@@ -543,6 +567,15 @@ function MediaPane({ record, lease, overlay }: {
   const [openKey, setOpenKey] = useState<EvidenceOpenRequest | null>(null);
   const latestOpenRequest = useRef<EvidenceOpenRequest | null>(null);
   const pendingEvidenceArrival = useRef<AbortSignal | null>(null);
+  const connectionsOpen = runtime.secondaryPane?.visibility === "visible"
+    && runtime.secondaryPane.active_surface_id === "resource-connections";
+  const revealOwner = useRef({ companion, connectionsOpen, retire: null as (() => void) | null });
+  revealOwner.current.companion = companion;
+  useLayoutEffect(() => {
+    const owner = revealOwner.current;
+    if (owner.connectionsOpen && !connectionsOpen) owner.retire?.();
+    owner.connectionsOpen = connectionsOpen;
+  }, [connectionsOpen]);
   const requestVisit = useRef<string | null>(runtime.visitId);
   requestVisit.current = runtime.visitId;
   // One visit owns the latest reveal; retiring it settles delivery exactly once.
@@ -574,9 +607,11 @@ function MediaPane({ record, lease, overlay }: {
     });
   }, [runtime.visitId]);
   useLayoutEffect(() => {
+    const owner = revealOwner.current;
     requestVisit.current = runtime.visitId;
     return () => {
       if (requestVisit.current === runtime.visitId) requestVisit.current = null;
+      owner.retire?.();
       latestOpenRequest.current?.onResolved(null);
     };
   }, [runtime.visitId]);
@@ -594,29 +629,39 @@ function MediaPane({ record, lease, overlay }: {
 
   // The chosen pane alone resolves, positions and paints a source arrival.
   const [inspection, setInspection] = useState<ActiveInspection | null>(null);
+  async function waitForAnnotations<T>(signal: AbortSignal, read: () => T | undefined): Promise<T | undefined> {
+    let release = () => {};
+    try {
+      return await new Promise<T | undefined>(resolve => {
+        const abort = () => resolve(undefined);
+        const check = () => {
+          const value = read();
+          if (value !== undefined) resolve(value);
+        };
+        const unsubscribe = store.subscribe(check);
+        release = () => { unsubscribe(); signal.removeEventListener("abort", abort); };
+        signal.addEventListener("abort", abort, { once: true });
+        if (signal.aborted) abort();
+        else check();
+      });
+    } finally { release(); }
+  }
+
   async function deliverEvidence(itemId: string, identity: string, context: SourceArrivalContext): Promise<SourceArrivalOutcome> {
     if (context.restored) return "Applied";
     latestOpenRequest.current?.onResolved(null);
     pendingEvidenceArrival.current = context.signal;
     try {
       // local items are complete once read; remote evidence may still be arriving.
-      const found = await new Promise<boolean | null>((resolve) => {
-        let unsubscribe = () => {};
-        const settle = (value: boolean | null) => { unsubscribe(); context.signal.removeEventListener("abort", abort); resolve(value); };
-        const abort = () => settle(null);
-        const check = () => {
-          const current = store.getState();
-          if (current.local.status === "loading") return;
-          if (current.local.annotations.some(annotation => annotation.id === itemId || annotation.ref === itemId)) return settle(true);
-          if (current.remote.status === "loading") return;
-          settle(current.remote.status === "ready" && current.remote.data.identity === identity &&
-            current.remote.data.evidence.roots.some((root) => matchesEvidence(root, itemId)));
-        };
-        unsubscribe = store.subscribe(check);
-        context.signal.addEventListener("abort", abort, { once: true });
-        if (context.signal.aborted) abort(); else check();
+      const found = await waitForAnnotations(context.signal, () => {
+        const current = store.getState();
+        if (current.local.status === "loading") return;
+        if (current.local.annotations.some(annotation => annotation.id === itemId || annotation.ref === itemId)) return true;
+        if (current.remote.status === "ready" && current.remote.data.identity === identity &&
+          current.remote.data.evidence.roots.some((root) => matchesEvidence(root, itemId))) return true;
+        if (!doc || !store.isMapPending(doc)) return false;
       });
-      if (context.signal.aborted || found === null) return "Cancelled";
+      if (context.signal.aborted || found === undefined) return "Cancelled";
       if (!found) return "Unavailable";
       const delivered = requestEvidence(itemId, context);
       requestSecondarySurface("resource-connections");
@@ -626,40 +671,117 @@ function MediaPane({ record, lease, overlay }: {
       if (pendingEvidenceArrival.current === context.signal) pendingEvidenceArrival.current = null;
     }
   }
+  function revealLandedPassage(landed: ActiveInspection, context: SourceArrivalContext) {
+    const anchor = landed.anchors[0];
+    if (!doc || context.purpose !== "Open" || context.restored || context.signal.aborted
+      || landed.precision !== "exact" || landed.anchors.length !== 1 || !anchor) return;
+    revealOwner.current.retire?.();
+    const owner = revealOwner.current;
+    const controller = new AbortController();
+    let unsubscribe = () => {};
+    const retire = () => {
+      unsubscribe();
+      controller.abort();
+      context.signal.removeEventListener("abort", retire);
+      if (owner.retire === retire) owner.retire = null;
+    };
+    owner.retire = retire;
+    context.signal.addEventListener("abort", retire, { once: true });
+    const resolve = () => {
+      const current = reader.getState().document;
+      if (controller.signal.aborted || requestVisit.current !== runtime.visitId || current.status !== "ready"
+        || current.doc.identity !== doc.identity || current.doc.generation !== doc.generation) return retire();
+      const state = store.getState();
+      if (state.local.status === "loading") return;
+      const local = state.local.annotations.find(annotation =>
+        annotation.placement.kind === "placed" && sameAnchor(annotation.placement.anchor, anchor));
+      const remote = state.remote;
+      const root = local || remote.status !== "ready" || remote.data.identity !== doc.identity ? null
+        : remote.data.evidence.roots.filter(root => {
+          if (root.content.kind === "SourceReference") return false;
+          const placed = passageAnchor(root.resolution, doc);
+          return placed !== null && sameAnchor(placed, anchor);
+        }).sort((a, b) => evidenceRootKey(a).localeCompare(evidenceRootKey(b)))[0];
+      const item = local?.id ?? (root ? evidenceRootKey(root) : null);
+      if (item === null) {
+        if (!store.isMapPending(doc)) retire();
+        return;
+      }
+      unsubscribe();
+      setHidden(current => {
+        if (root && [...facets(root)].some(facet => !current.has(facet))) return current;
+        const type = root ? revealFacet(root, item, current) : "highlights";
+        if (!current.has(type)) return current;
+        const next = new Set(current);
+        next.delete(type);
+        return next;
+      });
+      if (owner.companion === "Column") requestSecondarySurface("resource-connections");
+      // Revealing a row leaves the arrival's source focus in place.
+      void requestEvidence(item, { ...context, signal: controller.signal, mayFocus: () => false }).then(retire);
+    };
+    unsubscribe = store.subscribe(resolve);
+    resolve();
+  }
+
+  function paintLandedPassage(paint: Omit<ActiveInspection, "activationId">, context: SourceArrivalContext) {
+    const landed = { ...paint, activationId: context.activationId };
+    setInspection(landed);
+    context.signal.addEventListener("abort", () => {
+      setInspection(current => current?.activationId === context.activationId ? null : current);
+    }, { once: true });
+    revealLandedPassage(landed, context);
+  }
+
+  async function deliverPosition(
+    document: ReaderDocument, target: ReaderTarget, context: SourceArrivalContext,
+    paint?: Omit<ActiveInspection, "activationId">,
+  ): Promise<SourceArrivalOutcome> {
+    if (!context.restored) {
+      const outcome = await reader.follow(context.activationId, target, context.signal);
+      switch (outcome.kind) {
+        case "Cancelled": return "Cancelled";
+        case "Unavailable": {
+          if (target.kind !== "pdf_find") return "FailureHandled";
+          const failure = reader.getState().navigation.failure;
+          if (failure) reader.dismissNavigationFailure(failure);
+          return "Unavailable";
+        }
+        case "Arrived":
+        case "Unchanged": break;
+        default: assertNever(outcome);
+      }
+    } else if (target.kind === "pdf_find" && !await reader.restorePdfFind(target, context.signal)) {
+      return context.signal.aborted ? "Cancelled" : "Unavailable";
+    }
+    if (context.signal.aborted) return "Cancelled";
+    const current = reader.getState().document;
+    if (current.status !== "ready" || current.doc.identity !== document.identity) return "Unavailable";
+    if (paint) paintLandedPassage(paint, context);
+    else if (target.kind === "range" || target.kind === "quads") {
+      const anchor: MarkAnchor = target.kind === "range" ? { ...target, kind: "text" } : { ...target, kind: "pdf" };
+      paintLandedPassage({ identity: document.identity, anchors: [anchor], pages: [], precision: "exact" }, context);
+    }
+    if (context.mayFocus()) reader.focusSource();
+    return "Applied";
+  }
+
   /** A highlight arrives from local authored state: its placed passage, else its evidence row. */
   async function deliverHighlight(highlightId: string, context: SourceArrivalContext): Promise<SourceArrivalOutcome> {
-    if (context.restored) return "Applied";
-    const annotation = await new Promise<ReaderAnnotation | null | undefined>((resolve) => {
-      let unsubscribe = () => {};
-      const settle = (value: ReaderAnnotation | null | undefined) => { unsubscribe(); context.signal.removeEventListener("abort", abort); resolve(value); };
-      const abort = () => settle(undefined);
-      const check = () => { if (store.getState().local.status !== "loading") settle(store.annotation(highlightId)); };
-      unsubscribe = store.subscribe(check);
-      context.signal.addEventListener("abort", abort, { once: true });
-      if (context.signal.aborted) abort(); else check();
-    });
+    const annotation = await waitForAnnotations(context.signal, () =>
+      store.getState().local.status === "loading" ? undefined : store.annotation(highlightId));
     if (annotation === undefined || context.signal.aborted) return "Cancelled";
     if (!annotation || !doc) return "Unavailable";
     if (annotation.placement.kind !== "placed") return deliverEvidence(annotation.id, doc.identity, context);
     const anchor = annotation.placement.anchor;
-    const outcome = await reader.inspect({ signal: context.signal, target: anchor.kind === "text"
-      ? { kind: "range", unit: anchor.unit, start: anchor.start, end: anchor.end } : { kind: "quads", page: anchor.page, quads: anchor.quads } });
-    switch (outcome.kind) {
-      case "Unavailable": return "FailureHandled";
-      case "Cancelled": return "Cancelled";
-      case "Arrived":
-      case "Unchanged": break;
-      default: assertNever(outcome);
-    }
-    setInspection({ identity: doc.identity, anchors: [anchor], pages: [], precision: "exact", activationId: context.activationId });
-    context.signal.addEventListener("abort", () => {
-      setInspection((current) => current?.activationId === context.activationId ? null : current);
-    }, { once: true });
-    if (context.mayFocus()) reader.focusSource();
-    return "Applied";
+    return deliverPosition(doc, anchor.kind === "text" ? { ...anchor, kind: "range" } : { ...anchor, kind: "quads" }, context);
   }
   const arrival = useSourceArrival({
     resolveLocally: overlay && doc ? (target, signal) => resolveEditionArrival(overlay, doc, target, signal) : undefined,
+    reader: {
+      waitForLocalSource: overlay !== null,
+      locate: (target, supplied) => resolvedArrivalTarget(target, supplied, { kind: "media", id }, reader.getState().pdf?.pages ?? null),
+    },
     ready: restored || !readable,
     sourceIdentity: doc?.identity ?? null,
     restoreVisit: {
@@ -670,7 +792,8 @@ function MediaPane({ record, lease, overlay }: {
     },
     onAttempt: (_signal, target) => {
       if (target.kind === "reader_destination" && target.destination.target.kind === "pdf_find") findRef.current?.clear();
-      reader.retireNavigationAttempt();
+      const failure = reader.getState().navigation.failure;
+      if (failure) reader.dismissNavigationFailure(failure);
       forkMiss(null);
     },
     apply: async (result, context) => {
@@ -681,137 +804,64 @@ function MediaPane({ record, lease, overlay }: {
         return "Applied";
       }
       if (result.kind === "highlight") return deliverHighlight(result.highlight_id, context);
-      if (result.kind === "passage") return openSavedPassage(reader, doc, id, result, context, setInspection);
-      const destination: ReaderDestination | null = result.kind === "reader_destination" ? result.destination : null;
-      let sourcePoint: ReturnType<typeof targetOfLiveLocation> = null;
-      if (result.kind === "source" && (result.source.location.kind === "point" || result.source.location.kind === "live")) {
+      if (result.kind === "passage") return openSavedPassage(reader, doc, id, result, context, value => {
+        setInspection(value);
+        if (value !== null && typeof value !== "function") revealLandedPassage(value, context);
+      });
+      if (result.kind === "reader_destination") {
         if (!doc) return "Unavailable";
-        sourcePoint = result.source.location.kind === "live" ? targetOfLiveLocation(result.source.location, doc) : targetOfSourcePoint(result.source.location, doc);
-        if (sourcePoint === null) return "Unavailable";
-      }
-      if (destination !== null || sourcePoint !== null) {
-        if (!doc) return "Unavailable";
-        if (destination?.target.kind === "evidence_item") {
+        const destination = result.destination;
+        if (destination.target.kind === "evidence_item") {
           return deliverEvidence(destination.target.item_id, destination.source_identity, context);
         }
-        const target = sourcePoint ?? (destination !== null ? destinationTarget(destination, reader) : null);
-        if (!target) return "Unavailable";
-        if (!context.restored) {
-          const outcome = await reader.inspect({ target, signal: context.signal,
-            opening: destination !== null && context.purpose === "Open" && context.activationId === openingActivation,
-          });
-          switch (outcome.kind) {
-            case "Unavailable": {
-              if (target.kind !== "pdf_find") return "FailureHandled";
-              const failure = reader.getState().navigation.failure;
-              if (failure) reader.dismissNavigationFailure(failure);
-              return "Unavailable";
-            }
-            case "Cancelled": return "Cancelled";
-            case "Arrived":
-            case "Unchanged": break;
-            default: assertNever(outcome);
-          }
-        } else if (target.kind === "pdf_find" && !await reader.restorePdfFind(target, context.signal)) {
-          return context.signal.aborted ? "Cancelled" : "Unavailable";
-        }
-        if (context.signal.aborted) return "Cancelled";
-        if (target.kind === "range") {
-          setInspection({ identity: doc.identity, anchors: [{ kind: "text", unit: target.unit, start: target.start, end: target.end }], pages: [], precision: "exact", activationId: context.activationId });
-          context.signal.addEventListener("abort", () => {
-            setInspection((current) => current?.activationId === context.activationId ? null : current);
-          }, { once: true });
-        }
-        if (target.kind === "quads") {
-          setInspection({ identity: doc.identity, anchors: [{ kind: "pdf", page: target.page, quads: target.quads }], pages: [], precision: "exact", activationId: context.activationId });
-          context.signal.addEventListener("abort", () => setInspection(current => current?.activationId === context.activationId ? null : current), { once: true });
-        }
-        if (context.mayFocus()) reader.focusSource();
-        return "Applied";
+        const target = destinationTarget(destination, doc, reader.getState().pdf?.pages ?? null);
+        return target ? deliverPosition(doc, target, context) : "Unavailable";
       }
       if (result.kind !== "source") return "Unavailable";
-      const source = result.source;
-      if (source.location.kind === "resource") {
+      const location = result.source.location;
+      if (location.kind === "resource") {
         if (context.mayFocus()) {
           if (doc) reader.focusSource();
           else if (root.current) { root.current.tabIndex = -1; root.current.focus({ preventScroll: true }); }
         }
         return "Applied";
       }
-      if (source.location.kind === "x_post") {
-        if (doc?.kind !== "text") return "Unavailable";
-        const captureId = source.location.capture_id;
+      if (!doc) return "Unavailable";
+      if (location.kind === "point" || location.kind === "live") {
+        const target = location.kind === "point" ? targetOfSourcePoint(location, doc) : targetOfLiveLocation(location, doc);
+        return target ? deliverPosition(doc, target, context) : "Unavailable";
+      }
+      if (location.kind === "x_post") {
+        if (doc.kind !== "text") return "Unavailable";
+        const captureId = location.capture_id;
         const units = doc.units.filter(unit => unit.xPost?.relation === "primary" && unit.xPost.owner?.capture_id === captureId);
         if (units.length !== 1) return "Unavailable";
-        if (!context.restored) {
-          const outcome = await reader.inspect({ target: { kind: "point", point: { kind: "text", unit: units[0].id, offset: 0 } }, signal: context.signal });
-          if (outcome.kind === "Cancelled") return "Cancelled";
-          if (outcome.kind === "Unavailable") return "FailureHandled";
-        }
-        if (context.signal.aborted) return "Cancelled";
-        if (context.mayFocus()) reader.focusSource();
-        return "Applied";
+        return deliverPosition(doc, { kind: "point", point: { kind: "text", unit: units[0].id, offset: 0 } }, context);
       }
-      if (!doc || source.location.kind !== "located") return "Unavailable";
-      const { locator, precision, source_identity, apparatus_reference_id } = source.location;
-      if (locator.type === "x_capture_offsets") {
-        if (source_identity !== locator.capture_id || doc.kind !== "text") return "Unavailable";
-        const unit = doc.units.find(item => {
-          const owner = item.xPost?.owner;
-          return owner != null && owner.capture_id === locator.capture_id && owner.fragment_id === locator.fragment_id;
-        });
-        if (!unit || locator.end_offset > unit.length || locator.text_quote_selector && Array.from(unit.text).slice(locator.start_offset, locator.end_offset).join("") !== locator.text_quote_selector.exact) return "Unavailable";
-      } else if (source_identity === null || source_identity !== readingPublicationIdentity(doc)) return "Unavailable";
-      if (apparatus_reference_id !== null) {
-        return deliverEvidence(`reader_apparatus_item:${apparatus_reference_id}`, doc.identity, context);
-      }
-      if ((locator.type === "web_text_offsets" || locator.type === "epub_fragment_offsets") && doc.kind === "text") {
-        const unit = sourceUnit(doc, locator.fragment_id);
-        const range = localRange(unit, locator.start_offset, locator.end_offset);
-        if (!unit || !range) return "Unavailable";
-        if (locator.text_quote_selector) {
-          const selected = Array.from(unit.text).slice(range.start, range.end).join("");
-          if (normalize(selected).text !== normalize(locator.text_quote_selector.exact).text) return "Unavailable";
-        }
-      }
-      if (locator.type === "transcript_time_range" && doc.kind === "text" && locator.text_quote_selector) {
-        const actual = doc.units.filter((unit) => unit.time && unit.time.endMs > locator.t_start_ms && unit.time.startMs < locator.t_end_ms).map((unit) => unit.text).join("\n");
-        if (actual !== locator.text_quote_selector.exact) return "Unavailable";
-      }
-      const target = targetOfLocator(locator, doc);
-      const paint = inspectionOfLocator(locator, doc, precision);
-      if (!target || !paint) return "Unavailable";
-      if (!context.restored) {
-        const outcome = await reader.inspect({ target, signal: context.signal });
-        switch (outcome.kind) {
-          case "Unavailable": return "FailureHandled";
-          case "Cancelled": return "Cancelled";
-          case "Arrived":
-          case "Unchanged": break;
-          default: assertNever(outcome);
-        }
-      }
-      const current = reader.getState().document;
-      if (context.signal.aborted) return "Cancelled";
-      if (current.status !== "ready" || current.doc.identity !== doc.identity) return "Unavailable";
-      setInspection({ ...paint, activationId: context.activationId });
-      context.signal.addEventListener("abort", () => {
-        setInspection((current) => current?.activationId === context.activationId ? null : current);
-      }, { once: true });
-      if (context.mayFocus()) reader.focusSource();
-      return "Applied";
+      if (location.kind !== "located") return "Unavailable";
+      const located = locatedPassage(doc, location);
+      if (located === null) return "Unavailable";
+      if (located.kind === "Evidence") return deliverEvidence(located.id, doc.identity, context);
+      return deliverPosition(doc, located.target, context, located.paint);
     },
   });
   arrivalRef.current = arrival;
   useArrivalFailure(arrival.failure);
   const { clear: clearArrival } = arrival;
+  const priorNavigationMode = useRef(navigationMode);
   useEffect(() => {
-    if (inspection && navigationMode === "Reading") clearArrival();
+    const returned = priorNavigationMode.current !== "Reading" && navigationMode === "Reading";
+    priorNavigationMode.current = navigationMode;
+    if (returned) {
+      revealOwner.current.retire?.();
+      if (inspection) clearArrival();
+    }
   }, [clearArrival, inspection, navigationMode]);
 
   const openEvidence = useCallback((item: string | null) => {
     if (requestVisit.current !== runtime.visitId) return;
-    // Clear only a pending evidence arrival, including its initial map wait.
+    revealOwner.current.retire?.();
+    // Clear only a pending explicit evidence arrival, including its initial map wait.
     if (pendingEvidenceArrival.current && !pendingEvidenceArrival.current.aborted) clearArrival();
     if (item) {
       const remote = store.getState().remote;
@@ -846,13 +896,29 @@ function MediaPane({ record, lease, overlay }: {
     check();
     return store.subscribe(check);
   }, [ink, stroke, completeInk, store]);
+  const forcedColours = useSyncExternalStore(subscribeForcedColours, () => matchMedia(FORCED_COLOURS).matches, () => false);
+  const pencils = useMemo(() => {
+    const marks: Mark[] = [];
+    const byEntry = new Map<string, MarkAnchor>();
+    for (const {anchor, entries} of annotations.pencils) {
+      const admitted = entries.filter(entry => [...entry.facets].some(facet => !hidden.has(facet)));
+      if (!admitted.length) continue;
+      if (!forcedColours) marks.push({ id: admitted[0].id, ink: { kind: "pencil" }, anchor });
+      for (const entry of admitted) byEntry.set(entry.id, anchor);
+    }
+    return { marks, byEntry };
+  }, [annotations.pencils, forcedColours, hidden]);
   const inkId = stroke?.id;
-  const decorations = useMemo<Decorations>(() => ({
-    ...annotations.decorations,
-    marks: inkId ? annotations.decorations.marks.filter(mark => mark.id !== inkId) : annotations.decorations.marks,
-    focused: verbs.focused,
-    hovered: verbs.hovered,
-  }), [annotations.decorations, inkId, verbs.focused, verbs.hovered]);
+  const decorations = useMemo<Decorations>(() => {
+    const id = verbs.hovered;
+    const anchor = id === null ? undefined : pencils.byEntry.get(id);
+    return {
+      ...annotations.decorations,
+      marks: [...annotations.decorations.marks.filter(mark => mark.id !== inkId), ...pencils.marks],
+      focused: verbs.focused,
+      hovered: anchor ? { kind: "passage", anchor } : id === null ? null : { kind: "mark", id },
+    };
+  }, [annotations.decorations, inkId, pencils, verbs.focused, verbs.hovered]);
   const paintedMarks = useRef(decorations.marks);
   useLayoutEffect(() => { paintedMarks.current = decorations.marks; }, [decorations.marks]);
   const activePassage = verbs.composer.activePassage;
@@ -866,16 +932,53 @@ function MediaPane({ record, lease, overlay }: {
   findRef.current = find;
 
   // ---- evidence and chrome ----
+  const showLemma = useCallback((anchor: MarkAnchor, event: TargetActivationEvent) => {
+    if (!doc) return;
+    const target: ReaderTarget = anchor.kind === "text"
+      ? { ...anchor, kind: "range" } : { ...anchor, kind: "quads" };
+    const paint = () => {
+      const current = reader.getState().document;
+      if (current.status === "ready" && current.doc.identity === doc.identity && current.doc.generation === doc.generation)
+        setInspection({ identity: doc.identity, anchors: [anchor], pages: [], precision: "exact", activationId: "lemma" });
+    };
+    const show = () => {
+      revealOwner.current.retire?.();
+      if (companion !== "Column") {
+        runtime.closeSecondaryPane({ restoreFocus: false });
+        reader.focusSource();
+      }
+      const bounds = reader.measureBounds();
+      const geometry = reader.measurePassage({ identity: doc.identity, anchor });
+      if (bounds && geometry && geometry.rect.bottom > bounds.top && geometry.rect.top < bounds.bottom) {
+        reader.retireNavigationAttempt();
+        clearArrival();
+        paint();
+      } else void reader.inspect({ target }).then(outcome => {
+        if (outcome.kind === "Arrived" || outcome.kind === "Unchanged") paint();
+      });
+    };
+    const portable = sourceTarget(doc, target);
+    if (portable) activateReaderDestination(reader, { source_identity: doc.identity, target: portable }, event, show);
+    else {
+      const activation = workspaceTargetActivationIntent(event);
+      if (activation.kind === "Open" && activation.intent === "default") {
+        event.preventDefault();
+        show();
+      }
+    }
+  }, [clearArrival, companion, doc, reader, runtime]);
   const { noteEdit, annotate, hover, closeNoteEdit, relocate } = verbs;
   const actions = useMemo<EvidenceActions>(
     () => ({
       verbs: { noteEdit, annotate, hover, closeNoteEdit, relocate },
       mediaLabel: media.title,
+      mediaLanguage: media.language ?? undefined,
+      show: showLemma,
       wantNotes: store.wantNotes,
       pressNote: store.pressNote,
       revalidate: store.revalidateEvidence,
     }),
-    [annotate, closeNoteEdit, hover, media.title, noteEdit, relocate, store],
+    [annotate, closeNoteEdit, hover, media.language, media.title, noteEdit, relocate, showLemma, store],
   );
   const evidence = useMemo(
     () => (
@@ -888,10 +991,12 @@ function MediaPane({ record, lease, overlay }: {
           openKey={openKey}
           onRetry={store.refresh}
           sourceAbsent={sourceAbsent}
+          hidden={hidden}
+          setHidden={setHidden}
         />
       </EditionOverlay>
     ),
-    [actions, annotations, openKey, overlay, reader, runtime.visitId, sourceAbsent, store],
+    [actions, annotations, hidden, openKey, overlay, reader, runtime.visitId, sourceAbsent, store],
   );
   const contents = useMemo(
     () =>

@@ -73,7 +73,7 @@ history: august cached facts beside the items and died reconciling them (`b737c7
      - a right-click on the thing opens at the pointer, with the pointer over the panel's padding, never a row.
      - `shift+F10` or the menu key opens under the thing with the first row lit.
      - touch opens on a tap on `…`, or a hold of `HOLD_MS` = 400 ms on the thing. that is one constant for every hold in nexus **(owner)**; `WorkSection`'s 800 ms undo linger is not a hold.
-     - a `contextmenu` event that follows a touch press is ignored, because android webview fires one on a long press.
+     - a `contextmenu` event that follows a touch press opens no menu. android webview fires one on a long press. a passage marked `data-menu-select` keeps the platform's text selection through any enclosing menu target.
      - the opening touch's compatibility click chooses nothing, even if webview reports a physical click with `detail = 0` and retargets it to the new panel (`suppressPointerReleaseClick`).
      - the innermost thing wins: a chip inside a row opens the chip's menu. a thing under the topmost overlay opens nothing (`usePress`'s `admits`, the interaction owner).
    - **choose.**
@@ -496,7 +496,7 @@ export function perform(choice: Choice, ctx: ActionContext): Promise<Outcome>;  
 - **`/feeds/action-facts/resolve` survives.** it is the record source for discovered podcasts.
 - **deleted in z:** `GET /resource-items/{ref}/actions`, `ResourceActionsOut` and its action union, `services/resource_items/actions.py` (285 lines), and `highlight_action_facts` and `message_action_facts`, whose only callers are there. `media_facts` stays: the imports read it (`imports.py:575`).
 - **offline catalog.** format 6 carries media verbs, library mutability and feed verbs. saved format 5 catalogs require an online rebuild.
-- **wire revision.** `WIRE_REVISION` (`api/edge.py:35`) moved to 29 on 2026-12-08 (`efe294bfa`), after `android-v0.3.22` (2026-12-06). s and z ride 29 unless a release intervenes, in which case the first change after it moves the revision. the android apk (`apps/android/app/build.gradle.kts:58`) and the extension (`extension/nexusClient.ts:5`) bake the revision in, so they are rebuilt after any move.
+- **wire revision.** `WIRE_REVISION` (`api/edge.py:35`) moved to 29 on 2026-12-08 (`efe294bfa`), after `android-v0.3.22` (2026-12-06). s and the original z draft rode 29. the composed cutover adopts main's apparatus revision 30 (`c8e75bdb9`). the android apk (`apps/android/app/build.gradle.kts:58`) and the extension (`extension/nexusClient.ts:5`) bake the revision in, so they are rebuilt after any move.
 
 **composition.** construction runs one way:
 1. adapters: surfaces, via `useThingMenu` and `Glyphs`;
@@ -703,7 +703,7 @@ every finding below was checked against the code before it changed the plan.
 - **`Choice` and `step`.** `Choice` is discriminated at the top. `Slot` has `Go`. the shell takes one synchronous snapshot and sends `Open` to the pure reducer.
 - **server deltas.** the lectern and library-exclude changes are dropped: they broke callers and added an unowned verb. the finish no-op keeps `leave_lectern` and the wire shape. `remove from all…` is the existing dialog again. feed entries keep counting every episode. the canonical resolution gains `title` and `verbs`. a feed's library removal stays its unsubscribe dialog.
 - **freshness.** topic fan-out was costly and churned the page. each surface now passes its own passive reader.
-- **build and wire.** the wire revision rides 29, and the extension is rebuilt too. z moves the provider's imported types before deleting their modules. `Outcome` gains `Unknown`.
+- **build and wire.** before apparatus, the wire revision rode 29, and the extension was rebuilt too. z moves the provider's imported types before deleting their modules. `Outcome` gains `Unknown`.
 - **ownership.** perform splits per kind, so the one rank-3 edit to `lib/menus` (c's todo verbs) is a named crossing.
 - **doherty.** the probe asserts opacity, and the popover no longer fades in.
 - **gestures.** the innermost thing wins, a thing under an overlay opens nothing, and an 8 px gap guards `keep`.

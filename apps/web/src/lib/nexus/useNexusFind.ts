@@ -27,7 +27,7 @@ import { fetchSearchPreview } from "@/lib/search/searchApi";
 import { searchQueryToParams } from "@/lib/search/searchParams";
 import { WRITING_REF, localResult, localSearchApplies, localSearchMatches, localSearchScopes, useLocalSearchPreview, type LocalMatch } from "@/lib/search/localSearch";
 import { useAuthoredQuery } from "@/lib/notes/hooks";
-import { localResourceHref } from "@/lib/resources/localResource";
+import { localReadingHref } from "@/lib/resources/localResource";
 import type { NexusSource, UsageMap } from "./model";
 import type { NexusQuery } from "./query";
 import { canonicalHref, normalizeQuery } from "./rank";
@@ -96,7 +96,7 @@ export function useNexusFind({ open, composing, query, retainedLocalTargets }: {
   const localRow = localRead.data?.rows[0]?.resource ?? null;
   // stable while its row is unchanged; the launcher merges rows on identity.
   const localReference = useMemo(() => localRow?.authored_by_viewer
-    ? localResult(localRow, "", localResourceHref(localRow)) : null, [localRow]);
+    ? localResult(localRow, "", localReadingHref(localRow)) : null, [localRow]);
   const local = useLocalSearchPreview(open && !composing && query.intent.kind === "Search" && localSearchApplies(query.searchQuery) ? query.searchQuery.text.trim() : null, query.searchQuery.requestedKinds, query.searchQuery.scope);
   const scopes = localSearchScopes(query.searchQuery.scope);
   const families: SearchFamily[] | null = query.searchQuery.requestedKinds === null ? null : [...query.searchQuery.requestedKinds].sort();

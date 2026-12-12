@@ -5,7 +5,8 @@
 // over a source. All items is one flat normal-flow list in tier order: placed, whole,
 // unavailable. The server's derived evidence may load late or fail without hiding local
 // rows, and native sidebar scroll never changes the view or text.
-import { Fragment, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { excerptTextParts } from "@nexus/authored/excerpt";
+import { Fragment, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { IndexRowWindow } from "@/lib/collections/indexRowWindow";
 import { firstVisibleRow, useEvidenceWindow, type Anchor, type Memory } from "./useEvidenceWindow";
 import ResourceOutlineList from "@/components/resources/ResourceOutlineList";
@@ -25,13 +26,13 @@ import type { ReaderDocument, ReaderPoint } from "@/lib/documentReader/model";
 import type { MarkAnchor } from "@/lib/documentReader/DocumentReader";
 import { definePaneVisitDataKey, usePaneVisitData, usePaneVisitDataWriter } from "@/lib/workspace/paneReturnMemento";
 import type { MediaAnnotationsState } from "../annotations";
-import EvidenceRow, { type EvidenceActions, type EvidenceEntry, type EvidenceOpenRequest } from "./EvidenceRow";
+import EvidenceRow, { type EvidenceActions, type EvidenceEntry, type EvidenceLead, type EvidenceOpenRequest } from "./EvidenceRow";
 import styles from "./EvidencePane.module.css";
 import { useMarginLayout, type MarginMeasurement, type MarginSource } from "@/lib/margin/useMarginLayout";
-import { evidenceRootKey, facets, FILTER_ICONS, FILTER_LABELS, FILTERS, inViewportSpan, matches, revealFacet, rootExtent, type Filter } from "./model";
+import { anchorKey } from "@/lib/documentReader/anchors";
+import { evidenceRootKey, facets, FILTER_ICONS, FILTER_LABELS, FILTERS, inViewportSpan, matches, passageAnchor, revealFacet, rootExtent, type Filter } from "./model";
 
 interface ConnectionsView {
-  hidden: ReadonlySet<Filter>;
   following: boolean;
   browse: {
     publicationKey: string;
@@ -66,23 +67,47 @@ function extentOf(entry: EvidenceEntry, doc: ReaderDocument): { kind: "text"; st
     : { kind: "pdf", anchor };
 }
 
-export default function EvidencePane({ state, reader, actions, openKey, onRetry, sourceAbsent }: {
+function entryLead(entry: EvidenceEntry, doc: ReaderDocument, language: string | undefined, aligned: boolean):
+  Omit<EvidenceLead, "repeated"> | null {
+  if (entry.kind === "link") return null;
+  if (entry.kind === "highlight") {
+    const { annotation } = entry;
+    const excerpt = annotation.display?.projection.excerpt;
+    if (!aligned || annotation.placement.kind !== "placed" || excerpt?.kind !== "content") return null;
+    const text = excerptTextParts(excerpt.body).exact;
+    return text.trim() ? { anchor: annotation.placement.anchor, text,
+      language: excerpt.body.lang ?? language, direction: excerpt.body.dir ?? "auto", color: annotation.color } : null;
+  }
+  const { resolution, content } = entry.root;
+  if (content.kind === "SourceReference" || content.kind === "Highlight" && !aligned || resolution?.kind !== "Resolved") return null;
+  const anchor = passageAnchor(resolution, doc);
+  if (!anchor) return null;
+  const locator = resolution.anchor.locator;
+  const unit = anchor.kind === "text" && doc.kind === "text" ? doc.units.find(unit => unit.id === anchor.unit) : null;
+  const text = anchor.kind === "text" && unit
+    ? Array.from(unit.text).slice(anchor.start, anchor.end).join("")
+    : locator.type === "pdf_page_geometry" ? locator.exact : null;
+  return text?.trim() ? { anchor, text, language, direction: "auto", color: content.kind === "Highlight" ? content.color : null } : null;
+}
+
+export default function EvidencePane({ state, reader, actions, openKey, onRetry, sourceAbsent, hidden, setHidden }: {
   readonly state: MediaAnnotationsState;
   readonly reader: Reader;
   readonly actions: EvidenceActions;
   readonly openKey: EvidenceOpenRequest | null;
   readonly onRetry: () => void;
   readonly sourceAbsent: boolean;
+  readonly hidden: ReadonlySet<Filter>;
+  readonly setHidden: Dispatch<SetStateAction<ReadonlySet<Filter>>>;
 }) {
   const speak = useActiveRegion();
   const capture = useRef<ConnectionsView | null>(null);
   const saved = usePaneVisitData(CONNECTIONS_VIEW, () => capture.current);
   const writeView = usePaneVisitDataWriter(CONNECTIONS_VIEW);
   const browse = useRef(saved?.browse ?? null);
-  const [hidden, setHidden] = useState<ReadonlySet<Filter>>(() => saved?.hidden ?? new Set());
   const [following, setFollowing] = useState(saved?.following ?? true);
   const [active, setActive] = useState<string | null>(saved?.browse?.active ?? null);
-  capture.current = { hidden, following, browse: browse.current };
+  capture.current = { following, browse: browse.current };
   const restore = useRef(saved?.browse?.anchor ?? null);
   const restoreAnchor = useRef<(() => void) | null>(null);
   const memory = useRef<Memory>(saved?.browse?.memory ?? { metrics: "", heights: new Map() });
@@ -127,18 +152,18 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
     const current = browse.current?.publicationKey === publicationKey ? browse.current
       : { publicationKey, active: null, anchor: null, memory: memory.current };
     browse.current = change(current);
-    capture.current = { hidden, following, browse: browse.current };
+    capture.current = { following, browse: browse.current };
     writeView(capture.current);
-  }, [following, hidden, publicationKey, writeView]);
+  }, [following, publicationKey, writeView]);
   useLayoutEffect(() => {
     if (publicationKey === null || browse.current?.publicationKey === publicationKey) return;
     restore.current = null;
     browse.current = null;
     memory.current = { metrics: "", heights: new Map() };
     setActive(null);
-    capture.current = { hidden, following, browse: null };
+    capture.current = { following, browse: null };
     writeView(capture.current);
-  }, [following, hidden, publicationKey, writeView]);
+  }, [following, publicationKey, writeView]);
   const {placed, places} = useMemo(() => {
     if (document.status !== "ready") return {placed: [], places: new Map<string, never>()};
     const {doc, structure} = document;
@@ -150,8 +175,8 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
       if (!extent) return [];
       const at = extent.kind === "text" ? structure.fraction(extent.start)
         : positions.get(entry.kind === "remote" ? evidenceRootKey(entry.root) : entry.kind === "highlight" ? entry.annotation.id : entry.link.resource.ref) ?? Number.POSITIVE_INFINITY;
-      return [{entry, extent, at}];
-    }).sort((a, b) => a.at - b.at || (a.entry.key < b.entry.key ? -1 : 1));
+      return [{entry, extent, at, key: anchorKey(extent.anchor)}];
+    }).sort((a, b) => a.at - b.at || a.key.localeCompare(b.key) || a.entry.key.localeCompare(b.entry.key));
     return {placed: ordered.map(({entry}) => entry), places: new Map(ordered.map(place => [place.entry.key, place]))};
   }, [document, entries, state.markers]);
   // A source that isn't absent will place this entry once its doc is mounted and bound.
@@ -165,11 +190,38 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
   const order = useMemo(() => (aligned ? placed : [...placed, ...whole, ...unavailable])
     .filter(entry => visible.has(entry.key)), [aligned, placed, unavailable, visible, whole]);
   const admitted = useMemo(() => order.filter(entry => entry.kind !== "highlight" || entry.annotation.display !== null), [order]);
+  const leads = useMemo(() => {
+    const leads = new Map<string, EvidenceLead>();
+    if (!doc) return leads;
+    let previous: string | null = null;
+    for (const entry of admitted) {
+      const place = places.get(entry.key);
+      if (!place) break;
+      const lead = entryLead(entry, doc, actions.mediaLanguage, aligned);
+      const key = lead ? place.key : null;
+      if (lead) leads.set(entry.key, { ...lead, repeated: key === previous });
+      previous = key;
+    }
+    return leads;
+  }, [actions.mediaLanguage, admitted, aligned, doc, places]);
   const logicalOrder = useRef(order); logicalOrder.current = order;
   const byKey = useMemo(() => new Map(entries.map(entry => [entry.key, entry])), [entries]);
   const ranks = useMemo(() => new Map(order.map((entry, index) => [entry.key, index + 1])), [order]);
   const delivery = openKey?.isCurrent() && preparedRequest === openKey ? openKey : null;
   const arrival = delivery ? entries.find(entry => entryMatches(entry, delivery.id))?.key ?? null : null;
+  const arrivalRequest = useMemo<EvidenceOpenRequest | null>(() => {
+    if (delivery === null || arrival === null) return null;
+    return {
+      ...delivery,
+      onResolved(element) {
+        if (element !== null && delivery.isCurrent()) {
+          setActive(arrival);
+          updateBrowse(current => ({ ...current, active: arrival }));
+        }
+        delivery.onResolved(element);
+      },
+    };
+  }, [arrival, delivery, updateBrowse]);
   const marginSource = useMemo<MarginSource>(() => ({
     subscribeGeometry: reader.subscribeGeometry,
     measure(retained) {
@@ -302,9 +354,9 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
     const bounds = reader.measureBounds();
     const onScreen = passage && bounds && passage.rect.bottom > bounds.top && passage.rect.top < bounds.bottom;
     if (aligned && !onScreen) setFollowing(false);
-    setActive(target.key);
-    updateBrowse(current => ({ ...current, active: target.key, anchor: null }));
+    updateBrowse(current => ({ ...current, anchor: null }));
     setHidden((current) => {
+      if ([...entryFacets(target)].some(facet => !current.has(facet))) return current;
       const type = target.kind === "remote" ? revealFacet(target.root, openKey.id, current) : [...entryFacets(target)][0]!;
       if (!current.has(type)) return current;
       const next = new Set(current);
@@ -312,7 +364,7 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
       return next;
     });
     setPreparedRequest(openKey);
-  }, [aligned, doc, endRestore, entries, openKey, places, preparedRequest, reader, state.local.status, state.remote.status, updateBrowse]);
+  }, [aligned, doc, endRestore, entries, openKey, places, preparedRequest, reader, setHidden, state.local.status, state.remote.status, updateBrowse]);
 
   function chooseView(next: boolean) {
     if (next === following) return;
@@ -371,11 +423,11 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
   const row = (entry: EvidenceEntry) => {
     const place = aligned ? placements.find((item) => item.key === entry.key) : undefined;
     const presence = !visible.has(entry.key) || aligned && !place ? "hidden" : place?.kind === "measuring" ? "measuring" : "shown";
-    return <IndexRowWindow key={entry.key} window={rowWindow} id={entry.key}><EvidenceRow rowWindow={rowWindow} position={ranks.get(entry.key) ?? null} count={order.length} entry={entry} actions={actions} active={active === entry.key} presence={presence} placed={places.has(entry.key)}
+    return <IndexRowWindow key={entry.key} window={rowWindow} id={entry.key}><EvidenceRow rowWindow={rowWindow} position={ranks.get(entry.key) ?? null} count={order.length} entry={entry} lead={leads.get(entry.key) ?? null} actions={actions} active={active === entry.key} presence={presence} placed={places.has(entry.key)}
       notes={state.notes}
       className={styles.group} style={place ? { position: "absolute", top: place.kind === "placed" ? place.offset : 0, width: "100%" } : undefined}
       unresolvedText={doc?.kind === "text"}
-      openRequest={delivery && entryMatches(entry, delivery.id) ? delivery : null} reader={reader} revealInSidebar={revealInSidebar} onUnlink={unlink} /></IndexRowWindow>;
+      openRequest={entry.key === arrival ? arrivalRequest : null} reader={reader} revealInSidebar={revealInSidebar} onUnlink={unlink} /></IndexRowWindow>;
   };
   const mounted = new Set(rowWindow.rendered.map(slot => slot.key));
   const retained = entries.filter(entry => rowWindow.held.has(entry.key) && !mounted.has(entry.key) && (entry.key === focused || !undetermined(entry)));

@@ -1,11 +1,12 @@
 // A completed plain reader tap. Native pan, selection and semantic controls
 // keep their gestures; window capture records ownership before light-dismiss.
+import { inReaderTurnZone } from "@/lib/documentReader/scrollport";
 import { isInteractiveTarget } from "@/lib/ui/eventTarget";
 import { hasActiveInteractionOwner } from "@/lib/ui/overlay";
 
 const TAP_SLOP_PX = 8;
 
-export function listenForReaderTap(port: HTMLElement, onTap: () => void): () => void {
+export function listenForReaderTap(port: HTMLElement, onTap: (inTurnZone: boolean) => void): () => void {
   let candidate: {
     id: number;
     x: number;
@@ -71,6 +72,7 @@ export function listenForReaderTap(port: HTMLElement, onTap: () => void): () => 
       !event.isTrusted || !completed.delete(event.pointerId) ||
       event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
     ) return;
+    const inTurnZone = inReaderTurnZone(port, event.clientY);
     // React's semantic handlers run later in this dispatch and may consume it.
     const timer = window.setTimeout(() => {
       pending.delete(timer);
@@ -79,7 +81,7 @@ export function listenForReaderTap(port: HTMLElement, onTap: () => void): () => 
         !port.contains(event.target) || document.getSelection()?.isCollapsed === false ||
         interactive(event.target) || hasActiveInteractionOwner()
       ) return;
-      onTap();
+      onTap(inTurnZone);
     }, 0);
     pending.add(timer);
   };

@@ -19,6 +19,7 @@ type Options = Readonly<{
   returnFocus?: MenuOrigin["returnFocus"];
 }>;
 const pointAnchor = ({ x, y }: Point) => new DOMRect(x - 3, y - 12, 6, 24);
+const keepsSelection = (target: EventTarget) => target instanceof Element && target.closest("[data-menu-select]") !== null;
 
 export function useThingMenu(build: (opener: HTMLElement) => Subject | Menu | null, { touch = "Hold", dragContact, retain, returnFocus }: Options = {}) {
   const router = useContext(MenuContext);
@@ -46,7 +47,7 @@ export function useThingMenu(build: (opener: HTMLElement) => Subject | Menu | nu
       event.stopPropagation();
       const contact = router.contact(event.nativeEvent);
       if (contact?.pointerType === "touch") {
-        if (touch !== "Select") event.preventDefault();
+        if (touch !== "Select" && !keepsSelection(event.target)) event.preventDefault();
         return;
       }
       event.preventDefault();
@@ -65,7 +66,8 @@ export function useThingMenu(build: (opener: HTMLElement) => Subject | Menu | nu
       if (event.pointerType !== "touch") return;
       event.stopPropagation();
       const target = event.target;
-      if (event.defaultPrevented || touch === "Select" || target instanceof Element && target.closest("[data-row-actions-control]")) return;
+      if (event.defaultPrevented || touch === "Select" || keepsSelection(target)
+          || target instanceof Element && target.closest("[data-row-actions-control]")) return;
       router.hold(gesture => {
         if (gesture.contact) start(gesture.contact.element, { kind: "Open", by: "Tap" }, "Point", pointAnchor(gesture.contact));
       }, {

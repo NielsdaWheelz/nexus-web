@@ -1,6 +1,7 @@
 "use client";
 
 import type { ComponentProps, KeyboardEvent, MouseEvent } from "react";
+import type { PassageDoor } from "@/components/resources/Passage";
 import { useReadingReferenceMenu } from "@/components/resources/useReadingReferenceMenu";
 import type { Schema } from "@/lib/api/wire";
 import type { OpenTarget } from "@/lib/menus/subject";
@@ -8,7 +9,6 @@ import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { activateTargetLink, workspaceTargetHref } from "@/lib/panes/targetLinkActivation";
 import { parseResourceRef, resourceTypeLabel } from "@/lib/resourceGraph/resourceRef";
 import { suppressSelectionActivation, type TargetActivationEvent } from "@/lib/ui/targetActivation";
-import type { WorkspacePaneEntry } from "@/lib/workspace/targetActivation";
 import styles from "@/components/ui/ReaderCitation.module.css";
 
 type Reference = Schema<"ReferenceAttachmentIn">["reference"] | Schema<"AttachmentOut">["reference"];
@@ -22,18 +22,20 @@ export function useLiveReferenceLink({ reference, item, revalidate }: {
   const annotation = reference.field === "annotation";
   const href = !item || item.missing ? null
     : annotation ? `/highlights/${parseResourceRef(reference.resource_ref)!.id}#annotation` : item.activation.href;
-  const routes = annotation || item?.activation.kind === "route";
-  const entry: WorkspacePaneEntry = { kind: "InspectSource", target: {
-    kind: "live_reference", reference: { ...reference, quote: "quote" in reference ? reference.quote : null },
-  }, purpose: "Open" };
-  const paneHref = routes ? workspaceTargetHref(href) : null;
-  const target: OpenTarget | null = runtime && paneHref && item
-    ? { originPaneId: runtime.paneId, target: { href: paneHref, labelHint: item.label }, entry }
+  const paneHref = annotation || item?.activation.kind === "route" ? workspaceTargetHref(href) : null;
+  const door: PassageDoor | null = item && paneHref !== null ? {
+    target: { href: paneHref, labelHint: item.label },
+    entry: reference.locator === null ? undefined : {
+      kind: "InspectSource", purpose: "Open",
+      target: { kind: "live_reference", reference: { ...reference, quote: "quote" in reference ? reference.quote : null } },
+    },
+  } : null;
+  const target: OpenTarget | null = runtime && door ? { originPaneId: runtime.paneId, ...door }
     : href !== null && item?.activation.kind === "external" ? { kind: "External", href } : null;
   const menu = useReadingReferenceMenu(item, target, item?.label ?? "source", revalidate);
-  if (!item || href === null) return { link: null, menu };
+  if (href === null) return { door, link: null, menu };
   const open = (event: TargetActivationEvent) => {
-    if (routes) activateTargetLink({ event, runtime, target: { href, labelHint: item.label }, entry });
+    if (door) activateTargetLink({ event, runtime, ...door });
   };
   const link = { ...menu?.thing, href, "data-workspace-rich-target": "true",
     "aria-haspopup": menu?.more["aria-haspopup"],
@@ -42,9 +44,10 @@ export function useLiveReferenceLink({ reference, item, revalidate }: {
       if (!event.defaultPrevented) open(event);
     },
     onClick: (event: MouseEvent<HTMLAnchorElement>) => {
-    if (!suppressSelectionActivation(event)) open(event);
-  } };
-  return { link, menu };
+      if (!suppressSelectionActivation(event)) open(event);
+    },
+  };
+  return { door, link, menu };
 }
 
 function unavailableReferenceLabel(reference: Reference): string {

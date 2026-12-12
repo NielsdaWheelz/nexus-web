@@ -8,6 +8,8 @@
   color: var(--ink);
 }
 
+.row:has([data-passage-lifted]) {z-index: 2; overflow: visible !important;}
+
 .row[data-dragging="true"] {
   opacity: 0.35;
 }
@@ -283,7 +285,7 @@
   outline-offset: calc(-1 * var(--focus-ring-width));
 }
 
-/* a highlight row takes half a line above and below. its excerpt is italic, and its sign is a rule in the
+/* a highlight row takes half a line above and below. its sign is a rule in the
    highlight's own ink, hung before the excerpt's start inside the sign column, as tall as the excerpt. */
 .row[data-highlight-color] {
   --outline-pad: .5lh;
@@ -297,7 +299,7 @@
 
 .excerpt {
   position: relative;
-  font-style: italic;
+  font-style: normal;
 }
 
 .excerpt::before {

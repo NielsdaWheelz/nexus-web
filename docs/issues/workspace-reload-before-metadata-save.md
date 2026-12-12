@@ -26,3 +26,22 @@ server mirror blocked a subsequent local pane edit, and reader-column measuremen
 restarted the edit debounce. local and mirror writes now advance independently.
 the matched control reopens the same pane id and size after its local commit.
 the original duplicate-pane sequence still needs its immediate-reload comparison.
+
+apparatus reproduced the save boundary at `49cdde0f1` on 2026-12-10. in a
+1368 px column, the inspector close was visible and reload started about
+2 ms later. the last pre-close workspace write and the first post-reload
+write both contained the open inspector. the first post-reload write preceded
+the document-map response by over a second. the address repainted and all
+six remote rows were inactive. the saved workspace restored its old column.
+the trace is under `apparatus-browser-focused-49cd/column/arrival-artifacts`
+in the private macbook evidence directory.
+
+the apparatus close-and-reload case passed at `b13266584` on 2026-12-11.
+the outgoing local save was held before its transaction, and the replacement
+document restored the collapsed inspector with the same pane identities.
+the other browser cases checked acknowledged saves, copied tabs and a newer
+tab's committed layout. [pull request #1238](https://github.com/NielsdaWheelz/nexus-web/pull/1238)
+
+the imports and sigla duplicate-pane cases above still lack a reproduction
+that holds their outgoing save and observes the restored pane identities and
+selection. they remain open here.

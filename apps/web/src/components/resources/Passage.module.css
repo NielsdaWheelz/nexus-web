@@ -1,0 +1,79 @@
+.passage {
+  display: flow-root;
+  --passage-more-block: var(--size-xs);
+}
+@media (any-pointer: coarse) {
+  .passage { --passage-more-block: var(--size-xl); }
+}
+.passage[data-passage-lifted] { position: relative; }
+.text { margin: 0; user-select: text; }
+.text[data-door] { cursor: pointer; }
+.passage .text :is(p, ul, ol, li, dl, dd, blockquote, pre, h3, h4, h5, h6, hr, div) { margin-block: 0; }
+.passage .text [data-resource-primary] > * + * { margin-block-start: 1lh; }
+.passage .text blockquote { padding: 0; padding-inline-start: 1em; border: 0; background: none; }
+.passage .text :is(pre, code) { font-size: inherit; padding-block: 0; }
+.passage .text hr { border: 0; block-size: 1lh; }
+.passage .text :is(sup, sub) { line-height: 0; }
+.passage .text [data-flow] { font-size: inherit; }
+.passage .text [data-resource-primary] > span[aria-label] { font: inherit; }
+.passage .text mark:not([data-color]) { background: none; }
+
+.passage[data-lines] > .text > [data-resource-primary] { overflow: clip; }
+.passage[data-lines="2"] > .text > * { max-block-size: 2lh; }
+.passage[data-lines="3"] > .text > * { max-block-size: 3lh; }
+.passage[data-lines="4"] > .text > * { max-block-size: 4lh; }
+.passage[data-fold="whole"] > .text > * { max-block-size: none; }
+.passage[data-fold="cut"] > .text > [data-resource-primary],
+.scroller[data-more-below] {
+  mask-image: linear-gradient(black 0 0), linear-gradient(var(--passage-fade-direction, to right), black calc(100% - min(4em, 25%)), transparent);
+  mask-size: 100% calc(100% - 1lh), 100% 1lh;
+  mask-position: top, bottom;
+  mask-repeat: no-repeat;
+}
+.passage > .text:dir(rtl), .scroller:has(> .text:dir(rtl)) { --passage-fade-direction: to left; }
+
+.passage .more {
+  display: flex;
+  inline-size: fit-content;
+  margin-inline-start: calc(-1 * var(--space-2));
+  padding-block: 0;
+  transition: none;
+  --control-min-size: var(--passage-more-block);
+  --control-font-family: var(--font-sans);
+}
+.passage[data-fold="measure"] > .more { visibility: hidden; }
+.passage:not([data-fold="cut"], [data-fold="measure"]) > .more { display: none; }
+.lift {
+  position: absolute;
+  z-index: 1;
+  inset-inline: calc(-1 * var(--stroke-hairline)) 0;
+  background: var(--surface-canvas);
+  border-block: var(--stroke-hairline) solid var(--edge);
+  border-inline-start: var(--stroke-hairline) solid var(--edge);
+}
+.scroller {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.scroller::-webkit-scrollbar { display: none; }
+.scroller:focus-visible { outline: var(--focus-ring-width) solid var(--ring); outline-offset: calc(-1 * var(--focus-ring-width)); }
+.foot { padding-inline-start: var(--space-2); }
+
+.source {
+  margin-block: var(--space-1) 0;
+  color: var(--ink-muted);
+  font: var(--apparatus-font);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: var(--tracking-wider);
+}
+.source a {
+  color: inherit;
+  text-decoration: underline var(--door-line) var(--accent);
+  text-underline-offset: var(--door-offset);
+}
+@media (forced-colors: active) {
+  .passage .text mark { color: CanvasText; background: Canvas; forced-color-adjust: none; }
+  .passage[data-fold="cut"] > .text > [data-resource-primary], .passage .scroller { mask-image: none; }
+  .lift { border-color: CanvasText; }
+}

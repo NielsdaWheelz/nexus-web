@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import type { ApiJson } from "@/lib/api/wire";
 import { apiFetch, isApiError, type ApiError } from "@/lib/api/client";
 import { modeledApiError, useFailedReadRepair, useThrowLater } from "@/lib/api/serverState";
@@ -14,8 +14,6 @@ import { sourceTargetFromHref } from "@/lib/resources/sourceTarget";
 import { resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
-import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
-import ResourceBody from "./ResourceBody";
 import ResourceQuotation from "./ResourceQuotation";
 
 /** Matching capture evidence keeps its occurrence owner; unavailable responses own the whole item. */
@@ -28,7 +26,7 @@ type ExcerptRecovery = { kind: "CaptureRefused" } | { kind: "Failed"; error: Api
 
 /** Retry keeps the admitted capture; only explicit reload accepts a newer one. A settled read
  * replaces its recovery outcome; choosing current evidence clears any prior failure. */
-function useFullExcerpt(observed: ResourceItem) {
+export function useFullExcerpt(observed: ResourceItem, speak = false) {
   const [subject, setSubject] = useState(observed);
   const local = subject.authored_by_viewer && /^(highlight|passage_anchor):/u.test(subject.ref);
   const body = subject.preview.body;
@@ -70,77 +68,59 @@ function useFullExcerpt(observed: ResourceItem) {
   const resource = query.data?.rows[0]?.resource;
   const conflict = local && resource !== undefined && body.kind === "passage" && resource.capture_revision !== body.capture_revision;
   const full = local ? !conflict && resource?.excerpt ? replaceExcerptBody(subject, authoredItem(resource, readingRef, subject.activation.href)) : null : remote.item;
-  const retry = () => {
-    if (local) query.retry();
-    else {
-      setRemote(previous => ({ ...previous, pending: true }));
-      setRequest(previous => ({ ...previous, attempt: previous.attempt + 1 }));
-    }
-  };
-  const reload = () => {
+  function requestAgain(intent: "Retry" | "Reload") {
     if (local) {
-      if (resource) setSubject(replaceExcerptBody(subject, authoredItem(resource, readingRef, subject.activation.href)));
+      if (intent === "Reload" && resource) setSubject(replaceExcerptBody(subject, authoredItem(resource, readingRef, subject.activation.href)));
       query.retry();
     } else {
       setRemote(previous => ({ ...previous, pending: true }));
-      setRequest(previous => ({ mode: "Reload", attempt: previous.attempt + 1 }));
+      setRequest(previous => ({ mode: intent === "Reload" ? intent : previous.mode, attempt: previous.attempt + 1 }));
     }
-  };
+  }
+  const retry = () => requestAgain("Retry");
+  const reload = () => requestAgain("Reload");
   useFailedReadRepair(remote.recovery !== null, remote.pending, retry);
-  // Before the reading's scope hydrates, absent and not yet read look alike: the preview stands, silent.
-  return { item: full ?? subject, conflict, recovery: local ? null : remote.recovery, absent: local && query.data?.scope_available === true && (resource === undefined || resource.excerpt === null),
-    query, pending: local ? query.pending : remote.pending, retry, reload };
-}
-
-function LoadedExcerpt({ item, quotation }: { item: ResourceItem; quotation: boolean }) {
-  const loaded = useFullExcerpt(item);
-  const source = loaded.query.data?.rows[0]?.resource;
-  const { activation } = loaded.item;
-  let quoted = loaded.item;
-  // Keep the chosen address. Only its canonical local source can withdraw this action.
-  if (quotation && source?.local_source_available === false && activation.kind === "route"
-    && activation.href !== null && activation.field === null && activation.resource_ref === source.ref) {
+  let item = full ?? subject;
+  const { activation } = item;
+  // The chosen address stands unless its canonical local source is withdrawn.
+  if (resource?.local_source_available === false && activation.kind === "route"
+    && activation.href !== null && activation.field === null && activation.resource_ref === resource.ref) {
     const target = sourceTargetFromHref(activation.href);
     const owner = resolvePaneRouteModel(activation.href).locator;
-    if (target?.kind === "resource" && target.resource_ref === source.ref
-      && owner?.kind === "resource_ref" && owner.ref === source.source_ref) {
-      quoted = { ...quoted, activation: { ...activation, kind: "none", href: null, unavailable_reason: "source_unavailable" } };
+    if (target?.kind === "resource" && target.resource_ref === resource.ref
+      && owner?.kind === "resource_ref" && owner.ref === resource.source_ref) {
+      item = { ...item, activation: { ...activation, kind: "none", href: null, unavailable_reason: "source_unavailable" } };
     }
   }
-  // A storage failure speaks only while nothing full has shown; a defect throws whenever it comes.
-  if (loaded.query.error !== null && !isAuthoredStorageFailure(loaded.query.error)) throw loaded.query.error;
-  return <>
-    {loaded.query.data === null ? <AuthoredReadFailure error={loaded.query.error} pending={loaded.query.pending} retry={loaded.query.retry} noun="the full excerpt" /> : null}
-    {loaded.recovery?.kind === "CaptureRefused" ? <Fact line={{ fact: "couldn’t load the full excerpt." }} verbs={[
-      { label: "retry", commandKey: `Excerpt.retry:${item.ref}`, run: loaded.retry, busy: loaded.pending },
-      { label: "show current excerpt", commandKey: `Excerpt.reload:${item.ref}`, run: loaded.reload, busy: loaded.pending },
+  if (query.error !== null && !isAuthoredStorageFailure(query.error)) throw query.error;
+  // A refused scope can still lack a readable capture. The preview stands while it hydrates.
+  const absent = local && query.data?.scope_available === true && (resource === undefined || resource.excerpt === null);
+  const pending = local ? query.pending : remote.pending;
+  const recovery = local ? null : remote.recovery;
+  const refused = recovery?.kind === "CaptureRefused";
+  const notice = <>
+    {query.data === null ? <AuthoredReadFailure error={query.error} pending={query.pending} retry={query.retry} noun="the full excerpt" /> : null}
+    {refused ? <Fact speak={speak} line={{ fact: "couldn’t load the full excerpt." }} verbs={[
+      { label: "retry", commandKey: `Excerpt.retry:${observed.ref}`, run: retry, busy: pending },
+      { label: "show current excerpt", commandKey: `Excerpt.reload:${observed.ref}`, run: reload, busy: pending },
     ]} /> : <>
-      {loaded.recovery?.kind === "Failed" ? <Failed error={loaded.recovery.error} noun="full excerpts" retry={{ run: loaded.retry, busy: loaded.pending }} /> : null}
-      {loaded.conflict ? <Fact line={{ fact: "this excerpt has changed." }} verbs={[{ label: "show new version", commandKey: `Excerpt.reload:${item.ref}`, run: loaded.reload, busy: loaded.pending }]} />
-      : loaded.absent ? <Fact line={{ fact: "no excerpt here for this reading." }} />
-        : quotation ? <ResourceQuotation item={quoted} /> : <ResourceBody body={loaded.item.preview.body} full />}
+      {recovery?.kind === "Failed" ? <Failed error={recovery.error} noun="full excerpts" retry={{ run: retry, busy: pending }} /> : null}
+      {conflict ? <Fact speak={speak} line={{ fact: "this excerpt has changed." }} verbs={[{ label: "show new version", commandKey: `Excerpt.reload:${observed.ref}`, run: reload, busy: pending }]} />
+        : absent ? <Fact speak={speak} line={{ fact: "no excerpt here for this reading." }} /> : null}
     </>}
   </>;
+  return { item, notice, showQuotation: !refused && !conflict && !absent };
 }
 
-/** Full ordinary bodies query frozen authored evidence; historical bodies stay supplied. */
-export function FullResourceBody({ item, historical = false }: { item: ResourceItem; historical?: boolean }) {
-  const body = item.preview.body;
-  const resources = useContext(PreparedResourcesContext);
-  if (body.kind === "passage" && body.reading_ref === null && !historical) {
-    const full = resources?.get(item.ref)?.full;
-    if (full && full.captureRevision === body.capture_revision) return full.excerpt === null ? <p>excerpt unavailable in this reading.</p>
-      : <ResourceBody body={{...body, excerpt: full.excerpt}} full/>;
-  }
-  return body.kind === "passage" && !historical && body.capture_revision !== null
-    ? <LoadedExcerpt key={`${item.ref}:${body.capture_revision}:${body.reading_ref}`} item={item} quotation={false} />
-    : <ResourceBody body={body} full />;
+function LoadedExcerpt({ item }: { item: ResourceItem }) {
+  const loaded = useFullExcerpt(item);
+  return <>{loaded.notice}{loaded.showQuotation ? <ResourceQuotation item={loaded.item} /> : null}</>;
 }
 
 /** The one excerpt reader: the disclosure's dialog, also opened by the palette's `show excerpt` verb. */
 export function ExcerptDialog({ item, onClose, returnFocusTo }: { item: ResourceItem; onClose: () => void; returnFocusTo: () => HTMLElement | null }) {
   return <Dialog open title="excerpt" onClose={onClose} returnFocusTo={returnFocusTo}>
-    <LoadedExcerpt item={item} quotation />
+    <LoadedExcerpt item={item} />
     <Button type="button" onClick={onClose}>hide excerpt</Button>
   </Dialog>;
 }

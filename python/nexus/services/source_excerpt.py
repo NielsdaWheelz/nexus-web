@@ -4,8 +4,10 @@ import json
 import re
 import tempfile
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from itertools import batched
+from typing import Any, BinaryIO, Literal
 from uuid import UUID
 
 from lxml.etree import Comment
@@ -16,7 +18,7 @@ from sqlalchemy.orm import Session
 from nexus.errors import ApiErrorCode, InvalidRequestError
 from nexus.schemas.reader_excerpts import FrozenExcerpt
 from nexus.services.authored import helper
-from nexus.services.authored.process import RunProcess, session_runner
+from nexus.services.authored.process import session_runner
 from nexus.services.canonicalize import NativeCanonicalTarget, generate_canonical_text
 from nexus.services.html_tree import inner_html, normalize_html5_shape
 
@@ -248,9 +250,15 @@ def _tree(html: str) -> tuple[dict[str, Any], set[tuple[int, ...]], set[tuple[in
     return body, unsupported_paths, incomplete_paths
 
 
-def _source_windows(
-    html: str, canonical: str, intervals: list[tuple[int, int]], run: RunProcess
-) -> list[tuple[str, str, int, bool, bool] | SourceExcerptFormatLimit]:
+type _SourceWindow = tuple[str, str, int, bool, bool]
+type _RenderWindows = Callable[
+    [list[helper.SourceWindow]], list[_SourceWindow | SourceExcerptFormatLimit]
+]
+
+
+def _prepare_windows(
+    html: str, canonical: str, intervals: list[tuple[int, int]], events: BinaryIO
+) -> tuple[list[tuple[int, int]], int, _RenderWindows]:
     """Scan native source, then materialize only the shared owner's literal window."""
     root = fragment_fromstring(html, create_parent=True)
     target = NativeCanonicalTarget()
@@ -310,223 +318,219 @@ def _source_windows(
             point += 1
         return converted
 
-    with tempfile.TemporaryFile() as events:
+    def event(value: dict[str, Any]) -> None:
+        events.write(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
 
-        def event(value: dict[str, Any]) -> None:
-            events.write(
-                json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+    def words(node: HtmlElement, attribute: str) -> None:
+        nonlocal cursor, codepoint_cursor
+        value = getattr(node, attribute) or ""
+        if not value:
+            return
+        units = len(value.encode("utf-16-le")) // 2
+        slots[node, attribute] = (cursor, cursor + units)
+        codepoint_slots[node, attribute] = (codepoint_cursor, codepoint_cursor + len(value))
+        target.data(value, codepoint_cursor)
+        frame_start = cursor
+        for offset in range(0, len(value), 4096):
+            frame = value[offset : offset + 4096]
+            event(
+                {
+                    "kind": "text",
+                    "text": frame,
+                    "start": frame_start,
+                }
             )
+            frame_start += len(frame.encode("utf-16-le")) // 2
+        cursor += units
+        codepoint_cursor += len(value)
 
-        def words(node: HtmlElement, attribute: str) -> None:
-            nonlocal cursor, codepoint_cursor
-            value = getattr(node, attribute) or ""
-            if not value:
-                return
-            units = len(value.encode("utf-16-le")) // 2
-            slots[node, attribute] = (cursor, cursor + units)
-            codepoint_slots[node, attribute] = (codepoint_cursor, codepoint_cursor + len(value))
-            target.data(value, codepoint_cursor)
-            frame_start = cursor
-            for offset in range(0, len(value), 4096):
-                frame = value[offset : offset + 4096]
-                event(
-                    {
-                        "kind": "text",
-                        "text": frame,
-                        "start": frame_start,
-                    }
-                )
-                frame_start += len(frame.encode("utf-16-le")) // 2
-            cursor += units
-            codepoint_cursor += len(value)
-
-        def walk(node: HtmlElement, index: int, *, artificial: bool = False) -> None:
-            nonlocal cursor, codepoint_cursor
-            tag = node.tag.lower().rsplit("}", 1)[-1]
-            target.start(tag, node.attrib)
-            before = cursor
-            if (
-                tag in ("script", "style", "noscript", "template")
-                or "hidden" in node.attrib
-                or node.get("aria-hidden") == "true"
-            ):
-                target.end(tag)
-                bounds[node] = (before, cursor)
-                return
-            embedded = bool(node.get("data-nexus-document-embed-kind"))
-            media = tag in ("img", "svg", "iframe", "video", "audio", "object", "embed", "math")
-            if embedded or media and not (tag in ("svg", "math") and node.text_content().strip()):
-                if embedded:
-                    event({"kind": "enter", "node_kind": "figure", "index": index, "start": cursor})
+    def walk(node: HtmlElement, index: int, *, artificial: bool = False) -> None:
+        nonlocal cursor, codepoint_cursor
+        tag = node.tag.lower().rsplit("}", 1)[-1]
+        target.start(tag, node.attrib)
+        before = cursor
+        if (
+            tag in ("script", "style", "noscript", "template")
+            or "hidden" in node.attrib
+            or node.get("aria-hidden") == "true"
+        ):
+            target.end(tag)
+            bounds[node] = (before, cursor)
+            return
+        embedded = bool(node.get("data-nexus-document-embed-kind"))
+        media = tag in ("img", "svg", "iframe", "video", "audio", "object", "embed", "math")
+        if embedded or media and not (tag in ("svg", "math") and node.text_content().strip()):
+            if embedded:
+                event({"kind": "enter", "node_kind": "figure", "index": index, "start": cursor})
+            event(
+                {
+                    "kind": "leaf",
+                    "node_kind": "media_gap",
+                    "flow": "inline" if tag in ("img", "svg", "math") else "block",
+                    "start": cursor,
+                }
+            )
+            cursor += 1
+            codepoint_cursor += 1
+            if embedded:
+                event({"kind": "exit", "node_kind": "figure", "end": cursor})
+        elif tag in ("br", "hr"):
+            event({"kind": "leaf", "node_kind": tag, "flow": "inline", "start": cursor})
+            cursor += 1
+            codepoint_cursor += 1
+        else:
+            kind = f"h{min(6, int(tag[1]) + 1)}" if tag in {f"h{i}" for i in range(1, 7)} else tag
+            branch = not artificial and tag in _BRANCHES
+            if branch:
+                event({"kind": "enter", "node_kind": kind, "index": index, "start": cursor})
+            unsupported = tag in ("svg", "math")
+            if unsupported:
                 event(
                     {
                         "kind": "leaf",
                         "node_kind": "media_gap",
-                        "flow": "inline" if tag in ("img", "svg", "math") else "block",
+                        "flow": "inline",
                         "start": cursor,
                     }
                 )
                 cursor += 1
                 codepoint_cursor += 1
-                if embedded:
-                    event({"kind": "exit", "node_kind": "figure", "end": cursor})
-            elif tag in ("br", "hr"):
-                event({"kind": "leaf", "node_kind": tag, "flow": "inline", "start": cursor})
+            words(node, "text")
+            for child_index, child in enumerate(node):
+                if isinstance(child.tag, str):
+                    walk(child, child_index)
+                words(child, "tail")
+            if unsupported:
+                event(
+                    {
+                        "kind": "leaf",
+                        "node_kind": "media_gap",
+                        "flow": "inline",
+                        "start": cursor,
+                    }
+                )
                 cursor += 1
                 codepoint_cursor += 1
-            else:
-                kind = (
-                    f"h{min(6, int(tag[1]) + 1)}" if tag in {f"h{i}" for i in range(1, 7)} else tag
-                )
-                branch = not artificial and tag in _BRANCHES
-                if branch:
-                    event({"kind": "enter", "node_kind": kind, "index": index, "start": cursor})
-                unsupported = tag in ("svg", "math")
-                if unsupported:
-                    event(
-                        {
-                            "kind": "leaf",
-                            "node_kind": "media_gap",
-                            "flow": "inline",
-                            "start": cursor,
-                        }
-                    )
-                    cursor += 1
-                    codepoint_cursor += 1
-                words(node, "text")
-                for child_index, child in enumerate(node):
-                    if isinstance(child.tag, str):
-                        walk(child, child_index)
-                    words(child, "tail")
-                if unsupported:
-                    event(
-                        {
-                            "kind": "leaf",
-                            "node_kind": "media_gap",
-                            "flow": "inline",
-                            "start": cursor,
-                        }
-                    )
-                    cursor += 1
-                    codepoint_cursor += 1
-                    unsupported_intervals.append((before, cursor))
-                if branch:
-                    event({"kind": "exit", "node_kind": kind, "end": cursor})
-            target.end(tag)
-            bounds[node] = (before, cursor)
+                unsupported_intervals.append((before, cursor))
+            if branch:
+                event({"kind": "exit", "node_kind": kind, "end": cursor})
+        target.end(tag)
+        bounds[node] = (before, cursor)
 
-        walk(root, 0, artificial=True)
-        projection = target.projection()
-        if projection.text != canonical:
-            raise InvalidRequestError(
-                ApiErrorCode.E_INVALID_REQUEST,
-                "Source structure disagrees with its canonical publication",
-            )
-        native = projection.bounds(intervals)
-        output: dict[int, tuple[str, str, int, bool, bool] | SourceExcerptFormatLimit] = {}
-        supported = []
-        for index, (first, end) in enumerate(native):
-            if first == 0xFFFFFFFF or end <= first:
-                output[index] = SourceExcerptFormatLimit("no_native_text")
-            else:
-                supported.append(index)
-        converted = convert_points([point for index in supported for point in native[index]], True)
-        selections = []
-        selected = []
-        for index in supported:
-            first, end = native[index]
-            native_start, native_end = converted[first], converted[end]
-            if any(lo < native_end and hi > native_start for lo, hi in unsupported_intervals):
-                output[index] = SourceExcerptFormatLimit("unsupported_structure")
-                continue
-            selected.append(index)
-            selections.append((native_start, native_end))
-        # A whole native selection has no optional context on either side.
-        if all(start == 0 and end == cursor for start, end in selections):
-            windows = [
-                {"start": 0, "end": cursor, "truncated_before": False, "truncated_after": False}
-                for _ in selections
-            ]
+    walk(root, 0, artificial=True)
+    projection = target.projection()
+    if projection.text != canonical:
+        raise InvalidRequestError(
+            ApiErrorCode.E_INVALID_REQUEST,
+            "Source structure disagrees with its canonical publication",
+        )
+    native = projection.bounds(intervals)
+    output: dict[int, _SourceWindow | SourceExcerptFormatLimit] = {}
+    supported = []
+    for index, (first, end) in enumerate(native):
+        if first == 0xFFFFFFFF or end <= first:
+            output[index] = SourceExcerptFormatLimit("no_native_text")
         else:
-            windows = helper.source_windows(events, selections, run=run)
-    converted_windows = convert_points(
-        [window[side] for window in windows for side in ("start", "end")], False
-    )
-    bases = projection.prefixes([converted_windows[window["start"]] for window in windows])
+            supported.append(index)
+    converted = convert_points([point for index in supported for point in native[index]], True)
+    selections = []
+    selected = []
+    for index in supported:
+        first, end = native[index]
+        native_start, native_end = converted[first], converted[end]
+        if any(lo < native_end and hi > native_start for lo, hi in unsupported_intervals):
+            output[index] = SourceExcerptFormatLimit("unsupported_structure")
+            continue
+        selected.append(index)
+        selections.append((native_start, native_end))
 
-    def copy(node: HtmlElement, inherited: str | None, whole_table: bool = False) -> Any:
-        if (
-            node.tag in ("script", "style", "noscript", "template")
-            or "hidden" in node.attrib
-            or node.get("aria-hidden") == "true"
-        ):
-            return None
-        before, after = bounds[node]
-        if not whole_table and (after <= left or before >= right):
-            return None
-        clone = Element(node.tag, dict(node.attrib))
-        resolved = direction(node, inherited)
-        if resolved is not None:
-            clone.set("dir", resolved)
-        full_table = whole_table or node.tag == "table" and left <= before and after <= right
-
-        def literal(owner: HtmlElement, attribute: str) -> str | None:
-            value = getattr(owner, attribute)
-            interval = slots.get((owner, attribute))
-            if value is None or interval is None:
-                return value if full_table else None
-            lo, hi = interval
-            cp_start, cp_end = codepoint_slots[owner, attribute]
-            first = cp_start if left <= lo else cp_end if left >= hi else converted_windows[left]
-            end = cp_start if right <= lo else cp_end if right >= hi else converted_windows[right]
-            return value[first - cp_start : end - cp_start] or None
-
-        clone.text = literal(node, "text")
-        counter = _html_integer(
-            node.get("start"),
-            sum(child.tag == "li" for child in node) if "reversed" in node.attrib else 1,
+    def render(
+        windows: list[helper.SourceWindow],
+    ) -> list[_SourceWindow | SourceExcerptFormatLimit]:
+        converted_windows = convert_points(
+            [window[side] for window in windows for side in ("start", "end")], False
         )
-        step = -1 if "reversed" in node.attrib else 1
-        for child in node:
-            retained = copy(child, resolved, full_table) if isinstance(child.tag, str) else None
-            if node.tag == "ol" and child.tag == "li":
-                counter = _html_integer(child.get("value"), counter)
-                if retained is not None:
-                    retained.set("value", str(counter))
-                counter += step
-            tail = literal(child, "tail")
-            if retained is None and tail:
-                # A neutral comment preserves this text slot: merging it with
-                # the preceding slot changes canonical whitespace normalization.
-                retained = Comment("")
-            if retained is not None:
-                retained.tail = tail
-                clone.append(retained)
-        return clone
+        bases = projection.prefixes([converted_windows[window["start"]] for window in windows])
 
-    for index, window, base in zip(selected, windows, bases, strict=True):
-        start, end = intervals[index]
-        left, right = window["start"], window["end"]
-        bounded = copy(root, "ltr")
-        if bounded is None:
-            raise ValueError("Source window lost its selection")
-        candidate = inner_html(bounded)
-        projected = generate_canonical_text(candidate)
-        if canonical[
-            base : base + len(projected)
-        ] != projected or not base <= start < end <= base + len(projected):
-            raise InvalidRequestError(
-                ApiErrorCode.E_INVALID_REQUEST,
-                "Source window changed its canonical publication correspondence",
+        def copy(node: HtmlElement, inherited: str | None, whole_table: bool = False) -> Any:
+            if (
+                node.tag in ("script", "style", "noscript", "template")
+                or "hidden" in node.attrib
+                or node.get("aria-hidden") == "true"
+            ):
+                return None
+            before, after = bounds[node]
+            if not whole_table and (after <= left or before >= right):
+                return None
+            clone = Element(node.tag, dict(node.attrib))
+            resolved = direction(node, inherited)
+            if resolved is not None:
+                clone.set("dir", resolved)
+            full_table = whole_table or node.tag == "table" and left <= before and after <= right
+
+            def literal(owner: HtmlElement, attribute: str) -> str | None:
+                value = getattr(owner, attribute)
+                interval = slots.get((owner, attribute))
+                if value is None or interval is None:
+                    return value if full_table else None
+                lo, hi = interval
+                cp_start, cp_end = codepoint_slots[owner, attribute]
+                first = (
+                    cp_start if left <= lo else cp_end if left >= hi else converted_windows[left]
+                )
+                end = (
+                    cp_start if right <= lo else cp_end if right >= hi else converted_windows[right]
+                )
+                return value[first - cp_start : end - cp_start] or None
+
+            clone.text = literal(node, "text")
+            counter = _html_integer(
+                node.get("start"),
+                sum(child.tag == "li" for child in node) if "reversed" in node.attrib else 1,
             )
-        output[index] = (
-            candidate,
-            projected,
-            base,
-            window["truncated_before"],
-            window["truncated_after"],
-        )
-    return [output[index] for index in range(len(intervals))]
+            step = -1 if "reversed" in node.attrib else 1
+            for child in node:
+                retained = copy(child, resolved, full_table) if isinstance(child.tag, str) else None
+                if node.tag == "ol" and child.tag == "li":
+                    counter = _html_integer(child.get("value"), counter)
+                    if retained is not None:
+                        retained.set("value", str(counter))
+                    counter += step
+                tail = literal(child, "tail")
+                if retained is None and tail:
+                    # A neutral comment preserves this text slot: merging it with
+                    # the preceding slot changes canonical whitespace normalization.
+                    retained = Comment("")
+                if retained is not None:
+                    retained.tail = tail
+                    clone.append(retained)
+            return clone
+
+        for index, window, base in zip(selected, windows, bases, strict=True):
+            start, end = intervals[index]
+            left, right = window["start"], window["end"]
+            bounded = copy(root, "ltr")
+            if bounded is None:
+                raise ValueError("Source window lost its selection")
+            candidate = inner_html(bounded)
+            projected = generate_canonical_text(candidate)
+            if canonical[
+                base : base + len(projected)
+            ] != projected or not base <= start < end <= base + len(projected):
+                raise InvalidRequestError(
+                    ApiErrorCode.E_INVALID_REQUEST,
+                    "Source window changed its canonical publication correspondence",
+                )
+            output[index] = (
+                candidate,
+                projected,
+                base,
+                window["truncated_before"],
+                window["truncated_after"],
+            )
+        return [output[index] for index in range(len(intervals))]
+
+    return selections, cursor, render
 
 
 def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[FrozenExcerpt]:
@@ -592,78 +596,72 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
             )
         groups.setdefault((request.reading_id, row.id), []).append(index)
 
-    windows: dict[int, tuple[str, str, int, bool, bool]] = {}
-    for (reading, fragment), indices in groups.items():
-        row = fragments[fragment]
-        source = (
-            pieces[reading][fragment].clip(row.html_sanitized, row.canonical_text)
-            if reading in pieces
-            else ReaderTextSlice(row.html_sanitized or "", row.canonical_text, 0)
-        )
-        base = source.source_start_offset
-        values = _source_windows(
-            source.html_sanitized,
-            source.canonical_text,
-            [(requests[index].start - base, requests[index].end - base) for index in indices],
-            run,
-        )
-        for index, value in zip(indices, values, strict=True):
-            if isinstance(value, SourceExcerptFormatLimit):
-                raise value
-            candidate, projected, offset, before, after = value
-            windows[index] = (candidate, projected, base + offset, before, after)
-    trees = {}
-    for index, (html, _, _, _, _) in windows.items():
-        trees[index] = _tree(html)
-    selected = list(trees)
-    mappings = helper.call_items(
-        "excerpt_source_selections",
-        [
-            {
-                "body": trees[index][0],
-                "start_offset": requests[index].start - windows[index][2],
-                "end_offset": requests[index].end - windows[index][2],
-                "unsupported_paths": sorted(trees[index][1]),
-            }
-            for index in selected
-        ],
-        run=run,
-    )
-    full = []
-    unsupported = []
-    for index, mapping in zip(selected, mappings, strict=True):
+    windows: dict[int, _SourceWindow] = {}
+    # Retain at most two parsed native trees while the helper scans their events.
+    for group_pair in batched(groups.items(), 2):
+        with tempfile.TemporaryFile() as events:
+            batches: list[helper.WindowBatch] = []
+            plans = []
+            for (reading, fragment), indices in group_pair:
+                row = fragments[fragment]
+                source = (
+                    pieces[reading][fragment].clip(row.html_sanitized, row.canonical_text)
+                    if reading in pieces
+                    else ReaderTextSlice(row.html_sanitized or "", row.canonical_text, 0)
+                )
+                base = source.source_start_offset
+                offset = events.tell()
+                selections, size, render = _prepare_windows(
+                    source.html_sanitized,
+                    source.canonical_text,
+                    [
+                        (requests[index].start - base, requests[index].end - base)
+                        for index in indices
+                    ],
+                    events,
+                )
+                # A whole native selection has no optional context on either side.
+                whole = all(start == 0 and end == size for start, end in selections)
+                plans.append(
+                    (
+                        indices,
+                        base,
+                        render,
+                        [
+                            helper.SourceWindow(
+                                start=0, end=size, truncated_before=False, truncated_after=False
+                            )
+                            for _ in selections
+                        ]
+                        if whole
+                        else None,
+                    )
+                )
+                if whole:
+                    events.seek(offset)
+                    events.truncate()
+                else:
+                    batches.append((events.tell() - offset, selections))
+            scanned = iter(helper.source_windows(events, batches, run=run))
+            for indices, base, render, whole_windows in plans:
+                values = render(next(scanned) if whole_windows is None else whole_windows)
+                for index, value in zip(indices, values, strict=True):
+                    if isinstance(value, SourceExcerptFormatLimit):
+                        raise value
+                    candidate, projected, offset, before, after = value
+                    windows[index] = (candidate, projected, base + offset, before, after)
+    items = []
+    incomplete = []
+    for index, (html, canonical, base, _, _) in windows.items():
         request = requests[index]
-        body, _, incomplete_paths = trees[index]
-        _, canonical, base, _, _ = windows[index]
         row = fragments[request.fragment_id]
-        if mapping["emitted"] != canonical:
-            raise InvalidRequestError(
-                ApiErrorCode.E_INVALID_REQUEST,
-                "Source structure disagrees with its canonical publication",
-            )
-        intervals = [
-            (interval["start_offset"] + base, interval["end_offset"] + base)
-            for interval in mapping["unsupported_intervals"]
-        ]
-        if mapping["selection"] is None:
-            raise SourceExcerptFormatLimit("no_native_text")
-        if any(left < request.end and right > request.start for left, right in intervals):
-            raise SourceExcerptFormatLimit("unsupported_structure")
-        body["selection"] = mapping["selection"]
-        first_path, last_path = (
-            tuple(body["selection"]["start"]["path"]),
-            tuple(body["selection"]["end"]["path"]),
-        )
-        if any(
-            first_path[: len(path)] == path
-            or last_path[: len(path)] == path
-            or first_path < path < last_path
-            for path in incomplete_paths
-        ):
-            raise SourceExcerptFormatLimit("incomplete_table")
-        full.append(
+        body, unsupported_paths, incomplete_paths = _tree(html)
+        items.append(
             {
-                **body,
+                "body": body,
+                "start_offset": request.start - base,
+                "end_offset": request.end - base,
+                "unsupported_paths": sorted(unsupported_paths),
                 "source_extent": {
                     "reading_ref": f"fragment:{row.id}"
                     if row.x_post_capture_id is not None
@@ -673,18 +671,47 @@ def source_excerpts(db: Session, requests: list[SourceExcerptRequest]) -> list[F
                     "start_offset": base,
                     "end_offset": base + len(canonical),
                 },
-                "truncated_before": False,
-                "truncated_after": False,
             }
         )
-        unsupported.append(intervals)
+        incomplete.append(incomplete_paths)
     outcomes: dict[int, FrozenExcerpt] = {}
-    for index, raw, intervals in zip(
-        selected, helper.call_items("capture_excerpts", full, run=run), unsupported, strict=True
+    for index, mapping, incomplete_paths in zip(
+        windows,
+        helper.call_items("capture_source_excerpts", items, run=run),
+        incomplete,
+        strict=True,
     ):
-        value = FrozenExcerpt.model_validate(raw)
-        value.truncated_before = value.truncated_before or windows[index][3]
-        value.truncated_after = value.truncated_after or windows[index][4]
+        request = requests[index]
+        _, canonical, base, before, after = windows[index]
+        if mapping["emitted"] != canonical:
+            raise InvalidRequestError(
+                ApiErrorCode.E_INVALID_REQUEST,
+                "Source structure disagrees with its canonical publication",
+            )
+        selection = mapping["selection"]
+        if selection is None:
+            raise SourceExcerptFormatLimit("no_native_text")
+        intervals = [
+            (interval["start_offset"] + base, interval["end_offset"] + base)
+            for interval in mapping["unsupported_intervals"]
+        ]
+        if any(left < request.end and right > request.start for left, right in intervals):
+            raise SourceExcerptFormatLimit("unsupported_structure")
+        first_path, last_path = tuple(selection["start"]["path"]), tuple(selection["end"]["path"])
+        if any(
+            first_path[: len(path)] == path
+            or last_path[: len(path)] == path
+            or first_path < path < last_path
+            for path in incomplete_paths
+        ):
+            raise SourceExcerptFormatLimit("incomplete_table")
+        if mapping["error"] is not None:
+            raise RuntimeError(
+                f"Authored capture_source_excerpts rejected generated source: {mapping['error']}"
+            )
+        value = FrozenExcerpt.model_validate(mapping["excerpt"])
+        value.truncated_before = value.truncated_before or before
+        value.truncated_after = value.truncated_after or after
         extent = value.source_extent
         assert extent is not None, "captured source excerpt lost its extent"
         if any(
