@@ -49,6 +49,8 @@ type PositionCommand = To | { readonly kind: "shift"; readonly by: number };
 type PositionTarget = PositionCommand | ((signal: AbortSignal) => ReaderTarget | null | Promise<ReaderTarget | null>);
 export interface Positioner {
   capture(): Placement | null;
+  /** The current block scroll offset, compared only with an earlier reading from this port. */
+  portTop(): number;
   /** Position cancellation ends with movement; inspection paint retains its host's lifetime. */
   position(to: PositionCommand, signal: AbortSignal, inspectionSignal: AbortSignal | null): Promise<NavOutcome>;
 }
@@ -72,7 +74,7 @@ export interface Position {
   readFrom(): void;
   /** Restore, remote, reset: fenced, ends Reading. */
   apply(to: To, purpose: "Open" | "Restore", signal?: AbortSignal): Promise<NavOutcome>;
-  /** Preserve the last explicit target, or measured passage, through a layout change. */
+  /** Preserve the current place through layout, using the claim's target while the port stands where the positioner left it. */
   reflow(input: {
     readonly placement: Placement | null;
     change(): void;
@@ -164,9 +166,9 @@ export function createPosition(
 ): Position {
   let state = READING;
   let request: Request | null = null;
-  // A completed jump can be clamped before late layout expands. Keep its
-  // intent until a newer decision; measuring the reading line cannot replace it.
-  let reflowTarget: To | null = null;
+  // The target carries a clamped landing's intent, an edge or a character missed by line-start capture.
+  // Keep it until layout finds the port away from where the positioner left it.
+  let reflowTarget: { readonly to: To; readonly top: number } | null = null;
   const publish = (next: NavState) => {
     state = next;
     hooks.changed();
@@ -251,16 +253,19 @@ export function createPosition(
           ? await handle.position(to, req.controller.signal, req.inspectionSignal)
           : { kind: "Unavailable", reason: "PositioningFailed" };
       if (
-        to !== null && !("kind" in to && to.kind === "shift") && request === req && !req.controller.signal.aborted &&
-        (req.kind !== "reflow" || req.operation === "Restore") &&
+        handle && to !== null && !("kind" in to && to.kind === "shift") && request === req && !req.controller.signal.aborted &&
         (outcome.kind === "Arrived" || outcome.kind === "Unchanged")
       ) {
-        // Keep the completed intent through late layout. PDF commands may
-        // focus or depend on mutable viewer state; retain their placement.
-        reflowTarget =
-          "kind" in to && (to.kind === "pdfMatch" || to.kind === "pdf" || to.kind === "pdf_find")
-            ? handle?.capture() ?? null
+        const top = handle.portTop();
+        if (req.kind !== "reflow" || req.operation === "Restore") {
+          // PDF commands may focus or depend on mutable viewer state; retain their placement.
+          const kept = "kind" in to && (to.kind === "pdfMatch" || to.kind === "pdf" || to.kind === "pdf_find")
+            ? handle.capture()
             : to;
+          reflowTarget = kept === null ? null : { to: kept, top };
+        } else if (reflowTarget !== null) {
+          reflowTarget = { ...reflowTarget, top };
+        }
       }
       return await settle(req, req.controller.signal.aborted ? { kind: "Cancelled" } : outcome);
     } catch (error) {
@@ -321,7 +326,11 @@ export function createPosition(
     },
     shift: (by) => run(begin("shift", "Open"), { kind: "shift", by }),
     reflow({ placement, change }) {
-      const to = reflowTarget ?? placement;
+      if (!state.positioning && reflowTarget !== null) {
+        const top = surface()?.portTop();
+        if (top === undefined || Math.abs(top - reflowTarget.top) >= 1) reflowTarget = null;
+      }
+      const to = reflowTarget?.to ?? placement;
       if (state.positioning || to === null) {
         change();
         return Promise.resolve({ kind: "Unchanged" });
