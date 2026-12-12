@@ -2,7 +2,7 @@
 
 **promise.** press `…` on anything nexus shows you, right-click it, hold it, or press `shift+F10` on it. its menu is complete in the next frame. nothing in it loads, arrives, moves or closes by itself. a book has one menu: its row, its pane's header, its cover, its queue entry and its citation show the same verbs, in the same order and words, plus the lines that belong to where you are. every verb names the state it makes, so a menu one open out of date still does what it says. a verb that cannot be undone asks first.
 
-**status.** implementation and verification, 2026-12-10. baseline main `821835309`. s merged as `da2e4a4b3` and k as `4cb1a7a97`. the integrated a–z cutover still has [budget caps](issues/menus-adoption-budget.md), [the literal same-book journey](issues/menus-same-book-journey.md), [the handset check](issues/menus-handset.md) and [the colloquy menu words](issues/menus-colloquy-words.md) open. the composed phone reader is tracked in the [sheet timing issue](issues/phone-sheet-admission-outlasts-400ms.md). owner rulings are marked **(owner)**. the [prototype](https://claude.ai/artifact/3wk8ECkLqvLFoRsQN7fwVS) records the intended look and gestures.
+**status.** implementation and verification, 2026-12-10. baseline main `821835309`. s merged as `da2e4a4b3` and k as `4cb1a7a97`. the integrated a–z cutover still has [budget caps](issues/menus-adoption-budget.md), [the literal same-book journey](issues/menus-same-book-journey.md) and [the handset check](issues/menus-handset.md) open. the composed phone reader is tracked in the [sheet timing issue](issues/phone-sheet-admission-outlasts-400ms.md). owner rulings are marked **(owner)**. the [prototype](https://claude.ai/artifact/3wk8ECkLqvLFoRsQN7fwVS) records the intended look and gestures.
 
 **scope.**
 - every menu on a thing: the surfaces listed under boundaries.
@@ -176,7 +176,7 @@ this is the whole catalog: each kind's verbs in slot order, with the fact that s
 
 a failed authored commit blocks the authored writes: `saving failed.` (`useAuthoredActions.ts:94`).
 
-**message.** record: the turn's `ChatRunResponse`. from search and nexus, `retry answer` (`can_retry`) navigates to the message. the transcript owns its local `retry` for the captured turn. danger: delete turn… (`can_delete`).
+**message.** record: the turn's `ChatRunResponse`. from search and nexus, `retry answer` (`can_retry`) navigates to the message. the transcript's `retry turn` starts a new attempt for the captured turn. danger: delete turn… (`can_delete`).
 
 **upload** (a tab-local intake line). record: `IntakeLine` (`lib/imports/intake.tsx:103`).
 - use: retry upload, after a failed upload.
@@ -196,7 +196,7 @@ a failed authored commit blocks the authored writes: `saving failed.` (`useAutho
 | --- | --- |
 | outline row | open (a checked sign, whose click opens nothing) · answer to the note above · select item · collapse · expand · remove from this page / unlink from “x” · view creation (`OutlineEditorRow.tsx:176-185`, `ResourceOutlineRow.tsx:414-421`) |
 | nexus result | open matching passage (unavailable → blocked) · show excerpt (`NexusRow.tsx:184-201`) |
-| chat turn | copy answer · copy question · references · how it was made, as specified in [the colloquy](colloquy.md) |
+| chat turn | copy answer · copy question · references · answer details, as specified in [the colloquy](colloquy.md) |
 | passage (the dock's `more`) | copy passage · share · adjust selection or relocate · delete highlight… (`SelectionDock.tsx:404-417`) |
 | queue entry | move to next · move earlier · move later (order) · remove from queue (`QueuePanel.tsx:66-75`) |
 | a list with a playback source | play from here (`project.tsx:879-883`) |
@@ -206,8 +206,6 @@ a failed authored commit blocks the authored writes: `saving failed.` (`useAutho
 | header | the pane's own verbs, moved as they are from `PaneShell.tsx:410-453`, with their own blocked reasons (`:421-436`) **(owner)**; the `drawing` choice (`SurfaceHeader.tsx:142`) becomes two set verbs, `show drawing` and `hide drawing` |
 
 the journal day's menu is its page's menu: `open page` is `go` and `edit title` is `rename`. a card's `open note` is `go`.
-
-the colloquy keeps its approved words during the cutover. their [catalog conflict](issues/menus-colloquy-words.md) remains open.
 
 ## capability and content
 
