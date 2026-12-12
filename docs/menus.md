@@ -627,6 +627,10 @@ at `f1827f85a`, the signed desktop replay twice opened the standalone outline bu
 
 the same signed replay transferred closed journal focus to the same date in both directions and found the title editor still attached after scrolling past its day. a focused chromium case reproduced the missed blur when react removed the old button. `5f25852c8` releases the stale journal focus after the article's closed menu yields to the date band. macbook `menu-journal-focus-green-5f25852c8` passed both exact focus transfers and verified that the offscreen title editor detached while the dates control kept focus. cleanup checked that all 14 seeded pages were absent and reopened the 13 output hashes.
 
+at `f1827f85a`, the installed editable outline replay used two real stationary holds. escape and android back each closed the sheet and returned focus to the exact bullet in the same note. the signed authored log showed the seeded notes and relationship were unchanged. macbook `menu-native-open-records-f1827f85a-geometry` retains the replay.
+
+the installed downloaded reader at `f1827f85a` opened the exact saved edition and verified its local reader component. a trusted tap opened the more sheet with the keyboard visible at a viewport height of 530.29 px. the same sheet and reader visit survived all 29 observations while the viewport grew to 842.29 px. android back closed the sheet and returned focus to the opener. macbook `menu-native-reader-f1827f85a` holds the signed result and fixture and device cleanup.
+
 ## decisions and their costs
 
 - **journey 6 identity (owner, 2026-12-12).** the queue admits playable episodes and a library's source cover belongs to its feed. the browser uses two exact identities to compare those real places. the shared projection still governs books in their row, reader header and chip.
@@ -688,13 +692,8 @@ the cutover removes the old preparation and retirement paths. the retired record
 | menu-prepared-verbs-wrap-mid-word | two signed desktop repeats checked each subscribed podcast header label, row and separator at 1280 and 1600 px. |
 | outline-bullet-menu-opens-over-the-sidebar | two signed standalone outline repeats kept the leading bullet's context menu inside the pane at 980 px and closed it in the same note. |
 | journal-action-trigger-focus | the signed journal replay transferred closed focus between the band and article in both directions and checked that the title editor detached offscreen. |
-
-the original records below still carry specific checks.
-
-| record | remaining check |
-| --- | --- |
-| [phone-action-sheet-dies-on-late-keyboard-resize](issues/phone-action-sheet-dies-on-late-keyboard-resize.md) | the handset collection sheet stayed open through keyboard closure. the earlier downloaded-reader report still needs a direct replay. |
-| [outline-touch-menu-ignores-escape](issues/outline-touch-menu-ignores-escape.md) | signed browser escape returned focus on the resource-outline bullet. exercise android back on the editable outline's held bullet. |
+| outline-touch-menu-ignores-escape | separate escape and android back commands closed the installed hold-opened editable bullet sheet and returned focus to the exact bullet. |
+| phone-action-sheet-dies-on-late-keyboard-resize | the exact downloaded reader sheet stayed open as the keyboard closed. the physical collection sheet also stayed open. |
 
 `resource-menu-device-qualification` is folded into [menus on a physical handset](issues/menus-handset.md). the handset passed the collection fling, hold, back and keyboard closure checks. spoken labels, actual composition and native admission transitions remain open.
 

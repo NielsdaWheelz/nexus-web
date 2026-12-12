@@ -27,8 +27,8 @@ from that pass. the table uses the timed admissions.
 the raw stacks, viewport and load measurements are in
 `~/.local/state/nexus-web/reader/running-head/red/part-one/main-tap-measurements.json`
 and `~/.local/state/nexus-web/reader/running-head/green/followup/contents-door.jsonl`.
-the [late keyboard resize](phone-action-sheet-dies-on-late-keyboard-resize.md)
-issue tracks visibility after admission.
+the cutover's downloaded-reader replay covers visibility after keyboard
+closure. [signed menu proof](../menus.md#proof-and-delivery)
 
 at `1da3c5f05`, signed chromium touch runs measured one initial and five
 warm opens per door in each of two reader visits. all 24 were usable in
