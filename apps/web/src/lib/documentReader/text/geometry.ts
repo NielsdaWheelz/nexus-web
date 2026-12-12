@@ -284,10 +284,7 @@ export function createTextGeometry(
         releaseRealized = null;
         // Releasing a unit must keep its geometry before a rendering update remembers its size.
         // The border-box height equals the content-box height while .unit has no block padding or border.
-        if (element.checkVisibility({ contentVisibilityAuto: true })) {
-          const height = element.getBoundingClientRect().height;
-          if (height > 0) element.style.containIntrinsicBlockSize = `auto ${height}px`;
-        }
+        element.style.containIntrinsicBlockSize = `auto ${element.getBoundingClientRect().height}px`;
         element.style.contentVisibility = previous;
       };
       releaseRealized = release;

@@ -4,7 +4,7 @@
 
 at rest, a type-size step can paint the regrown text at the old scroll offset before the layout re-application restores the held place.
 
-`setStep` writes `data-size` on the root synchronously (`lib/theme/size.ts:14-19`). the text surface calls `geometryChanged` from a react layout effect (`TextSurface.tsx:251`), and `scrollport.ts:154-174` schedules the reflow for the next animation frame. a rendering update between the size change and the write presents the new layout at the old offset.
+`setStep` writes `data-size` on the root synchronously (`lib/theme/size.ts:14-19`). the text surface calls `geometryChanged` from a react layout effect (`TextSurface.tsx:278`), and `scrollport.ts:175-196` schedules the reflow for the next animation frame. a rendering update between the size change and the write presents the new layout at the old offset.
 
 ## impact
 
