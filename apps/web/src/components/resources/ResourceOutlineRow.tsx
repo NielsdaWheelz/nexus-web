@@ -51,8 +51,7 @@ import {OpenOutlineScopes, ParentOutlineScope} from "@/lib/resourceGraph/openOut
 import {OutlineEmbeddingOccurrence} from "@/lib/notes/editorHost";
 import RemoteConnections, {useRemoteConnections} from "@/components/connections/RemoteConnections";
 import ContextualActionMenu, {type ContextActionSection} from "./ContextualActionMenu";
-import {useWholeSource} from "./ExcerptDisclosure";
-import {lemma, Passage} from "./Passage";
+import {ItemPassage, lemma} from "./Passage";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import { authoredItem } from "@/lib/notes/presentation";
 import ResourceBody from "./ResourceBody";
@@ -183,14 +182,6 @@ function PrimaryLink({href, label, children}: {href: string | null; label: strin
     onClick={activate} onKeyDown={activate}>{children}</a>;
 }
 
-function OutlinePassage({item, historical, alreadyRead = false}: {item: Item; historical?: boolean; alreadyRead?: boolean}) {
-  const whole = useWholeSource(item, historical || alreadyRead);
-  const body = item.preview.body;
-  if (body.kind !== "passage") throw new TypeError("outline passage requires a passage");
-  const href = item.activation.href;
-  return <Passage excerpt={body.excerpt} color={body.color} door={href === null ? null : {target: {href}}} density={{kind: "clamped", lines: 3, whole}}/>;
-}
-
 /** A server item's presentation; shared so a by-ref row keeps one Occurrence while its item arrives. */
 function remotePresentation(item: Item, props: Shared): Presentation {
   const metadata = resourceMetadata({item, occurrenceLabel: props.occurrenceLabel});
@@ -198,7 +189,7 @@ function remotePresentation(item: Item, props: Shared): Presentation {
   const unavailable = activation.unavailable_reason === "location_unavailable" ? "quoted location unavailable"
     : activation.unavailable_reason === "source_unavailable" ? "source unavailable" : null;
   const content = body.kind === "passage"
-    ? props.lead?.replacesQuote ? null : <OutlinePassage item={item} historical={props.historical}/>
+    ? props.lead?.replacesQuote ? null : <ItemPassage item={item} lines={3} alreadyHeld={props.historical}/>
     : <ResourceBody body={body} full/>;
   const quote = props.inSource && body.kind === "passage" ? body : null;
   const title = item.preview.source?.title?.trim();
@@ -271,7 +262,7 @@ function AuthoredRow({resource, answered, excerptAlreadyRead, status, ...props}:
       placeholder={resource.local_date ?? "untitled page"}/> : <span data-resource-primary className={factualStyles.named}>{label}</span>
     : resource.excerpt !== null ? props.lead?.replacesQuote ? null : <div className={props.inSource ? undefined : styles.reference}>
       {sourceLabel ? <span dir="auto">{localResourceLabel(sourceLabel)}</span> : null}
-      <OutlinePassage item={authoredItem(resource, props.readingRef ?? null, href)} alreadyRead={excerptAlreadyRead || props.inSource}/>
+      <ItemPassage item={authoredItem(resource, props.readingRef ?? null, href)} lines={3} alreadyHeld={excerptAlreadyRead || props.inSource}/>
     </div>
     : <span data-resource-primary className={factualStyles.named}>{label}</span>;
   return <Occurrence {...props} presentation={{

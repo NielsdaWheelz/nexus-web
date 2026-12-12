@@ -7,8 +7,7 @@ import { Fact, Failed } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import { MediaTitle } from "@/components/media/MediaIdentity";
 import NoteBodyPreview from "@/components/notes/NoteBodyPreview";
-import { useWholeSource } from "@/components/resources/ExcerptDisclosure";
-import { Passage, type PassageDoor } from "@/components/resources/Passage";
+import { ItemPassage, Passage } from "@/components/resources/Passage";
 import ResourceBody from "@/components/resources/ResourceBody";
 import ResourceMetadata from "@/components/resources/ResourceMetadata";
 import { ResourceTypeIcon } from "@/components/resources/ResourceType";
@@ -94,7 +93,7 @@ function ResourceReferenceContent({ value, reference }: { value: ResolvedReferen
     // justify-defect: readable whole-annotation projections always carry their body.
     if (value.annotation === null) throw new Error("readable annotation reference has no annotation");
     primary = <div className={styles.annotation}><Icon.Note aria-hidden="true" /><NoteBodyPreview body={parseBody(value.annotation.body_pm_json)} /></div>;
-  } else if (body.kind === "passage") primary = <ItemPassage item={item} door={door} />;
+  } else if (body.kind === "passage") primary = <ItemPassage item={item} lines={4} door={door} />;
   else primary = <ResourceBody body={body} full />;
   const parts = metadata.parts.filter(part => part.key !== "source" && (coarseLocation === null || part.key !== "location"));
   const attribution = [...bibliography, ...parts];
@@ -117,13 +116,6 @@ function ResourceReferenceContent({ value, reference }: { value: ResolvedReferen
       <Icon.Note aria-hidden="true" /><NoteBodyPreview body={parseBody(value.annotation.body_pm_json)} />
     </div> : null}
   </>;
-}
-
-function ItemPassage({item, door}: {item: NonNullable<ResolvedReference["item"]>; door: PassageDoor | null}) {
-  const whole = useWholeSource(item);
-  const body = item.preview.body;
-  if (body.kind !== "passage") throw new TypeError("reference passage requires a passage");
-  return <Passage excerpt={body.excerpt} color={body.color} door={door} density={{kind: "clamped", lines: 4, whole}} />;
 }
 
 /** Draft reads use the server projection. References may depend on committed authored writing. */

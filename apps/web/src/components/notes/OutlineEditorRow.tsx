@@ -7,8 +7,7 @@ import {createPortal} from "react-dom";
 import {useRef, type ReactNode, type MouseEvent as ReactMouseEvent} from "react";
 import type {ResourceProjection} from "@nexus/authored/types";
 import type {ActionMenuContextAnchorProps} from "@/components/ui/ActionMenuHost";
-import {useWholeSource} from "@/components/resources/ExcerptDisclosure";
-import {lemma, Passage} from "@/components/resources/Passage";
+import {ItemPassage, lemma} from "@/components/resources/Passage";
 import ResourceMetadata from "@/components/resources/ResourceMetadata";
 import {Fact, Failed} from "@/components/feedback/Fact";
 import {authoredItem} from "@/lib/notes/presentation";
@@ -146,11 +145,6 @@ function ReturnLine({back, mount, reveal}: {back: Extract<OutlineRowChrome["retu
   </button>;
 }
 
-function NotePassage({resource, href}: {resource: ResourceProjection; href: string | null}) {
-  const whole = useWholeSource(authoredItem(resource, null, href));
-  return <Passage excerpt={resource.excerpt!} color={resource.color} door={href === null ? null : {target: {href}}} density={{kind: "clamped", lines: 4, whole}}/>;
-}
-
 export default function OutlineEditorRows({mounts, rows, history}: {mounts: readonly OutlineRowMount[]; rows: ReadonlyMap<string, OutlineRowChrome>; history: OutlineHistory}) {
   const runtime = usePaneRuntime();
   const today = useAccountToday();
@@ -251,7 +245,9 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
     return [createPortal(leading, mount.leading, `${row.row_id}:leading`), createPortal(disclose, mount.disclose, `${row.row_id}:disclose`), createPortal(trailing, mount.trailing, `${row.row_id}:trailing`),
       ...(returnLine ? [createPortal(returnLine, mount.dom, `${row.row_id}:return`)] : []),
       ...(row.kind === "reference" && row.ref !== null ? [createPortal(<>
-        {excerpt && resource ? <div className={resource.kind === "highlight" ? styles.excerpt : undefined}><NotePassage resource={resource} href={row.href}/></div>
+        {excerpt && resource ? <div className={resource.kind === "highlight" ? styles.excerpt : undefined}>
+          <ItemPassage item={authoredItem(resource, null, row.href)} lines={4}/>
+        </div>
           : row.href ? <a href={row.href} data-workspace-rich-target="true" onClick={event => activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}})}>{row.label}</a> : row.label}
         {scheme === "media" ? <EpisodeBibliography mediaId={parsed!.id} returnFocus={() => mount.leading.querySelector<HTMLElement>("[data-row-focusable]")}/> : null}
       </>, mount.presentation, `${row.row_id}:content`), ...(!row.oversized && resource?.kind === "highlight" ? [createPortal(<HighlightAnnotation highlightRef={resource.ref} resource={resource} occurrenceKey={row.row_id} editable={row.annotation !== null} outline={row.annotation} onWorkOwners={row.workOwners}/>, mount.annotation, `${row.row_id}:annotation`)] : [])] : [])];

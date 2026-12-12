@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import type { ApiJson } from "@/lib/api/wire";
 import { apiFetch, isApiError, type ApiError } from "@/lib/api/client";
 import { modeledApiError, useFailedReadRepair, useThrowLater } from "@/lib/api/serverState";
@@ -14,8 +14,6 @@ import { sourceTargetFromHref } from "@/lib/resources/sourceTarget";
 import { resolvePaneRouteModel } from "@/lib/panes/paneRouteModel";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
-import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
-import type { Whole } from "./Passage";
 import ResourceQuotation from "./ResourceQuotation";
 
 /** Matching capture evidence keeps its occurrence owner; unavailable responses own the whole item. */
@@ -70,22 +68,17 @@ export function useFullExcerpt(observed: ResourceItem, speak = false) {
   const resource = query.data?.rows[0]?.resource;
   const conflict = local && resource !== undefined && body.kind === "passage" && resource.capture_revision !== body.capture_revision;
   const full = local ? !conflict && resource?.excerpt ? replaceExcerptBody(subject, authoredItem(resource, readingRef, subject.activation.href)) : null : remote.item;
-  const retry = () => {
-    if (local) query.retry();
-    else {
-      setRemote(previous => ({ ...previous, pending: true }));
-      setRequest(previous => ({ ...previous, attempt: previous.attempt + 1 }));
-    }
-  };
-  const reload = () => {
+  function requestAgain(intent: "Retry" | "Reload") {
     if (local) {
-      if (resource) setSubject(replaceExcerptBody(subject, authoredItem(resource, readingRef, subject.activation.href)));
+      if (intent === "Reload" && resource) setSubject(replaceExcerptBody(subject, authoredItem(resource, readingRef, subject.activation.href)));
       query.retry();
     } else {
       setRemote(previous => ({ ...previous, pending: true }));
-      setRequest(previous => ({ mode: "Reload", attempt: previous.attempt + 1 }));
+      setRequest(previous => ({ mode: intent === "Reload" ? intent : previous.mode, attempt: previous.attempt + 1 }));
     }
-  };
+  }
+  const retry = () => requestAgain("Retry");
+  const reload = () => requestAgain("Reload");
   useFailedReadRepair(remote.recovery !== null, remote.pending, retry);
   let item = full ?? subject;
   const { activation } = item;
@@ -122,17 +115,6 @@ export function useFullExcerpt(observed: ResourceItem, speak = false) {
 function LoadedExcerpt({ item }: { item: ResourceItem }) {
   const loaded = useFullExcerpt(item);
   return <>{loaded.notice}{loaded.showQuotation ? <ResourceQuotation item={loaded.item} /> : null}</>;
-}
-
-/** A prepared capture can serve a lift without reopening its read. */
-export function useWholeSource(item: ResourceItem, historical = false): Whole {
-  const resources = useContext(PreparedResourcesContext);
-  const body = item.preview.body;
-  if (body.kind !== "passage") throw new TypeError("whole source requires a passage");
-  if (historical || body.capture_revision === null) return { kind: "held", excerpt: body.excerpt };
-  const full = body.reading_ref === null ? resources?.get(item.ref)?.full : null;
-  return full?.captureRevision === body.capture_revision && full.excerpt !== null
-    ? { kind: "held", excerpt: full.excerpt } : { kind: "read", item };
 }
 
 /** The one excerpt reader: the disclosure's dialog, also opened by the palette's `show excerpt` verb. */

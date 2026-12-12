@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { excerptClipped, selectedExcerpt, type ExcerptNode, type ExcerptView } from "@nexus/authored/excerpt";
 import type { HighlightColor } from "@nexus/authored/types";
 import Button from "@/components/ui/Button";
@@ -8,6 +8,7 @@ import { useIndexRowWindow } from "@/lib/collections/indexRowWindow";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
 import type { ResourceItem } from "@/lib/resources/items";
+import { PreparedResourcesContext } from "@/lib/resources/preparedResources";
 import { useOverlay } from "@/lib/ui/overlay";
 import { selectionIntersects } from "@/lib/ui/targetActivation";
 import type { WorkspacePaneEntry, WorkspaceTarget } from "@/lib/workspace/targetActivation";
@@ -67,6 +68,22 @@ function Words({ excerpt, color, door, full, covered, onFollow }: {
     }}>
     <ReaderExcerpt excerpt={excerpt} color={color} full={full} />
   </blockquote>;
+}
+
+/** `alreadyHeld` treats the preview as the whole capture. Omit `door` to use the item's address. */
+export function ItemPassage({ item, lines, alreadyHeld = false, door }: {
+  item: ResourceItem; lines: Extract<Density, { kind: "clamped" }>["lines"]; alreadyHeld?: boolean; door?: PassageDoor | null;
+}) {
+  const resources = useContext(PreparedResourcesContext);
+  const body = item.preview.body;
+  if (body.kind !== "passage") throw new TypeError("item passage requires a passage");
+  const full = body.reading_ref === null ? resources?.get(item.ref)?.full : undefined;
+  const whole: Whole = alreadyHeld || body.capture_revision === null ? { kind: "held", excerpt: body.excerpt }
+    : full?.captureRevision === body.capture_revision && full.excerpt !== null ? { kind: "held", excerpt: full.excerpt }
+      : { kind: "read", item };
+  const { href } = item.activation;
+  return <Passage excerpt={body.excerpt} color={body.color} density={{ kind: "clamped", lines, whole }}
+    door={door === undefined ? href === null ? null : { target: { href } } : door} />;
 }
 
 export function Passage({ excerpt, color, density, door }: { excerpt: ExcerptView; color: HighlightColor | null; density: Density; door: PassageDoor | null }) {
