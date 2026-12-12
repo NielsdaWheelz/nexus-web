@@ -102,8 +102,8 @@ positioning. the injection round traced the same pair on the emulator before
   (listeners on the port only); the restore lands after it at the saved place and
   nothing had scrolled. emulator Jp 2, Jcontrolp 1, Sp 3; desk, by where the touches
   landed, Jp 3, Jcontrolp 3, Sp 4. rule 4 now says such a gesture is not input.
-- the base puts back a focus scroll made after landing and before the first input:
-  [its own record](reader-focus-scroll-put-back-after-landing.md).
+- the kept-target fix resolved the undo of a focus scroll after landing and before
+  the first input.
 
 ## injection round, 2026-12-11
 

@@ -198,6 +198,7 @@ export default function TextSurface({
         const capture = text.capture();
         return capture && { ...capture.placement, identity };
       },
+      portTop: () => port.scrollTop,
       async position(to, signal): Promise<NavOutcome> {
         if ("identity" in to && to.identity !== identity) {
           return { kind: "Unavailable", reason: "SourceChanged" };

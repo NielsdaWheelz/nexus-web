@@ -650,6 +650,7 @@ export default function PdfSurface({
         const measured = capture();
         return measured && { ...measured.placement, identity: doc.identity };
       },
+      portTop: () => container.current!.scrollTop,
       async position(to, signal, inspectionSignal) {
         if (signal.aborted) return { kind: "Cancelled" };
         if ("identity" in to && to.identity !== doc.identity) {
