@@ -1,5 +1,7 @@
 # target retirement cases the kept-target fix never ran
 
+recorded 2026-12-12 on the kept-target branch, from its review. owner: the position's pr 2.
+
 ## problem
 
 the kept-target fix keeps a landed claim's target with the port's offset where the positioner left it, and drops it at the next layout change that finds the port elsewhere (`position.ts:329-333`). the runs that proved it (`~/.local/state/nexus-web/reader/kept-target/`) leave these cases open.
@@ -8,7 +10,7 @@ the kept-target fix keeps a landed claim's target with the port's offset where t
 - not run: a press on an overlay scrollbar.
 - not run: the browser's own find.
 - not run: the pdf reader. its offset read (`portTop`, `pdf/PdfSurface.tsx:653`) was checked by inspection and type checking only.
-- not run on the emulator: a late image anchored after landing. desk ran it, and it was identical on both builds: the browser's anchoring moved the port 516 px with no script write after the restore's. it distinguishes nothing.
+- not run on the emulator: a late image anchored after landing. desk ran it, and it was identical on both builds: a scroll with no script write after the restore's (the browser's anchoring, by the journey's design) moved the port 516 px. it distinguishes nothing.
 - not run: a shrink of the content that makes the browser clamp the offset.
 - not run: zoom rounding of the offset.
 - not run: a pane reorder. the canvas sends a reader port to a layout re-application after the dom move instead of restoring its offset (`components/workspace/WorkspacePaneCanvas.tsx:114`). if the move resets the port's offset, every reorder retires a target left away from offset 0, an end edge or a clamped landing included. whether the move resets it is unverified.
@@ -26,7 +28,7 @@ which run journeys could tell a too-eager retirement from a right one, inferred 
 - the plain landing then a step cannot: its target, c6p200 at offset 0 (within half a pixel on the emulator), equals the measured placement on both devices.
 - the clamped landing can: at the first step c8p45 moved from -335 to -395 on desk and from -285.6 to -371.6 on the emulator while the port reached its maximum.
 - the open at the start can: c1p1 moved from 108 to 112 below the line with the port at 0 and no write on both builds.
-- the open at the end can: c8p46 moved from -42 to -87 on desk and from -1.8 to -45.7 on the emulator while the port reached its maximum.
+- a jump to the end (the end key) can: c8p46 moved from -42 to -87 on desk and from -1.8 to -45.7 on the emulator while the port reached its maximum.
 
 ## resolved when
 
