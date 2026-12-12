@@ -1,5 +1,8 @@
 # apparatus spoken quote and source still need qualification
 
+the owner deferred speech and accessibility checks for the current pass on
+2026-12-11.
+
 the visible quote and its short source link have the expected separate
 accessible roles. the physical TalkBack service bound in the exact
 `8177d43fa` app. the first audio clip contains its phone-access setup prompt,
