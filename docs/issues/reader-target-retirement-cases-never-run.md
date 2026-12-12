@@ -20,7 +20,7 @@ the kept-target fix keeps a landed claim's target with the port's offset where t
 
 ## impact
 
-a wrong retirement re-applies the measured placement, so the passage stays on the line. what is lost is a clamped landing's owed distance, the edge, or an anchor's exact character.
+a wrong retirement re-applies the measured placement, so the passage stays on the line. what is lost is a clamped landing's owed distance, the edge, an anchor's exact character, or a talk's time.
 
 ## evidence
 
