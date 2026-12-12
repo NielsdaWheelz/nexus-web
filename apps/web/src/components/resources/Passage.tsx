@@ -152,7 +152,7 @@ export function Passage({ excerpt, color, density, door }: { excerpt: ExcerptVie
   }, [lines, excerpt, expandable, canReadOmission]);
 
   const liftProps = { root, lift, id, color, door, close };
-  return <div ref={root} className={styles.passage} data-passage="" data-lines={lines}
+  return <div ref={root} className={styles.passage} data-passage="" data-menu-select="" data-lines={lines}
     data-passage-lifted={open ? "" : undefined}>
     <Words excerpt={resting} color={color} door={table ? null : door} full={!clamp} covered={open} />
     {clamp && expandable ? <Button className={styles.more} ref={trigger} aria-expanded={open} aria-controls={open ? id : undefined}

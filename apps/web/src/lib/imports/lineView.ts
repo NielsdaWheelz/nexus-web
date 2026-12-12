@@ -33,10 +33,6 @@ export interface LineView {
   readonly verb: LineVerb | null;
   /** Upload progress, 0 to 1, while bytes are going out. */
   readonly rule: number | null;
-  /** What × does, where a line has one. */
-  readonly dismiss: "Remove" | "Stop" | "Dismiss" | null;
-  /** The media a settled line's menu acts on. */
-  readonly menu: string | null;
 }
 
 const settledTruth = (truth: Truth) => truth.kind === "Readable" || truth.kind === "Failed" || truth.kind === "Removed";
@@ -149,27 +145,23 @@ export function lineView(line: IntakeLine): LineView {
   const one = { kind: "Pointer", text: pointer(line) } as const;
   const stage = line.stage;
   const armed = line.openOnAccept !== null;
-  const running = (two: string, dismiss: LineView["dismiss"]): LineView =>
-    ({ one, two: armed ? "opening…" : two, tone: "Neutral", verb: { kind: "Arm" }, rule: null, dismiss, menu: null });
+  const running = (two: string): LineView =>
+    ({ one, two: armed ? "opening…" : two, tone: "Neutral", verb: { kind: "Arm" }, rule: null });
   switch (stage.kind) {
-    case "Waiting": return running("waiting…", "Remove");
-    case "Sending": return running("sending…", null);
-    case "Verifying": return running(IMPORT_WORDS.checkingFile, null);
+    case "Waiting": return running("waiting…");
+    case "Sending": return running("sending…");
+    case "Verifying": return running(IMPORT_WORDS.checkingFile);
     case "Uploading": {
       const fraction = line.source.kind === "File" && line.source.sizeBytes !== null && line.source.sizeBytes > 0 ? stage.sentBytes / line.source.sizeBytes : 0;
       const percent = Math.floor(fraction * 100);
       return { one, two: armed ? `uploading · ${percent}% · opens when sent` : `uploading · ${percent}%`,
-        tone: "Neutral", verb: { kind: "Arm" }, rule: fraction, dismiss: "Stop", menu: null };
+        tone: "Neutral", verb: { kind: "Arm" }, rule: fraction };
     }
     case "Unknown":
-      return { one, two: "not sure that imported. it may have gone through.", tone: "Warning", verb: RETRY, rule: null, dismiss: "Dismiss", menu: null };
+      return { one, two: "not sure that imported. it may have gone through.", tone: "Warning", verb: RETRY, rule: null };
     case "Refused":
-      return { one, ...refusalView(line, stage.refusal), rule: null, dismiss: "Dismiss", menu: null };
-    case "Accepted": {
-      const settled = settledTruth(stage.truth);
-      return { ...acceptedView(line, stage), rule: null, dismiss: settled ? "Dismiss" : null,
-        menu: settled && stage.truth.kind !== "Removed" ? stage.mediaId : null };
-    }
+      return { one, ...refusalView(line, stage.refusal), rule: null };
+    case "Accepted": return { ...acceptedView(line, stage), rule: null };
   }
 }
 

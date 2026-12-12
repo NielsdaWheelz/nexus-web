@@ -42,14 +42,17 @@ export default function CollectionConsumptionDialog({ selection, desiredState, t
   const gateId = useId();
   const gate = !admitted ? admissionReason()
     : source.status === "ready" && source.error !== null ? "the selection couldn’t refresh." : null;
-  const scopeLabel = selection.kind === "Feed" && selection.state !== "all"
-    ? `all ${selection.state === "in_progress" ? "in-progress" : selection.state} episodes`
-    : podcast ? "the whole podcast" : "the whole library";
+  const noun = podcast ? "episode" : selection.kind === "Feed" ? "article" : "item";
+  const stateWord = selection.kind !== "Feed" || selection.state === "all" ? null
+    : selection.state === "in_progress" ? "in-progress"
+      : podcast ? selection.state === "unread" ? "unplayed" : "played" : selection.state;
+  const scopeLabel = stateWord === null ? `the whole ${podcast ? "podcast" : selection.kind === "Feed" ? "feed" : "library"}`
+    : `all ${stateWord} ${noun}s`;
   const armed = admitted && source.status === "ready" && !source.refreshing && source.error === null && source.data.items.length > 0 && pending === null;
   const reviewing = source.status === "loading" || (source.status === "ready" ? source.refreshing : source.retrying);
   const submit = () => {
     if (!armed || source.status !== "ready") return;
-    const outcome = ctx.consumption.submitCollection({ title: source.data.label, scopeLabel,
+    const outcome = ctx.consumption.submitCollection({ title: source.data.label,
       request: { target, desired_state: desiredState, items: source.data.items } });
     if (outcome === "Started") onClose();
   };
@@ -61,9 +64,12 @@ export default function CollectionConsumptionDialog({ selection, desiredState, t
           : <Failed error={source.error} noun="selected items" retry={{ run: source.refetch, busy: source.retrying }} />
         : <>
           <p>{source.data.label}</p>
-          <p>{source.data.items.length} {podcast ? "episode" : "item"}{source.data.items.length === 1 ? "" : "s"} selected · {scopeLabel}.</p>
-          <p>{podcast ? "includes known episodes beyond this page. new episodes found later are unchanged." : "this includes accessible items beyond the loaded page. sort, text and view filters do not narrow it."}</p>
-          {selection.kind === "Feed" && selection.state !== "all" ? <p>this state selection ignores text filters and sort.</p> : null}
+          <p>{source.data.items.length} {noun}{source.data.items.length === 1 ? "" : "s"} selected · {scopeLabel}.</p>
+          {stateWord !== null ? <>
+            <p>this includes items in the selected state beyond the loaded page. items found later are unchanged.</p>
+            <p>this state selection ignores text filters and sort.</p>
+          </> : <p>{podcast ? "includes known episodes beyond this page. new episodes found later are unchanged."
+            : "this includes accessible items beyond the loaded page. sort, text and view filters do not narrow it."}</p>}
           <p>positions, observed history and lectern membership stay. progress is saved before changing state.</p>
           <p>undo is available until items change, you reload, or sign out.</p>
           {source.data.items.length === 0 ? <Fact line={{ fact: `no items to mark ${verb}.` }} /> : null}

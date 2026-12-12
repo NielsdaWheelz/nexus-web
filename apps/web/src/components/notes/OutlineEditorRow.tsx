@@ -4,9 +4,10 @@
  * slots. Editable prose remains ProseMirror's contentDOM. */
 import HighlightAnnotation from "./HighlightAnnotation";
 import {createPortal} from "react-dom";
-import {useRef, type ReactNode, type MouseEvent as ReactMouseEvent} from "react";
+import {useRef, type HTMLAttributes, type ReactNode, type MouseEvent as ReactMouseEvent} from "react";
 import type {ResourceProjection} from "@nexus/authored/types";
-import type {ActionMenuContextAnchorProps} from "@/components/ui/ActionMenuHost";
+import {useThingMenu} from "@/components/menus/useThingMenu";
+import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import {ItemPassage, lemma} from "@/components/resources/Passage";
 import ResourceMetadata from "@/components/resources/ResourceMetadata";
 import {Fact, Failed} from "@/components/feedback/Fact";
@@ -26,15 +27,17 @@ import {resolveResourceItem, type ResourceItem} from "@/lib/resources/items";
 import {usePaneFreeServerValue} from "@/lib/api/serverState";
 import {useChangeStamp} from "@/lib/api/changes";
 import {directLinkSource} from "@/lib/resourceGraph/links";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
+import {useAuthoredThing} from "@/lib/menus/useAuthoredThing";
+import {quoted} from "@/lib/menus/catalog";
+import type {Point} from "@/lib/menus/machine";
+import type {HereRow} from "@/lib/menus/subject";
 import {ResourceTypeIcon} from "@/components/resources/ResourceType";
 import {usePaneRuntime} from "@/lib/panes/paneRuntime";
 import {activateTargetLink} from "@/lib/panes/targetLinkActivation";
 import {workspaceTargetActivationIntent} from "@/lib/ui/targetActivation";
-import {canonicalResourceRef} from "@/lib/sharing/targets";
 import {parseResourceRef} from "@/lib/resourceGraph/resourceRef";
 import {resourceType, resourceTypeName} from "@/lib/resources/type";
-import type {ActionDescriptor} from "@/lib/ui/actionDescriptor";
+import {findPaneLandmarkFocusTarget} from "@/lib/workspace/paneDom";
 import styles from "./OutlineEditorRow.module.css";
 import factualStyles from "@/components/resources/ResourceContent.module.css";
 import type {OutlineHistory} from "@/lib/notes/structure";
@@ -45,6 +48,7 @@ import {useOpenHabitHistory, useWorkCheck, workChecked} from "@/lib/notes/work";
 import HabitWeek from "@/components/work/HabitWeek";
 import WorkTail from "@/components/work/WorkTail";
 import {useTouchCapable} from "@/lib/renderEnvironment/provider";
+import {useOutlineDragContact} from "./OutlineDrag";
 
 /** What a row's sign is. Written on the bullet as `data-marker`; the css reads it, never the drawing. */
 type Marker = "terminal" | "todo" | "habit" | "card" | "note" | "page" | "day" | "highlight" | "passage" | "other";
@@ -53,21 +57,19 @@ type Marker = "terminal" | "todo" | "habit" | "card" | "note" | "page" | "day" |
  * selection's; Enter opens the item, as its bullet's link did; a press and drag lifts the row, so no press is cancelled.
  * It names a check, not a menu: the menu still opens by context menu and Shift+F10. */
 function WorkSign({resource, today, date, history, context, anchorRef, className, marker, href, label, extended}: {
-  resource: ResourceProjection; today: string | null; date: string | null; history: OutlineHistory; context: ActionMenuContextAnchorProps;
+  resource: ResourceProjection; today: string | null; date: string | null; history: OutlineHistory; context: HTMLAttributes<HTMLElement>;
   anchorRef(node: HTMLElement | null): void; className: string; marker: Marker; href: string | null; label: string;
   extended(event: ReactMouseEvent): boolean;
 }) {
   const runtime = usePaneRuntime();
   const check = useWorkCheck({ref: resource.ref, work: resource.work, label}, today, history, date);
   if (check === null) return null;
-  return <button ref={anchorRef} id={context.id} type="button" role="checkbox" aria-checked={workChecked(check.sign)} aria-disabled={check.disabled || check.busy || undefined}
-    aria-busy={context["aria-busy"] || check.busy}
-    aria-controls={context["aria-controls"]} aria-expanded={context["aria-expanded"]} aria-label={check.label} className={className} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
-    data-work-state={check.sign.kind === "todo" ? check.sign.state : undefined} onContextMenu={context.onContextMenu} onPointerDown={context.onPointerDown} onPointerMove={context.onPointerMove} onPointerUp={context.onPointerUp}
-    onPointerCancel={context.onPointerCancel} onClickCapture={context.onClickCapture}
+  return <button {...context} ref={anchorRef} type="button" role="checkbox" aria-checked={workChecked(check.sign)} aria-disabled={check.disabled || check.busy || undefined}
+    aria-busy={check.busy} aria-label={check.label} className={className} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
+    data-work-state={check.sign.kind === "todo" ? check.sign.state : undefined}
     onClick={event => {if (!extended(event) && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) void check.toggle();}}
     onKeyDown={event => {
-      context.onKeyDown(event);
+      context.onKeyDown?.(event);
       if (event.defaultPrevented) return;
       // read before the check cancels Enter: a cancelled key is no one's to open.
       const activation = workspaceTargetActivationIntent(event, "activate");
@@ -104,8 +106,6 @@ export interface OutlineRowChrome {
   ref: string | null;
   resource: ResourceProjection | null;
   kind: "note" | "title" | "reference";
-  depth: number;
-  parent_id: string | null;
   label: string;
   href: string | null;
   parentRef: string;
@@ -117,23 +117,85 @@ export interface OutlineRowChrome {
   returnLine: {kind: "absent"} | {kind: "return"; label: string; target: OutlineTarget};
   terminal: boolean;
   oversized: boolean;
-  selected: boolean;
   /** visible links on the row's resource; 1 when unknown. */
   mirrors: number;
   /** the day the row stands under: its nearest dated ancestor page; null under none. */
   day: string | null;
   workOwners(owners: readonly string[]): void;
   annotation: OutlineAnnotationCapability | null;
-  toggle(): void;
+  toggle(force?: boolean): void;
   select(): void;
   /** extends the standing item selection to this row; null while nothing is selected. */
   extend: (() => void) | null;
-  answerToParent: (() => void) | null;
+  answerToParent: (() => Promise<void>) | null;
   unlink(): void;
   reveal(target?: OutlineTarget): void;
 }
 /** `openMenu` is the bullet menu's opener while the bullet is mounted; a touch hold released in place calls it. */
-export interface OutlineRowMount {row_id: string; dom: HTMLElement; leading: HTMLElement; disclose: HTMLElement; trailing: HTMLElement; content: HTMLElement; presentation: HTMLElement; annotation: HTMLElement; openMenu: (() => void) | null}
+export interface OutlineRowMount {row_id: string; dom: HTMLElement; leading: HTMLElement; disclose: HTMLElement; trailing: HTMLElement; content: HTMLElement; presentation: HTMLElement; annotation: HTMLElement; openMenu: ((opener: HTMLElement, point: Point) => void) | null}
+
+function OutlineMenu({mount, row, history, today, day, checked, marker, glyph, identity, excerpt, sourceMissing}: {
+  mount: OutlineRowMount; row: OutlineRowChrome; history: OutlineHistory; today: string | null; day: string | null;
+  checked: boolean; marker: Marker; glyph: ReactNode; identity: string; excerpt: ResourceProjection["excerpt"]; sourceMissing: boolean;
+}) {
+  const runtime = usePaneRuntime();
+  const authored = useAuthoredThing(row.resource, history);
+  const dragOwns = useOutlineDragContact();
+  const {href, label} = row;
+  const lang = excerpt?.kind === "content" ? excerpt.body.lang ?? undefined : undefined;
+  const head = excerpt ? lemma(label, lang, 6, 2).head : null;
+  const target = href !== null ? {href, labelHint: label} : null;
+  const {thing, more, releaseHold} = useThingMenu(() => {
+    const here: HereRow[] = [];
+    const sign = checked || row.terminal;
+    if (target && sign && runtime) {
+      const open = (kind: "Follow" | "Fork") => {runtime.activateTarget({target, disposition: {kind}});};
+      here.push({kind: "Available", verb: "Open", run: () => open("Follow")},
+        {kind: "Available", verb: "OpenBeside", run: () => open("Fork")});
+    }
+    if (row.answerToParent) here.push({kind: "Available", verb: "AnswerToParent", run: row.answerToParent});
+    here.push({kind: "Available", verb: "SelectItem", run: row.select});
+    if (row.childrenAvailable) here.push({kind: "Available", verb: row.open ? "Collapse" : "Expand", run: () => row.toggle(!row.open)});
+    if (row.ref !== null) here.push(row.parentRef.startsWith("page:") ? {kind: "Available", verb: "RemoveFromPage", run: row.unlink}
+      : {kind: "Available", verb: "UnlinkFrom", word: `unlink from ${quoted(row.parentLabel)}`, run: row.unlink});
+    return {head: {title: label}, thing: authored.thing(), here, revalidate: authored.revalidate,
+      open: !sign && target && runtime ? {originPaneId: runtime.paneId, target} : null,
+      link: row.resource?.visible && !sourceMissing ? directLinkSource(row.resource.ref, label) : null};
+  }, {returnFocus: () => mount.leading.querySelector<HTMLElement>("[data-outline-bullet]") ?? findPaneLandmarkFocusTarget(runtime?.paneId)});
+  const context: HTMLAttributes<HTMLElement> = {
+    ...thing, "aria-haspopup": more["aria-haspopup"],
+    onPointerDown(event) {
+      if (dragOwns(event.nativeEvent)) return;
+      thing.onPointerDown?.(event);
+    },
+  };
+  const anchorRef = (node: HTMLElement | null) => {
+    mount.openMenu = node === null ? null : (opener, point) => {if (opener === node) releaseHold(opener, point);};
+  };
+  const bullet = `${styles.control} ${styles.bullet}`;
+  const extended = (event: ReactMouseEvent) => {
+    if (!row.extend || !(event.nativeEvent instanceof PointerEvent) || event.nativeEvent.pointerType !== "touch") return false;
+    event.preventDefault(); row.extend(); return true;
+  };
+  const activate = (event: Parameters<typeof activateTargetLink>[0]["event"]) => {
+    if (target !== null) activateTargetLink({event, runtime, target});
+  };
+  return <>{createPortal(<span onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}
+    onPointerDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()}
+    onPointerUp={event => event.stopPropagation()} onPointerCancel={event => event.stopPropagation()}
+    onContextMenu={event => event.stopPropagation()}>
+    {row.terminal ? <button {...context} ref={anchorRef} type="button" className={bullet} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
+      aria-label={`show earlier occurrence of ${label}`} onClick={event => {if (!extended(event)) row.reveal();}}>{glyph}</button>
+    : checked && row.resource ? <WorkSign resource={row.resource} today={today} date={day} history={history} context={context} anchorRef={anchorRef}
+      className={bullet} marker={marker} href={href} label={label} extended={extended}/>
+    : href ? <a {...context} ref={anchorRef} className={bullet} href={href} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
+      aria-label={head ?? `open ${identity}: ${label}`} lang={lang} data-workspace-rich-target="true"
+      onClick={event => {if (!extended(event)) activate(event);}}
+      onKeyDown={event => {context.onKeyDown?.(event); if (!event.defaultPrevented) activate(event);}}>{glyph}</a>
+    : <button {...context} ref={anchorRef} type="button" className={bullet} tabIndex={0} data-outline-bullet="true" data-marker={marker}
+      data-row-focusable="true" aria-label={`actions for ${identity}: ${head ?? label}`} lang={lang} onClick={extended}>{glyph}</button>}
+  </span>, mount.leading)}{createPortal(<OverflowMenuButton {...more} className={styles.menu} aria-label={`more actions for ${head ?? label}`} lang={lang}/>, mount.trailing)}</>;
+}
 
 function ReturnLine({back, mount, reveal}: {back: Extract<OutlineRowChrome["returnLine"], {kind: "return"}>; mount: OutlineRowMount; reveal(target: OutlineTarget): void}) {
   const button = useRef<HTMLButtonElement>(null);
@@ -164,9 +226,7 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
     const type = resourceType(scheme, null);
     const identity = resourceTypeName(type);
     const resource = row.resource;
-    const excerpt = !row.oversized ? resource?.excerpt : null;
-    const lang = excerpt?.kind === "content" ? excerpt.body.lang ?? undefined : undefined;
-    const head = excerpt ? lemma(row.label, lang, 6, 2).head : null;
+    const excerpt = row.oversized ? null : resource?.excerpt ?? null;
     const workView = resource?.kind === "note" ? resource.work : null;
     const work = workView?.designation.kind === "card" && !workView.designation.enabled ? null : workView?.designation.kind ?? null;
     const day = row.day ?? today;
@@ -176,43 +236,6 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
     const glyph = marker === "terminal" ? <Icon.Locate className={styles.glyph} aria-hidden="true"/> : marker === "note" ? null
       : marker === "day" ? <Icon.Today className={styles.glyph} aria-hidden="true"/>
       : marker === "highlight" ? <Icon.Highlight className={`${styles.glyph} ${styles.forced}`} aria-hidden="true"/> : <ResourceTypeIcon type={type}/>;
-    const actions: ActionDescriptor[] = [];
-    // a checked sign opens nothing by its click, so its menu carries the way in.
-    if (check && row.href) actions.push({kind: "link", id: "Outline.Open", label: "open", icon: null, href: row.href,
-      onActivate: event => activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}})});
-    if (row.answerToParent) actions.push({kind: "command", id: "Outline.AnswerToParent", label: "answer to the note above", icon: null, onSelect: row.answerToParent});
-    actions.push({kind: "command", id: "Outline.SelectBlock", label: "select item", icon: null, restoreFocusOnClose: false, onSelect: row.select});
-    if (row.childrenAvailable) actions.push(row.open
-      ? {kind: "command", id: "Outline.CollapseBlock", label: "collapse", icon: null, restoreFocusOnClose: false, onSelect: row.toggle}
-      : {kind: "command", id: "Outline.ExpandBlock", label: "expand", icon: null, restoreFocusOnClose: false, onSelect: row.toggle});
-    if (row.ref !== null) actions.push({kind: "command", id: "Resource.Relation.unlink", label: row.parentRef.startsWith("page:") ? "remove from this page" : `unlink from ${row.parentLabel}`, icon: <Icon.Remove aria-hidden="true" />, restoreFocusOnClose: false, onSelect: row.unlink});
-    const bullet = `${styles.control} ${styles.bullet}`;
-    // a touch tap on a bullet extends a standing selection to its row; a fine pointer keeps click to open and shift-click to range.
-    const extended = (event: ReactMouseEvent) => {
-      if (!row.extend || !(event.nativeEvent instanceof PointerEvent) || event.nativeEvent.pointerType !== "touch") return false;
-      event.preventDefault(); row.extend(); return true;
-    };
-    // native keyboard traversal uses the glyph as the row's tab stop; the drag reads the bullet's menu for a touch hold released in place.
-    const leading = <span onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}
-      onPointerDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()}
-      onPointerUp={event => event.stopPropagation()} onPointerCancel={event => event.stopPropagation()}
-      onContextMenu={event => event.stopPropagation()}>
-      <ContextualActionMenu navigation={null} resourceRef={resource?.kind === "note" && resource.visible && parsed ? canonicalResourceRef(parsed) : undefined}
-        omitResourceActions={check && row.href ? ["Open"] : undefined} linkSource={resource?.visible && !sourceMissing ? directLinkSource(resource.ref, row.label) : null} title={row.label} subjectKey={`outline:${row.row_id}`} label={`actions for ${row.label}`} hold="external"
-        sections={[{id: "Occurrence", actions}]} renderContextAnchor={(context, menu) => {
-          const ref = (node: HTMLElement | null) => {context.ref(node); mount.openMenu = node ? menu.open : null;};
-          return row.terminal ? <button {...context} ref={ref} type="button" className={bullet} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
-            aria-label={`show earlier occurrence of ${row.label}`} onClick={event => {event.stopPropagation(); if (!extended(event)) row.reveal();}}>{glyph}</button>
-          : check ? <WorkSign resource={resource!} today={today} date={day} history={history} context={context} anchorRef={ref} className={bullet} marker={marker}
-            href={row.href} label={row.label} extended={extended}/>
-          : row.href ? <a {...context} ref={ref} className={bullet} href={row.href} tabIndex={0} data-outline-bullet="true" data-row-focusable="true" data-marker={marker}
-            aria-label={head ?? `open ${identity}: ${row.label}`} lang={lang} data-workspace-rich-target="true"
-            onClick={event => {if (!extended(event)) activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}});}}
-            onKeyDown={event => {context.onKeyDown(event); if (!event.defaultPrevented) activateTargetLink({event, runtime, target: {href: row.href!, labelHint: row.label}});}}>{glyph}</a>
-          : <button {...context} ref={ref} type="button" className={bullet} tabIndex={0} data-outline-bullet="true" data-marker={marker}
-            data-row-focusable="true" aria-label={`actions for ${identity}: ${head ?? row.label}`} lang={lang} onClick={extended}>{glyph}</button>;
-        }}/>
-    </span>;
     const discloseInert = coarse && !row.touchDisclose;
     const disclose = row.childrenAvailable ? <button type="button" className={styles.control} inert={discloseInert} data-row-focusable={discloseInert ? undefined : "true"}
       data-outline-touch-disclose={row.touchDisclose ? "" : undefined}
@@ -242,7 +265,9 @@ export default function OutlineEditorRows({mounts, rows, history}: {mounts: read
       const citation = {mount, href: row.href, page: locator?.type === "pdf_page_geometry" ? locator.page_number : null};
       citations.get(resource.source_ref)!.push(citation);
     }
-    return [createPortal(leading, mount.leading, `${row.row_id}:leading`), createPortal(disclose, mount.disclose, `${row.row_id}:disclose`), createPortal(trailing, mount.trailing, `${row.row_id}:trailing`),
+    return [<OutlineMenu key={`${row.row_id}:menu`} mount={mount} row={row} history={history} today={today} day={day}
+      checked={check} marker={marker} glyph={glyph} identity={identity} excerpt={excerpt} sourceMissing={sourceMissing}/>,
+      createPortal(disclose, mount.disclose, `${row.row_id}:disclose`), createPortal(trailing, mount.trailing, `${row.row_id}:trailing`),
       ...(returnLine ? [createPortal(returnLine, mount.dom, `${row.row_id}:return`)] : []),
       ...(row.kind === "reference" && row.ref !== null ? [createPortal(<>
         {excerpt && resource ? <div className={resource.kind === "highlight" ? styles.excerpt : undefined}>

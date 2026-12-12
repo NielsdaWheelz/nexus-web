@@ -1,17 +1,20 @@
 "use client";
 
 // Shared row evidence, spoken names, verbs and notices; the phone keeps its two-line body.
-import {itemLinkSource} from "@/lib/resourceGraph/links";
-import { ACTION_CATALOG } from "@/lib/actions/catalog";
+import { useRef } from "react";
+import { directLinkSource, itemLinkSource } from "@/lib/resourceGraph/links";
 
 // Row parts: resource bodies, menus, and visible search status.
 import { Fact, Failed } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import AuthoredReadFailure from "@/components/notes/AuthoredReadFailure";
 import { ExcerptText } from "@/components/resources/ResourceBody";
+import { remoteArtwork } from "@/components/ui/Artwork";
 import { isStaleBuild } from "@/lib/api/client";
 import type { Schema } from "@/lib/api/wire";
-import type { ContextualActionsInput } from "@/lib/actions/useContextualActions";
+import type { HereRow, MenuOrigin, Thing } from "@/lib/menus/subject";
+import { isOwnedAuthoredResource, useAuthoredThingReader } from "@/lib/menus/useAuthoredThing";
 import type { NexusRow } from "@/lib/nexus/model";
 import { rowPrimaryText } from "@/lib/nexus/rowText";
 import { NEXUS_COMMANDS } from "@/lib/nexus/query";
@@ -20,13 +23,10 @@ import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 import type { ResourceItem } from "@/lib/resources/items";
 import { resourceMetadataText } from "@/lib/resources/metadata";
 import { SEARCH_ACTION_LABELS } from "@/lib/search/progress";
-import type { ActionDescriptor, MenuOption } from "@/lib/ui/actionDescriptor";
-import { workspaceTargetActivationIntent } from "@/lib/ui/targetActivation";
 import type { NexusController } from "./useNexusController";
 import styles from "./Nexus.module.css";
 
 type Match = Schema<"SearchMatchOut">;
-type NexusVerb = Extract<ActionDescriptor, { kind: "command" | "link" }>;
 
 /** Passage-bodied items other than highlights are titled by their work and always show their window. */
 function isPassage(item: ResourceItem): boolean {
@@ -136,79 +136,84 @@ export function nexusRowName(row: NexusRow, here: boolean, alias: string | null)
     row.action.kind === "Unavailable" ? row.action.reason : null]);
 }
 
-interface NexusRowVerbs {
-  /** `open` (`run` on commands) and `new pane`, as far as the target takes a disposition. */
-  readonly pair: readonly NexusVerb[];
-  /** The source of the read verbs and of `more`; null when the row has no menu. */
-  readonly menu: ContextualActionsInput | null;
+export function hasNexusMenu(row: NexusRow): boolean {
+  const hasRef = row.secondary?.kind === "TargetMenu" && row.secondary.resourceRef !== null;
+  const { item, actionOwner } = row;
+  const body = item?.preview.body;
+  const local = row.localMatch?.resource;
+  return local !== undefined && isOwnedAuthoredResource(local)
+    || Boolean(row.matchingPassage) || body?.kind === "passage" && body.capture_revision !== null
+    || row.action.kind === "Available" && (item !== undefined || hasRef || row.key.startsWith("Destination:"))
+    || item !== undefined && (actionOwner != null || itemLinkSource(item) !== null);
 }
 
-/**
- * A row's verbs: the palette's own descriptors (`Nexus.Open`, `Nexus.OpenInNewPane`,
- * `Nexus.OpenMatchingPassage`, `Nexus.ShowExcerpt`) and the input of its existing
- * contextual menu. Continuations have none. Only the pair goes through `activate`, so only
- * the pair learns.
- */
-export function nexusRowVerbs(
-  row: NexusRow,
-  here: boolean,
-  controller: Pick<NexusController, "activate" | "destinationHref">,
-  showExcerpt: (item: ResourceItem) => void,
-): NexusRowVerbs | null {
-  if (row.key.startsWith("Continuation:")) return null;
-  const href = controller.destinationHref(row);
-  const reason = row.action.kind === "Unavailable" ? row.action.reason : null;
-  const run = row.key.startsWith("Import:") || /^(QuickAction|Intent):/.test(row.key);
-  // Opening the import field ignores disposition; sending links can arm a fresh pane.
-  const opensImport = row.key === "QuickAction:Nexus.Quick.Import";
-  const verb = (fork: boolean): NexusVerb => {
-    const id = fork ? "Nexus.OpenInNewPane" : "Nexus.Open";
-    const label = fork ? "new pane" : run ? "run" : "open";
-    const activation = (newPane: boolean) => ({ disposition: { kind: fork || newPane ? "Fork" as const : "Follow" as const } });
-    if (reason !== null) return { kind: "command", id, label, icon: null, disabled: true, disabledReason: reason, onSelect: () => undefined };
-    if (href === null) return { kind: "command", id, label, icon: null, onSelect: detail => { controller.activate(row.action, activation(detail.openIntent === "new_pane"), row); } };
-    return { kind: "link", id, label, href, icon: null, onActivate: event => {
-      const intent = workspaceTargetActivationIntent(event);
-      if (intent.kind === "Unowned") return "unhandled";
-      event.preventDefault();
-      if (intent.kind === "Consume") return "consumed";
-      const result = controller.activate(row.action, activation(intent.intent === "new_pane"), row);
-      return result && result.kind !== "Cancelled" ? fork || intent.intent === "new_pane" ? "handled-new-pane" : "handled-default" : "consumed";
-    } };
-  };
-  const resourceRef = row.secondary?.kind === "TargetMenu" ? row.secondary.resourceRef : null;
-  const occurrence: MenuOption[] = [];
-  if (row.matchingPassage) {
-    const action = row.action.kind === "Unavailable" ? row.action : resourceAction(row.matchingPassage.item);
-    const target = action.kind === "Available" && action.target.kind === "Resource" ? action.target : null;
-    const passageHref = target && (target.activation.kind === "route" || target.activation.kind === "external") ? target.activation.href : null;
-    const icon = ACTION_CATALOG.Open.icon;
-    if (passageHref && target) occurrence.push({ kind: "link", id: "Nexus.OpenMatchingPassage", label: "open matching passage", href: passageHref, icon,
-      onActivate: target.activation.kind === "external" ? undefined : (event) => {
-        const intent = workspaceTargetActivationIntent(event);
-        if (intent.kind === "Unowned") return "unhandled";
-        event.preventDefault();
-        if (intent.kind === "Consume") return "consumed";
-        const result = controller.activate(action, { disposition: { kind: intent.intent === "new_pane" ? "Fork" : "Follow" } });
-        return result && result.kind !== "Cancelled" ? intent.intent === "new_pane" ? "handled-new-pane" : "handled-default" : "consumed";
-      },
-    });
-    else if (action.kind === "Unavailable") occurrence.push({ kind: "command", id: "Nexus.OpenMatchingPassage", label: "open matching passage", icon,
-      disabled: true, disabledReason: action.reason, onSelect: () => undefined });
-  }
-  const capture = row.matchingPassage?.item ?? row.item;
-  if (capture?.preview.body.kind === "passage" && capture.preview.body.capture_revision !== null)
-    occurrence.push({ kind: "command", id: "Nexus.ShowExcerpt", label: "show excerpt", icon: null, hasPopup: "dialog", restoreFocusOnClose: false, onSelect: () => showExcerpt(capture) });
-  return {
-    pair: [...(here ? [] : [verb(false)]), ...(opensImport ? [] : [verb(true)])],
-    menu: resourceRef === null && occurrence.length === 0 ? null : {
-      title: row.label, subjectKey: `nexus:${row.key}`, resourceRef: resourceRef ?? undefined,
-      linkSource: row.item ? itemLinkSource(row.item) : undefined,
-      showSourceSubject: row.item !== undefined && row.item.action_ref !== row.item.ref,
-      navigation: { key: row.key, fork: null },
-      sections: [{ id: "Occurrence", actions: occurrence }],
-    },
-  };
+function sameActivation(opened: ResourceItem | undefined, current: ResourceItem | undefined) {
+  const a = opened?.activation, b = current?.activation;
+  return a?.kind === b?.kind && a?.href === b?.href && a?.resource_ref === b?.resource_ref && a?.field === b?.field;
+}
+
+export function useNexusMenu(controller: NexusController, rows: readonly NexusRow[], {
+  returnFocus, showExcerpt,
+}: { returnFocus?: MenuOrigin["returnFocus"]; showExcerpt?: (item: ResourceItem, opener: HTMLElement | null) => void } = {}) {
+  const readAuthored = useAuthoredThingReader();
+  const live = useRef({ controller, rows });
+  live.current = { controller, rows };
+  return useThingMenu(opener => {
+    const row = rows.find(row => row.key === opener.dataset.nexusControl);
+    if (!row) return null;
+    const { item, actionOwner } = row;
+    const authored = readAuthored(row.localMatch?.resource ?? null);
+    const body = item?.preview.body;
+    const summary = actionOwner?.kind === "Media" ? actionOwner.summary
+      : body?.kind === "media" ? body.media_summary : null;
+    const library = actionOwner?.kind === "Library" && item?.action_ref === `library:${actionOwner.library.id}`
+      ? actionOwner.library : null;
+    const thing: Thing = summary ? { kind: "Media", summary, href: `/media/${summary.media_id}`, playbackSource: null, knownDescriptor: null }
+      : library ? { kind: "Library", library }
+      : item && actionOwner?.kind === "Message" ? { kind: "Message", ref: item.action_ref, turn: actionOwner, retry: "Navigate" } : authored.thing();
+
+    const stillShown = () => {
+      const { controller: current, rows } = live.current;
+      if (!opener.isConnected || !current.open || current.page !== controller.page || current.query !== controller.query
+        || current.navigationToken !== controller.navigationToken) return null;
+      const candidate = rows.find(candidate => candidate.key === row.key);
+      return candidate && candidate.href === row.href && candidate.action.kind === row.action.kind
+        && sameActivation(item, candidate.item) ? { current, candidate } : null;
+    };
+
+    const here: HereRow[] = [];
+    const passage = row.matchingPassage?.item;
+    if (passage) {
+      const verb = "OpenMatchingPassage";
+      const action = row.action.kind === "Unavailable" ? row.action : resourceAction(passage);
+      here.push(action.kind === "Unavailable" ? { kind: "Blocked", verb, reason: action.reason }
+        : { kind: "Available", verb, run() {
+            const shown = stillShown();
+            if (shown && sameActivation(passage, shown.candidate.matchingPassage?.item))
+              shown.current.activate(action, { disposition: { kind: "Follow" } });
+          } });
+    }
+    const capture = passage ?? item;
+    if (showExcerpt && capture?.preview.body.kind === "passage" && capture.preview.body.capture_revision !== null)
+      here.push({ kind: "Available", verb: "ShowExcerpt", run: ({ opener }) => showExcerpt(capture, opener) });
+
+    const ref = row.secondary?.kind === "TargetMenu" ? row.secondary.resourceRef : null;
+    return {
+      head: { title: summary?.title ?? library?.name ?? row.label,
+        cover: remoteArtwork(summary?.show?.image_url ?? (body?.kind === "named" ? body.image_url : null)) },
+      thing,
+      open: row.action.kind === "Unavailable" ? null : { kind: "Activate", activate(disposition) {
+        const shown = stillShown();
+        if (!shown || shown.candidate.action.kind !== "Available" || row.action.kind !== "Available"
+          || shown.candidate.action.target.kind !== row.action.target.kind) return;
+        shown.current.selectRow(row.key);
+        shown.current.activate(row.action, { disposition }, row);
+      } },
+      link: item ? itemLinkSource(item) : directLinkSource(ref, row.label),
+      here,
+      revalidate: authored.owned ? authored.revalidate : item ? () => controller.revalidateResource(item) : () => {},
+    };
+  }, { returnFocus });
 }
 
 /** The first typed line stands alone; later lines name their class band. */
@@ -222,26 +227,26 @@ const SOURCE_NOUNS: Record<string, string> = { Hybrid: "related matches", Refere
 /** The query's own facts, after its candidates: each failed source where its results would be,
  * then what the query and recent say. A refresh failure over shown data says nothing. */
 export function NexusNotices({ controller, returnFocus, id, set }: {
-  controller: NexusController; returnFocus: () => HTMLElement | null; id: string; set?: "Block" | "Apparatus";
+  controller: NexusController; returnFocus: () => HTMLElement | null; id: string; set: "Block" | "Apparatus";
 }) {
   const { kind, text, action } = controller.searchProgress;
   const { blank, snapshot, readFailure, read } = controller.recentStatus;
+  const block = set === "Block";
   const back = () => returnFocus()?.focus({ preventScroll: true });
   return <section id={id} tabIndex={-1} className={styles.notices} aria-label="nexus notices">
-    {set !== "Apparatus" && controller.localSearchFailures.map(({key, ...failure}) => <AuthoredReadFailure key={key} {...failure} noun="search results" />)}
-    {[...controller.searchFailures].filter(([source]) => set === undefined || (set === "Apparatus") === (source === "Lexical" || source === "Hybrid")).map(([source, failure]) => source === "Reference" && failure.error.code === "E_NOT_FOUND"
+    {block && controller.localSearchFailures.map(({key, ...failure}) => <AuthoredReadFailure key={key} {...failure} noun="search results" />)}
+    {[...controller.searchFailures].filter(([source]) => block !== (source === "Lexical" || source === "Hybrid")).map(([source, failure]) => source === "Reference" && failure.error.code === "E_NOT_FOUND"
       ? <Fact key={source} line={{ fact: "nothing in nexus matches that link." }} speak />
       : <Failed key={source} error={failure.error} noun={SOURCE_NOUNS[source] ?? "search results"}
         retry={isStaleBuild(failure.error) || failure.error.code === "E_INVALID_REQUEST" ? undefined
           : { run: () => controller.retry(source), busy: controller.retrying.has(source) }} />)}
-    {set !== "Apparatus" && controller.lookupGuidance !== null ? <div id={`${id}-guidance`}><Fact line={{ fact: controller.lookupGuidance }} speak /></div> : null}
-    {set === undefined && kind === "Pending" && !controller.groups.some(group => group.id === "Results" && group.rows.length > 0) ? <Ruling /> : null}
-    {set !== "Apparatus" && (kind === "Notice" || set === undefined && kind === "Empty") ? <Fact key={text} line={{ fact: text }} speak verbs={action === null ? undefined : [{ label: SEARCH_ACTION_LABELS[action], commandKey: `search ${action}`, busy: controller.retrying.size > 0, run: () => {
+    {block && controller.lookupGuidance !== null ? <div id={`${id}-guidance`}><Fact line={{ fact: controller.lookupGuidance }} speak /></div> : null}
+    {block && kind === "Notice" ? <Fact key={text} line={{ fact: text }} speak verbs={action === null ? undefined : [{ label: SEARCH_ACTION_LABELS[action], commandKey: `search ${action}`, busy: controller.retrying.size > 0, run: () => {
       if (action === "related") controller.retryRelated();
       else controller.retrySearch();
       back();
     } }]} /> : null}
-    {set === "Apparatus" || !blank ? null
+    {!block || !blank ? null
       : snapshot === null ? readFailure ? <Fact line={{ fact: "couldn’t load recent items." }} speak verbs={[{ label: "retry", commandKey: "retry recent", run: read }]} /> : <Ruling />
       : snapshot.entries.length === 0 ? <Fact line={{ fact: "items you open will appear here." }} /> : null}
   </section>;

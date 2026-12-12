@@ -12,6 +12,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
 from nexus.auth.permissions import feed_catalog_ids_sql, media_eligible_sql
@@ -29,19 +30,6 @@ from .entries import entry_counts, entry_rows_sql
 
 SubscriptionSort = Literal["recent_entry", "unfinished_count", "alpha"]
 SubscriptionFilter = Literal["all", "has_new", "not_in_library"]
-
-
-@dataclass(frozen=True, slots=True)
-class FeedState:
-    kind: wire.FeedKind
-    subscribed: bool
-    has_entries: bool
-    feed_url: str | None
-    website_url: str | None
-    title: str
-
-    def verbs(self) -> wire.FeedVerbsOut:
-        return wire.FeedVerbsOut.model_validate(self, from_attributes=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,15 +56,16 @@ def active_subscription_rows_sql() -> str:
     """
 
 
-# a live, directly filed entry is workspace-visible without traversing containment.
-_FILED_FEEDS = f"""
-        WITH filed_feeds AS MATERIALIZED (
+def _filed_feeds(scope: str) -> str:
+    """A live, directly filed entry is visible without traversing containment."""
+    return f"""
+        filed_feeds AS MATERIALIZED (
             SELECT DISTINCT e.feed_id FROM feed_entries e
             JOIN ({library_entries.all_membership_rows_sql()}) member ON member.media_id=e.media_id
-            WHERE e.feed_id=ANY(CAST(:ids AS uuid[]))
-              AND {media_eligible_sql("e.media_id", viewer_param=":viewer_id")}
+            WHERE {scope} AND {media_eligible_sql("e.media_id", viewer_param=":viewer_id")}
         )
     """
+
 
 _FEED_VERB_COLUMNS = f"""
     EXISTS(SELECT 1 FROM ({active_subscription_rows_sql()}) s WHERE s.feed_id=p.id) AS subscribed,
@@ -84,26 +73,10 @@ _FEED_VERB_COLUMNS = f"""
 """
 
 
-def feed_states(db: Session, *, viewer_id: UUID, feed_ids: list[UUID]) -> dict[UUID, FeedState]:
-    if not feed_ids:
-        return {}
-    rows = db.execute(
-        text(f"""
-        {_FILED_FEEDS}
-        SELECT p.id,p.kind,p.title,p.website_url,
-               CASE WHEN {exportable_feed_sql("p.id")} THEN p.feed_url END AS feed_url,
-               {_FEED_VERB_COLUMNS}
-        FROM feeds p LEFT JOIN filed_feeds filed ON filed.feed_id=p.id
-        WHERE p.id=ANY(CAST(:ids AS uuid[])) AND p.id IN ({readable_feed_ids_sql()})
-    """),
-        {"viewer_id": viewer_id, "ids": feed_ids},
+def _verbs(row: RowMapping) -> wire.FeedVerbsOut:
+    return wire.FeedVerbsOut.model_validate(
+        {key: row[key] for key in wire.FeedVerbsOut.model_fields}
     )
-    return {
-        row.id: FeedState(
-            row.kind, row.subscribed, row.has_entries, row.feed_url, row.website_url, row.title
-        )
-        for row in rows
-    }
 
 
 def action_facts(
@@ -130,45 +103,43 @@ def action_facts(
             invalid_handles.add(target.target)
 
     rows = db.execute(
-        text("""
-        SELECT id,provider,provider_podcast_id FROM feeds
-        WHERE id=ANY(CAST(:ids AS uuid[]))
-           OR (provider='podcast_index' AND provider_podcast_id=ANY(CAST(:refs AS text[])))
+        text(f"""
+        WITH candidates AS MATERIALIZED (
+            SELECT id FROM feeds
+            WHERE id=ANY(CAST(:ids AS uuid[]))
+               OR (provider='podcast_index' AND provider_podcast_id=ANY(CAST(:refs AS text[])))
+        ), {_filed_feeds("e.feed_id IN (SELECT id FROM candidates)")}
+        SELECT p.id,p.kind,p.title,p.provider,p.provider_podcast_id,p.website_url,
+               CASE WHEN {exportable_feed_sql("p.id")} THEN p.feed_url END AS feed_url,
+               {_FEED_VERB_COLUMNS}
+        FROM candidates candidate JOIN feeds p USING (id)
+        LEFT JOIN filed_feeds filed ON filed.feed_id=p.id
+        WHERE p.id IN ({readable_feed_ids_sql()})
     """),
-        {"ids": canonical_ids, "refs": list(set(discovery_refs.values()))},
-    ).all()
-    candidates = {row.id for row in rows}
-    states = feed_states(db, viewer_id=viewer_id, feed_ids=list(candidates))
-    found_ids = set(states)
-    by_ref = {row.provider_podcast_id: row.id for row in rows if row.provider == "podcast_index"}
+        {"viewer_id": viewer_id, "ids": canonical_ids, "refs": list(set(discovery_refs.values()))},
+    ).mappings()
+    by_id: dict[UUID, wire.FeedActionCanonicalResolutionOut] = {}
+    by_ref: dict[str, wire.FeedActionCanonicalResolutionOut] = {}
+    for row in rows:
+        canonical = wire.FeedActionCanonicalResolutionOut(
+            feed_id=row["id"], feed_kind=row["kind"], title=row["title"], verbs=_verbs(row)
+        )
+        by_id[canonical.feed_id] = canonical
+        provider_ref = row["provider_podcast_id"]
+        if row["provider"] == "podcast_index" and provider_ref is not None:
+            by_ref[provider_ref] = canonical
     items: list[wire.FeedActionResultOut] = []
     for target in targets:
         if isinstance(target, wire.FeedCanonicalCommitTarget):
-            feed_id = target.feed_id if target.feed_id in found_ids else None
-        else:
-            if target.target in invalid_handles:
-                items.append(
-                    wire.FeedActionResultOut(
-                        target=target,
-                        resolution=wire.FeedActionUnavailableResolutionOut(
-                            reason="InvalidDiscoveryTarget"
-                        ),
-                    )
-                )
-                continue
-            feed_id = by_ref.get(discovery_refs[target.target])
-        if feed_id is not None:
-            state = states[feed_id]
-            resolution = wire.FeedActionCanonicalResolutionOut(
-                feed_id=feed_id,
-                feed_kind=state.kind,
-                title=state.title,
-                verbs=state.verbs(),
+            resolution = by_id.get(target.feed_id) or wire.FeedActionUnavailableResolutionOut(
+                reason="NotFound"
             )
-        elif isinstance(target, wire.FeedCanonicalCommitTarget):
-            resolution = wire.FeedActionUnavailableResolutionOut(reason="NotFound")
+        elif target.target in invalid_handles:
+            resolution = wire.FeedActionUnavailableResolutionOut(reason="InvalidDiscoveryTarget")
         else:
-            resolution = wire.FeedActionDiscoveryResolutionOut()
+            resolution = (
+                by_ref.get(discovery_refs[target.target]) or wire.FeedActionDiscoveryResolutionOut()
+            )
         items.append(wire.FeedActionResultOut(target=target, resolution=resolution))
     return wire.FeedActionFactsOut(items=items)
 
@@ -208,17 +179,12 @@ def hydrate_compact_feed_targets(
 
 def _catalog[T: (wire.FeedListItemOut, wire.FeedIndexItemOut)](
     db: Session, viewer_id: UUID, ids: list[UUID], model: type[T]
-) -> tuple[dict[UUID, T], dict[UUID, wire.FeedRecurringOut]]:
+) -> tuple[dict[UUID, T], dict[UUID, wire.FeedRecurringOut], dict[UUID, wire.FeedVerbsOut]]:
     if not ids:
-        return {}, {}
+        return {}, {}, {}
     scoped = model is wire.FeedIndexItemOut
     fields = [key for key in model.model_fields if key not in ("contributors", "verbs")]
-    columns = {
-        f"p.{key}"
-        if key != "feed_url"
-        else f"CASE WHEN {exportable_feed_sql('p.id')} THEN p.feed_url ELSE NULL END AS feed_url"
-        for key in (fields + ["feed_url", "website_url"] if scoped else fields)
-    }
+    columns = {f"p.{key}" for key in fields if key != "feed_url"}
     columns.update(
         f"p.{key}"
         for key in (
@@ -234,18 +200,24 @@ def _catalog[T: (wire.FeedListItemOut, wire.FeedIndexItemOut)](
             "last_catchup_error_detail",
         )
     )
-    if scoped:
-        columns.add(_FEED_VERB_COLUMNS)
+    columns.update(
+        (
+            "p.website_url",
+            _FEED_VERB_COLUMNS,
+            f"CASE WHEN {exportable_feed_sql('p.id')} THEN p.feed_url END AS feed_url",
+        )
+    )
+    filed = _filed_feeds("e.feed_id=ANY(CAST(:ids AS uuid[]))")
     rows = (
         db.execute(
             text(f"""
-        {_FILED_FEEDS if scoped else ""}
+        WITH {filed}
         SELECT {", ".join(sorted(columns))},r.started_at AS run_started_at,
             (r.completed_at IS NULL AND r.failed_at IS NULL AND r.cancelled_at IS NULL
                 AND COALESCE(j.status IN ('pending', 'failed', 'running'), FALSE)) AS work_in_flight,
             COALESCE(hj.status IN ('pending','failed','running'),false) AS history_work_in_flight
         FROM feeds p
-        {"LEFT JOIN filed_feeds filed ON filed.feed_id=p.id" if scoped else ""}
+        LEFT JOIN filed_feeds filed ON filed.feed_id=p.id
         LEFT JOIN feed_runs r ON r.id=p.head_run_id
         LEFT JOIN background_jobs j ON j.id=r.job_id
         LEFT JOIN feed_runs hr ON hr.id=p.catchup_run_id
@@ -260,10 +232,11 @@ def _catalog[T: (wire.FeedListItemOut, wire.FeedIndexItemOut)](
     credits = load_contributor_credits_for_podcasts(db, ids)
     shows = {}
     recurring = {}
+    verbs = {row["id"]: _verbs(row) for row in rows}
     for row in rows:
         payload = {k: row[k] for k in fields} | {"contributors": credits[row["id"]]}
         if scoped:
-            payload["verbs"] = {key: row[key] for key in wire.FeedVerbsOut.model_fields}
+            payload["verbs"] = verbs[row["id"]]
         shows[row["id"]] = model.model_validate(payload)
         recurring[row["id"]] = wire.FeedRecurringOut(
             state=("running" if row["run_started_at"] else "pending")
@@ -283,7 +256,7 @@ def _catalog[T: (wire.FeedListItemOut, wire.FeedIndexItemOut)](
                 error_detail=row["last_catchup_error_detail"],
             ),
         )
-    return shows, recurring
+    return shows, recurring, verbs
 
 
 def _snapshot(db: Session, viewer_id: UUID, library_id: UUID):
@@ -332,19 +305,11 @@ def _snapshot(db: Session, viewer_id: UUID, library_id: UUID):
     return row
 
 
-def read_library_feeds(db: Session, viewer_id: UUID, library_id: UUID) -> wire.LibraryFeedsOut:
-    snapshot = _snapshot(db, viewer_id, library_id)
-    shows, recurring = _catalog(
-        db, viewer_id, [UUID(rule["feed_id"]) for rule in snapshot["rules"]], wire.FeedListItemOut
-    )
-    return _library_feeds(dict(snapshot), shows, recurring, wire.LibraryFeedsOut)
-
-
 def read_library_feed_index(
     db: Session, viewer_id: UUID, library_id: UUID
 ) -> wire.LibraryFeedIndexOut:
     snapshot = _snapshot(db, viewer_id, library_id)
-    shows, recurring = _catalog(
+    shows, recurring, _ = _catalog(
         db, viewer_id, [UUID(rule["feed_id"]) for rule in snapshot["rules"]], wire.FeedIndexItemOut
     )
     return _library_feeds(dict(snapshot), shows, recurring, wire.LibraryFeedIndexOut)
@@ -402,28 +367,28 @@ def _library_feeds[T: (wire.LibraryFeedsOut, wire.LibraryFeedIndexOut)](
     )
 
 
-def read_library_feed(
-    db: Session, viewer_id: UUID, library_id: UUID, feed_id: UUID
-) -> wire.LibraryFeedOut:
-    require_feed_access(db, viewer_id, feed_id)
+def read_feed_admission(
+    db: Session, viewer_id: UUID, library_id: UUID | None, feed_id: UUID | None
+) -> wire.FeedAdmissionReviewOut:
+    """Review one destination and, when known, its current source relationship."""
+    if library_id is None:
+        library_id = libraries.default_library_id(db, viewer_id)
+    if feed_id is not None:
+        require_feed_access(db, viewer_id, feed_id)
     row = (
         db.execute(
-            text("""
-        SELECT u.removal_revision, caps.can_add_content AS can_manage,
-            (SELECT to_jsonb(s) FROM library_feed_subscriptions s
-                WHERE s.library_id=l.id AND s.feed_id=:feed_id) AS subscription,
-            (SELECT to_jsonb(r)||to_jsonb(i)||jsonb_build_object('feed_id',r.feed_id,'feed_title',p.title,'feed_kind',p.kind,'library_name',l.name,'library_is_default',l.is_default,'updated_at',r.updated_at,'job_status',j.status,'subscription_id',(SELECT bound.id FROM library_feed_subscriptions bound WHERE bound.initial_import_id=i.id))
-                FROM library_feed_imports i JOIN feed_runs r ON r.id=i.run_id
-                LEFT JOIN background_jobs j ON j.id=r.job_id
-                WHERE i.library_id=l.id AND r.feed_id=:feed_id
-                AND r.completed_at IS NULL AND r.cancelled_at IS NULL) AS operation,
-            (SELECT count(DISTINCT e.media_id) FROM library_entries e JOIN feed_entries pe ON pe.media_id=e.media_id
-                WHERE e.library_id=l.id AND pe.feed_id=:feed_id) AS entry_count
+            text(f"""
+        SELECT l.name, l.is_default, u.removal_revision, caps.can_add_content,
+            EXISTS(SELECT 1 FROM library_feed_subscriptions s
+                WHERE s.library_id=l.id AND s.feed_id=:feed_id) AS subscribed,
+            (SELECT to_jsonb(operation) FROM ({imports.IMPORT_ROWS_SQL}) operation
+                WHERE operation.library_id=:library_id AND operation.feed_id=:feed_id
+                AND operation.completed_at IS NULL AND operation.cancelled_at IS NULL) AS operation
         FROM libraries l JOIN memberships lm ON lm.library_id=l.id AND lm.user_id=:viewer_id
         CROSS JOIN LATERAL public.library_capabilities(
             l.is_default, l.system_key IS NOT NULL, l.owner_user_id=:viewer_id, lm.role='admin'
         ) caps
-        JOIN users u ON u.id=:viewer_id JOIN feeds p ON p.id=:feed_id WHERE l.id=:library_id
+        JOIN users u ON u.id=:viewer_id WHERE l.id=:library_id
     """),
             {"viewer_id": viewer_id, "library_id": library_id, "feed_id": feed_id},
         )
@@ -431,19 +396,25 @@ def read_library_feed(
         .one_or_none()
     )
     if row is None:
-        raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Library or feed not found")
-    return wire.LibraryFeedOut.model_validate(
-        {
-            "library_id": library_id,
-            "feed_id": feed_id,
-            "subscription": row["subscription"],
-            "operation": None
-            if row["operation"] is None
-            else imports.import_from_row(row["operation"], can_manage=row["can_manage"]),
-            "entry_count": row["entry_count"],
-            "removal_revision": str(row["removal_revision"]),
-            "can_add_content": row["can_manage"],
-        }
+        raise NotFoundError(ApiErrorCode.E_LIBRARY_NOT_FOUND, "Library not found")
+    admission: wire.FeedDiscoveryReviewOut | wire.FeedCanonicalReviewOut
+    if feed_id is None:
+        admission = wire.FeedDiscoveryReviewOut()
+    else:
+        operation = row["operation"]
+        admission = wire.FeedCanonicalReviewOut(
+            subscribed=row["subscribed"],
+            operation=None
+            if operation is None
+            else imports.import_from_row(operation, can_manage=row["can_add_content"]),
+        )
+    return wire.FeedAdmissionReviewOut(
+        library_id=library_id,
+        name=row["name"],
+        is_default=row["is_default"],
+        removal_revision=str(row["removal_revision"]),
+        can_add_content=row["can_add_content"],
+        admission=admission,
     )
 
 
@@ -519,7 +490,7 @@ def list_feeds(
         .mappings()
         .all()
     )
-    shows, _ = _catalog(db, viewer_id, [row["feed_id"] for row in rows], wire.FeedIndexItemOut)
+    shows, _, _ = _catalog(db, viewer_id, [row["feed_id"] for row in rows], wire.FeedIndexItemOut)
     return CollectionIndex(items=[shows[row["feed_id"]] for row in rows])
 
 
@@ -547,10 +518,9 @@ def read_catalog(
     """
     default_id = libraries.default_library_id(db, viewer_id)
     snapshot = _snapshot(db, viewer_id, default_id)
-    shows, recurring = _catalog(db, viewer_id, list(counts), wire.FeedListItemOut)
+    shows, recurring, verbs = _catalog(db, viewer_id, list(counts), wire.FeedListItemOut)
     if set(shows) != set(counts):
         raise NotFoundError(ApiErrorCode.E_NOT_FOUND, "Feed not found")
-    states = feed_states(db, viewer_id=viewer_id, feed_ids=list(counts))
     playback_settings = settings.get_settings_many(
         db, viewer_id, [id for id, source in shows.items() if source.kind == "podcast"]
     )
@@ -575,7 +545,7 @@ def read_catalog(
     details = {
         feed_id: wire.FeedDetailOut(
             feed=shows[feed_id],
-            verbs=states[feed_id].verbs(),
+            verbs=verbs[feed_id],
             destinations=destinations.get(feed_id, []),
             recurring=recurring[feed_id],
             imports=operations.get(feed_id, []),

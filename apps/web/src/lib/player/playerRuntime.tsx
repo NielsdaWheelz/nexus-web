@@ -38,7 +38,7 @@ import type { ApiJson, Schema } from "@/lib/api/wire";
 import { holdProgress } from "@/lib/consumption/state";
 import { holdBrowserEpisodeObservations } from "@/lib/consumption/listening";
 import { publishChange } from "@/lib/api/changes";
-import { useOptionalAuthoredStore } from "@/lib/authored/provider";
+import { useAuthoredAvailability } from "@/lib/authored/provider";
 import { usePins } from "@/lib/offline/PinProvider";
 import { subscribeAdmission } from "@/lib/native/admission";
 import { downloadedEpisode } from "./downloadedEpisode";
@@ -140,7 +140,7 @@ export type PlayerState =
   | { readonly kind: "Absent" }
   | {
       readonly kind: "Unavailable";
-      readonly reason: "UpdateRequired" | "NotResponding";
+      readonly reason: "UpdateRequired" | "NotResponding" | "PreparingStorage" | "StorageUnavailable";
     }
   | ({ readonly kind: "Loaded"; readonly source: NonNullable<EngineState["source"]> } & Omit<
       EngineState,
@@ -187,6 +187,8 @@ export type QueueBlock = { readonly reason: string; readonly waiting: boolean };
 const QUEUE_BLOCKS = {
   UpdateRequired: { reason: "audio needs the current nexus apk.", waiting: false },
   NotResponding: { reason: "the player isn’t responding.", waiting: false },
+  PreparingStorage: { reason: "the player is still opening.", waiting: true },
+  StorageUnavailable: { reason: "couldn’t open the player’s storage on this device.", waiting: false },
   Unsupported: { reason: "this browser can’t run the player.", waiting: false },
   Unconfirmed: { reason: "the last queue change isn’t confirmed.", waiting: false },
   OwnerSilent: { reason: "another nexus tab has the player and isn’t answering.", waiting: false },
@@ -322,6 +324,13 @@ export function playingEpisode(state: PlayerState): PlayerDescriptor | null {
   return state.kind === "Loaded" ? state.source.descriptor : null;
 }
 
+/** The phase a control for this media may act on, including its admitted start. */
+export function playbackPhaseFor({ state, pendingPlayback }: Pick<PlayerSession, "state" | "pendingPlayback">,
+  mediaId: string) {
+  if (pendingPlayback?.mediaId === mediaId) return "Buffering";
+  return state.kind === "Loaded" && state.source.descriptor.media_id === mediaId ? state.phase : "Idle";
+}
+
 /** Transport failures leave an already authorized stream usable. */
 function descriptorUnavailable(error: unknown): boolean {
   return isAbortError(error) || isApiError(error) && !isSameSystemApiDefect(error) &&
@@ -398,7 +407,10 @@ export function GlobalPlayerProvider({
     }
   }, []);
 
-  const store = useOptionalAuthoredStore();
+  const availability = useAuthoredAvailability();
+  const store = !androidShell && availability.kind === "ready" ? availability.store : null;
+  const engineBlock = androidShell ? nativePlayerAvailable ? null : "UpdateRequired"
+    : store !== null ? null : availability.kind === "unavailable" ? "StorageUnavailable" : "PreparingStorage";
   const pins = usePins();
   const pinAccess = useRef(pins);
   pinAccess.current = pins;
@@ -561,7 +573,7 @@ export function GlobalPlayerProvider({
     PlayerState,
     { kind: "Unavailable" }
   > | null>(null);
-  const unavailableRef = useRef(false);
+  const unavailableRef = useRef<NonNullable<typeof unavailable>["reason"] | null>(null);
 
   useEffect(() => {
     const initial: PlayerQueue = { known: false, header: null, index: { kind: "Loading", previous: null }, phase: "Ready", unanswered: 0, error: null, canRestore: false, owner: false };
@@ -569,14 +581,13 @@ export function GlobalPlayerProvider({
     publishQueue(initial);
     setMirroredEngine(null);
     setMirroredPlayingEntryId(null);
-    if (androidShell && !nativePlayerAvailable || !androidShell && store === null) {
-      unavailableRef.current = true;
+    if (engineBlock !== null) {
+      unavailableRef.current = engineBlock;
       setEngine(null);
-      setUnavailable({ kind: "Unavailable", reason: "UpdateRequired" });
       return;
     }
     setUnavailable(null);
-    unavailableRef.current = false;
+    unavailableRef.current = null;
     const browserEngine = androidShell ? null : createBrowserEngine({
           observations: mediaId => browser.current?.observation(mediaId),
           pending: mediaId => browser.current?.pending(mediaId) ?? [],
@@ -595,7 +606,7 @@ export function GlobalPlayerProvider({
           onExplicitPlayback: state => { if (engineRef.current === browserEngine && ownership.current?.owner()) recordPlayback(state); },
         });
     const created = browserEngine ?? createNativeEngine((responding) => {
-          unavailableRef.current = !responding;
+          unavailableRef.current = responding ? null : "NotResponding";
           setUnavailable(
             responding ? null : { kind: "Unavailable", reason: "NotResponding" },
           );
@@ -729,7 +740,7 @@ export function GlobalPlayerProvider({
       browser.current = null;
       created.close();
     };
-  }, [accountId, androidShell, throwLater, publishPreferences, publishBrowser, publishQueue, recordPlayback, setPendingPlayback, store, readAccountPlace]);
+  }, [accountId, androidShell, engineBlock, throwLater, publishPreferences, publishBrowser, publishQueue, recordPlayback, setPendingPlayback, store, readAccountPlace]);
 
   const subscribe = useCallback(
     (listener: () => void) => engine?.subscribe(() => {
@@ -785,7 +796,8 @@ export function GlobalPlayerProvider({
     const result = loads.current.then(async (): Promise<"Applied" | "Superseded"> => {
       try {
         if (mine !== latest.current || engineAtAdmission !== engineRef.current) return "Superseded";
-        if (engineAtAdmission === null) throw new ApiError(409, "E_PLAYBACK_REFUSED", "audio needs the current nexus apk.");
+        if (engineAtAdmission === null)
+          throw new ApiError(409, "E_PLAYBACK_REFUSED", QUEUE_BLOCKS[unavailableRef.current ?? "PreparingStorage"].reason);
         await work(mine);
         return mine === latest.current && engineAtAdmission !== null && engineAtAdmission === engineRef.current ? "Applied" : "Superseded";
       } catch (error) {
@@ -1639,7 +1651,7 @@ export function GlobalPlayerProvider({
   // Session readers re-render on what they show, never on the clock.
   const { positionMs, durationMs, bufferedMs, shortenPausesSavedMs, source, playbackSubject, ...display } = s;
   const derived: PlayerState =
-    unavailable ??
+    engineBlock !== null ? { kind: "Unavailable", reason: engineBlock } : unavailable ??
     (source === null
       ? { kind: "Absent" }
       : { kind: "Loaded", source, ...display });

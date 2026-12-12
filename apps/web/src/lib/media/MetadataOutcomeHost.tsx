@@ -45,8 +45,8 @@ export default function MetadataOutcomeHost() {
             const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
             const fallback = () => findPaneChromeFocusTarget(feedback.originPaneId)
               ?? findPaneLandmarkFocusTarget(feedback.originPaneId) ?? findActivePaneLandmarkFocusTarget();
-            ctx.overlays.open({ kind: "Metadata", subject: { kind: "Media", mediaId: feedback.mediaId, jobId: feedback.jobId },
-              returnFocusTo: trigger, fallback }, { anchor: () => trigger, returnFocusFallback: fallback });
+            ctx.overlays.open({ kind: "Metadata", subject: { kind: "Media", mediaId: feedback.mediaId, jobId: feedback.jobId } },
+              { anchor: () => trigger, returnFocusFallback: fallback });
           },
         }] });
       });

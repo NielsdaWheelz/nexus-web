@@ -1,4 +1,4 @@
-"""Wire schemas for resource items: identity and actions.
+"""Wire schemas for resource identity, presentation and source targets.
 
 Every key is snake_case on the wire.
 """
@@ -13,34 +13,19 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from nexus.db.models import MediaKind
 from nexus.schemas.closed import Closed
-from nexus.schemas.consumption import PlayerDescriptor
 from nexus.schemas.contributor_credit import ContributorCreditOut
 from nexus.schemas.highlight_color import HighlightColor
 from nexus.schemas.live_reference import LiveLocator, SavedReference
-from nexus.schemas.media_summary import (
-    MediaSummaryOut,
-    RepairSearchOffer,
-    RepairSourceOffer,
-    RetrySourceOffer,
-)
-from nexus.schemas.metadata_enrichment import MetadataRetry
+from nexus.schemas.media_summary import MediaSummaryOut
 from nexus.schemas.reader_excerpts import ExcerptView
 from nexus.schemas.reader_point import ReaderPointOut
 from nexus.schemas.resource_evidence import ResourceField, validate_resource_field
 from nexus.schemas.retrieval import LocationPrecision, RetrievalLocator
 from nexus.schemas.x_source import RevisionId
 
-BlockReason = Literal[
-    "PermissionDenied", "Locked", "Processing", "TemporarilyUnavailable", "FeedSubscription"
-]
-
 
 class _Out(BaseModel):
     model_config = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
-
-
-class _Action(_Out):
-    blocked: BlockReason | None
 
 
 class ResourceSourceTargetKey(_Out):
@@ -255,147 +240,3 @@ class ResolveSourceTargetRequest(Closed):
         if isinstance(self.target, XPostSourceTargetKey) and self.reading_media_id is None:
             raise ValueError("x_post targets require reading_media_id")
         return self
-
-
-TranscriptState = Literal[
-    "not_requested", "queued", "running", "ready", "partial", "unavailable", "failed_provider"
-]
-DownloadKind = Literal["podcast_episode", "pdf", "epub", "web_article", "text_part", "video"]
-
-SimpleActionKind = Literal[
-    "Open",
-    "OpenInNewPane",
-    "Metadata",
-    "MarkCollectionFinished",
-    "MarkCollectionUnread",
-    "AddUnfinishedToLectern",
-    "LeaveLibrary",
-    "TranscribePodcastEpisodes",
-    "Share",
-    "Chat",
-    "PlayNext",
-    "AddToQueue",
-    "DownloadOriginal",
-    "ResetProgress",
-    "RemoveMedia",
-    "AddEpisodeToAll",
-    "RemoveFeedEntry",
-    "LibraryPlacement",
-    "LibrarySettings",
-    "DeleteLibrary",
-    "PodcastSettings",
-    "SubscribeFeed",
-    "FeedLibraries",
-    "UnsubscribeFeed",
-    "RemoveFeedItems",
-    "RefreshFeed",
-    "EditHighlight",
-    "EditHighlightAnnotation",
-    "EditHighlightBounds",
-    "DeleteHighlight",
-    "EditPageTitle",
-    "DeletePage",
-    "EditNoteBody",
-]
-
-
-class SimpleAction(_Action):
-    kind: SimpleActionKind
-
-
-class TurnAction(_Action):
-    """A librarian turn's verb, offered on either message of its pair."""
-
-    kind: Literal["RetryTurn", "DeleteTurn"]
-    run_id: UUID
-
-
-class RetryMetadataAction(_Action):
-    kind: Literal["RetryMetadata"] = "RetryMetadata"
-    retry: MetadataRetry
-
-
-class RefreshSourceAction(_Action):
-    """Refresh from the attempt the viewer saw; a refresh admission replays by it."""
-
-    kind: Literal["RefreshSource"] = "RefreshSource"
-    expected_attempt_id: UUID | None
-
-
-class RecoveryAction(_Action):
-    """One import obligation's offer (source, then search; at most one each), carrying
-    the attempt/job/revision the viewer saw."""
-
-    kind: Literal["Recovery"] = "Recovery"
-    offer: Annotated[
-        RetrySourceOffer | RepairSourceOffer | RepairSearchOffer,
-        Field(discriminator="kind"),
-    ]
-
-
-class DownloadAction(_Action):
-    """A downloadable media representation."""
-
-    kind: Literal["Download"] = "Download"
-    media_kind: DownloadKind
-    title: str
-
-
-class OpenSourceAction(_Action):
-    kind: Literal["OpenSource"] = "OpenSource"
-    href: str
-
-
-class OpenFeedAction(_Action):
-    kind: Literal["OpenFeed"] = "OpenFeed"
-    href: str
-
-
-class PlaybackAction(_Action):
-    kind: Literal["Playback"] = "Playback"
-    player_descriptor: PlayerDescriptor
-
-
-class ConsumptionAction(_Action):
-    kind: Literal["Consumption"] = "Consumption"
-    finished: bool
-    episode: bool
-
-
-class TranscriptAction(_Action):
-    kind: Literal["Transcript"] = "Transcript"
-    state: TranscriptState
-
-
-class LecternMembershipAction(_Action):
-    kind: Literal["LecternMembership"] = "LecternMembership"
-    lectern_item_id: UUID | None
-
-
-ResourceActionOut = Annotated[
-    SimpleAction
-    | TurnAction
-    | RefreshSourceAction
-    | RetryMetadataAction
-    | RecoveryAction
-    | DownloadAction
-    | OpenSourceAction
-    | OpenFeedAction
-    | PlaybackAction
-    | ConsumptionAction
-    | TranscriptAction
-    | LecternMembershipAction,
-    Field(discriminator="kind"),
-]
-
-
-class ResourceActionsOut(_Out):
-    """One ref's verbs now. Inapplicable verbs are omitted; forbidden ones carry ``blocked``.
-    A missing ref has no verbs and a none activation. ``label`` is the name confirmations
-    quote (a media's bare title)."""
-
-    ref: str
-    label: str
-    activation: ResourceActivationOut
-    missing: bool
-    actions: list[ResourceActionOut]

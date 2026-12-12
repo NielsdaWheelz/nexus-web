@@ -61,10 +61,8 @@ export default function ReferenceFigure({ value, passages = [], marker = null, c
 
 function ResourceReferenceContent({ value, reference }: { value: ResolvedReference; reference: Schema<"AttachmentOut">["reference"] }) {
   const { item } = value;
-  const destination = useLiveReferenceLink({ reference, item });
-  const link = destination?.link;
+  const { door, link } = useLiveReferenceLink({ reference, item });
   const status = referenceStatus({ reference, item, locationAvailable: value.location_available });
-  const door = destination?.door ?? null;
   const frozen = reference.quote?.excerpt;
   const quote = frozen ? <Passage excerpt={excerptView(frozen, "compact", {kind: "capture"})} color={null} door={door}
     density={{kind: "clamped", lines: 4, whole: {kind: "held", excerpt: excerptView(frozen, "full", {kind: "capture"})}}}/> : null;

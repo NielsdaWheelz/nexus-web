@@ -9,8 +9,8 @@ not authorize this gesture.
 `Switchboard.module.css` gives vertical travel to browser panning. the sheet's
 opening-click guard also rejects the opening touch's click. a scrub would need
 a deliberate change to those ownership boundaries, not an extra handler that
-competes with them. the related native issue remains
-[post-drag menu reopening](android-webview-post-drag-menu-reopen.md).
+competes with them. the [signed handset replay](menus-handset.md) records
+drag dismissal and immediate tap reopening for the collection menu.
 
 owner decision required before implementation: is the gesture worth changing
 the tap-only contract in `docs/modules/app-navigation.md`? if approved, preserve

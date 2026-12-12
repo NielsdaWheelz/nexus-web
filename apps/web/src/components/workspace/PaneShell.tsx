@@ -1,6 +1,5 @@
 "use client";
 
-import * as Icon from "@/lib/ui/icons";
 import {
   createContext,
   useCallback,
@@ -16,15 +15,14 @@ import {
   type MouseEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { admissionReason } from "@/lib/actions/catalog";
+import { admissionReason } from "@/lib/actions/command";
 import OutlineCommands from "@/components/notes/OutlineCommands";
 import FindBar from "@/components/find/FindBar";
 import CollationLine from "@/components/workspace/CollationLine";
 import QueryField from "@/components/workspace/QueryField";
 import PaneFilterRowsStatus from "@/components/workspace/PaneFilterRowsStatus";
-import Button from "@/components/ui/Button";
-import ButtonLink from "@/components/ui/ButtonLink";
 import { litWords } from "@/lib/panes/collation";
+import type { HereControl } from "@/lib/menus/subject";
 import { publishPaneScroll } from "@/lib/panes/paneScroll";
 import { isEditableTarget } from "@/lib/ui/eventTarget";
 import { useOutcome } from "@/components/feedback/Feedback";
@@ -77,7 +75,9 @@ import { useRenderEnvironment, useTouchCapable } from "@/lib/renderEnvironment/p
 import { useSourceArrival } from "@/lib/reader/sourceArrival";
 import { useShareController } from "@/lib/sharing/controller";
 import { formatShortcut, matchesShortcut, SHORTCUTS } from "@/lib/shortcuts";
-import { prepareActionSelect, type ActionDescriptor } from "@/lib/ui/actionDescriptor";
+import Button from "@/components/ui/Button";
+import ButtonLink from "@/components/ui/ButtonLink";
+import { prepareActionSelect } from "@/lib/ui/actionDescriptor";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import {
   hasActiveInteractionOwner,
@@ -203,25 +203,15 @@ function PaneView({
   if (views && route.sections.length) throw new Error("a sectioned route cannot publish pane views");
   const currentView = views?.items.findIndex(item => item.value === views.value) ?? -1;
   const primary = body?.primaryAction;
-  const principal = primary?.kind === "link" && !primary.onActivate
-    ? { ...primary, onActivate: (event: TargetActivationEvent) => activateTargetLink({ event, runtime, target: primary.href === null ? null : { href: primary.href } }) }
-    : primary;
-  const menuActions = (body?.menuActions ?? []).map((action) => action.kind === "link" && !action.onActivate
-    ? { ...action, onActivate: (event: TargetActivationEvent) => activateTargetLink({ event, runtime, target: action.href === null ? null : { href: action.href } }) }
-    : action);
   const activatePrincipal = (event: MouseEvent<HTMLButtonElement | HTMLAnchorElement> | ReactKeyboardEvent<HTMLButtonElement | HTMLAnchorElement>) => {
-    if (!principal) return;
-    if (principal.disabled) {
-      if (!("key" in event) || event.key === "Enter" || event.key === " ") event.preventDefault();
+    if (!primary) return;
+    if (primary.kind === "link") {
+      if (primary.onActivate) primary.onActivate(event);
+      else activateTargetLink({ event, runtime, target: { href: primary.href } });
       return;
     }
-    if (principal.kind === "link") {
-      if (principal.onActivate) principal.onActivate(event);
-      else activateTargetLink({ event, runtime, target: { href: principal.href } });
-      return;
-    }
-    const detail = prepareActionSelect(event, event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null);
-    if (detail) principal.onSelect(detail);
+    const detail = prepareActionSelect(event, event.currentTarget);
+    if (detail) primary.onSelect(detail);
   };
   const activateAnchor = (event: MouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
     const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
@@ -384,8 +374,8 @@ function PaneView({
   const pointerTitle = body?.titleRole === "Pointer" ? pane.current_visit.title_hint : null;
   const header = resolvePaneHeaderModel({
     route: route.header,
-    title: pointerTitle ?? body?.displayTitle ?? (body?.resourceActions?.kind === "Media" && body.resourceActions.subject.kind === "Stored" ? body.resourceActions.subject.summary.title
-      : route.id === "media" && body?.header?.kind === "Resource" && body.header.resource.status === "Unavailable" ? "unavailable" : label),
+    title: pointerTitle ?? body?.displayTitle ??
+      (route.id === "media" && body?.header?.kind === "Resource" && body.header.resource.status === "Unavailable" ? "unavailable" : label),
     titleRole: pointerTitle === null ? "Title" : "Pointer",
     publication: body?.header,
   });
@@ -396,70 +386,35 @@ function PaneView({
         companionExpanded(state, pane.secondary),
       )
     : undefined;
-  const paneActions: ActionDescriptor[] = [];
+  const here: HereControl[] = [];
   const close = isMobile ? undefined : () => { closePane(paneId); };
-  if (close) {
-    if (desk) {
-      const onlyShown = shown.length === 1;
-      menuActions.push(
-        {
-          kind: "command", id: "Pane.Shelve", label: "Shelve", icon: null, separatorBefore: true,
-          disabled: onlyShown, disabledReason: onlyShown ? "the desk keeps one pane open." : undefined,
-          restoreFocusOnClose: false, onSelect: () => { shelvePane(paneId); },
-        },
-        {
-          kind: "command", id: "Pane.OpenAlone", label: "Open alone", icon: null,
-          restoreFocusOnClose: false, onSelect: () => { openPaneAlone(paneId); },
-        },
-      );
-    }
-    menuActions.push({
-      kind: "command", id: "Pane.Close", label: "Close", icon: <Icon.Dismiss aria-hidden />,
-      onSelect: close,
-    });
-  }
-  if (isMobile && words && !words.standing) paneActions.push({
-    kind: "command", id: "Pane.Search", label: `${words.label}…`, icon: <Icon.Search aria-hidden="true" />,
-    restoreFocusOnClose: false, onSelect: ({ triggerEl }) => { openQuery(triggerEl); },
+  if (isMobile && words && !words.standing) here.push({
+    kind: "Available", verb: "Filter", run: ({ opener }) => { openQuery(opener); },
   });
-  if (isMobile && query?.kind === "Find") {
-    const resolving = find === null;
-    paneActions.push({
-      kind: "command",
-      id: "Pane.Search",
-      label: "find in document…",
-      icon: <Icon.Search aria-hidden="true" />,
-      disabled: resolving || undefined,
-      disabledReason: resolving ? PANE_COMMAND_RESOLVING_REASON : undefined,
-      waiting: resolving || undefined,
-      restoreFocusOnClose: false,
-      onSelect: ({ triggerEl }) => { openQuery(triggerEl); },
-    });
+  if (isMobile && query?.kind === "Find") here.push(find === null
+    ? { kind: "Blocked", verb: "FindInDocument", reason: PANE_COMMAND_RESOLVING_REASON }
+    : { kind: "Available", verb: "FindInDocument", run: ({ opener }) => { openQuery(opener); } });
+  if (refresh.command) here.push(refresh.command);
+  if (installedApp) {
+    const reason = admission !== "Ready" ? admissionReason()
+      : catalog.accepting || catalog.status?.refreshing ? "the catalog is updating." : null;
+    here.push(reason === null ? { kind: "Available", verb: "SaveCatalog", run: catalog.refresh }
+      : { kind: "Blocked", verb: "SaveCatalog", reason });
   }
-  if (refresh.command) paneActions.push(refresh.command);
-  if (installedApp) paneActions.push({
-    kind: "command", id: "Catalog.Save", label: "Save catalog for offline",
-    icon: <Icon.Download aria-hidden="true" />,
-    disabled: admission !== "Ready" || catalog.accepting || catalog.status?.refreshing === true,
-    disabledReason: admission !== "Ready" ? admissionReason() : catalog.accepting || catalog.status?.refreshing ? "the catalog is updating." : undefined,
-    waiting: admission === "Ready" && (catalog.accepting || catalog.status?.refreshing === true) || undefined,
-    onSelect: () => { void catalog.refresh(); },
-  });
   const share = resolvePaneRouteShareIdentity(route, header.title);
-  if (share && !body?.resourceRef) {
-    paneActions.push({
-      kind: "command",
-      id: "RouteAction.Share",
-      label: "Share…",
-      icon: <Icon.Share aria-hidden="true" />,
-      onSelect: ({ triggerEl }) =>
-        openShare(share, {
-          returnFocusTo: () => triggerEl,
-          returnFocusFallback: (() =>
-            findPaneLandmarkFocusTarget(paneId)),
-        }),
-    });
-  }
+  if (share && !body?.resourceRef) here.push({ kind: "Available", verb: "SharePlace", run: ({ returnFocus }) =>
+    openShare(share, { returnFocusTo: returnFocus, returnFocusFallback: () => findPaneLandmarkFocusTarget(paneId) }) });
+  const deskRows: HereControl[] = [];
+  if (close && desk) deskRows.push(
+    shown.length === 1 ? { kind: "Blocked", verb: "ShelvePane", reason: "the desk keeps one pane open." }
+      : { kind: "Available", verb: "ShelvePane", run: () => { shelvePane(paneId); } },
+    { kind: "Available", verb: "OpenPaneAlone", run: () => { openPaneAlone(paneId); } },
+  );
+  if (close) deskRows.push({ kind: "Available", verb: "ClosePane", run: close });
+  const headerMenu = body?.headerMenu;
+  const byline = header.kind === "Resource" && header.resource.status === "Ready" ? header.resource.byline : undefined;
+  const menuHead = { title: headerMenu?.title ?? header.title, cover: headerMenu?.cover,
+    byline: byline?.kind === "Authors" ? byline.authors.map(author => author.label).join(", ") : byline?.label };
   const presentations = useWorkspacePresentations();
   const adjacent = (visit: PaneVisit | undefined) => visit ? { title: presentations.forVisit(visit).name } : null;
   const statementWords = [...(views && currentView > 0 ? [views.items[currentView]!.label] : []), ...(collation ? litWords(collation) : [])];
@@ -477,13 +432,12 @@ function PaneView({
       titleYieldReady={state.titleYieldReady}
       identityId={identityId}
       frameRef={headerFrameRef}
-      resourceActions={body?.resourceActions}
-      drawing={body?.drawing}
-      podcastMetadata={body?.podcastMetadata}
-      primaryAction={principal ? { action: principal, onActivate: activatePrincipal } : undefined}
+      primaryAction={primary ? { action: primary, onActivate: activatePrincipal } : undefined}
       companionAction={inspector}
-      paneActions={paneActions}
-      menuActions={menuActions}
+      menu={{
+        thing: headerMenu?.thing ?? { kind: "Ref" }, link: headerMenu?.link ?? null, revalidate: headerMenu?.revalidate ?? (() => {}),
+        head: menuHead, open: headerMenu?.open ?? null, here: [...here, ...(headerMenu?.here ?? []), ...deskRows],
+      }}
       onClose={close}
       resourceRef={body?.resourceRef}
       navigation={{
@@ -591,9 +545,11 @@ function PaneView({
                         else if (!words.standing) { event.preventDefault(); event.stopPropagation(); closeField(); }
                       } } }}
                   parts={<>{words.onSubmit && words.value !== words.applied ? <span className={styles.enterHint}>enter</span> : null}
-                    {words.verbs.map(action => action.kind === "command" ? <Button key={action.id} disabled={action.disabled} onClick={event => {
-                      const detail = prepareActionSelect(event, event.currentTarget); if (detail) action.onSelect(detail); }}>{action.label}</Button>
-                      : action.kind === "link" && action.href !== null ? <ButtonLink key={action.id} href={action.href}>{action.label}</ButtonLink> : null)}</>} />
+                    {words.actions?.map(action => "href" in action
+                      ? <ButtonLink key={action.label} href={action.href}>{action.label}</ButtonLink>
+                      : <Button key={action.label} onClick={event => {
+                        if (prepareActionSelect(event, event.currentTarget)) action.run();
+                      }}>{action.label}</Button>)}</>} />
                 {words.rows ? <div className="sr-only"><PaneFilterRowsStatus id={statusId} status={words.rows.status} query={words.value} announceQueryChanges={words.rows.announce} /></div> : null}
               </FieldRow> : null}
               {query?.kind === "Find" ? (
@@ -657,6 +613,7 @@ function PaneView({
         secondary={pane.secondary}
         find={find}
         resourceRef={body?.resourceRef}
+        headerMenu={headerMenu && { ...headerMenu, head: menuHead, open: null, here: [] }}
       />
     </section>
   );

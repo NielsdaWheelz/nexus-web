@@ -52,6 +52,8 @@ export interface ServerList<T, M = null> {
   /** Retry the failed read. A rejected cursor requires an explicit fresh search. */
   readonly retry: () => void;
   readonly refetch: () => Promise<void>;
+  /** Reread the committed prefix without putting the list into a visible refresh. */
+  readonly revalidate: (options: { readonly passive: true }) => void;
   readonly more: () => void;
   /** Visible forward travel; a sparse demand that spent its allowance needs an explicit action. */
   readonly fetchAhead: () => void;
@@ -59,6 +61,7 @@ export interface ServerList<T, M = null> {
 }
 
 interface Waiter {
+  readonly passive?: true;
   resolve(): void;
   reject(error: unknown): void;
 }
@@ -142,7 +145,7 @@ function useList<T, M>(
   const [heldFailure, setFailure] = useState<(NonNullable<ServerList<T, M>["failure"]> & { readonly key: string }) | null>(null);
   const failure = failureAccount === accountId && heldFailure?.key === key ? heldFailure : null;
   const [visible, setVisible] = useState(isVisible);
-  const flight = useRef<AbortController | null>(null);
+  const flight = useRef<{ controller: AbortController; passive: boolean } | null>(null);
   const waiters = useRef<Waiter[]>([]);
   const demand = useRef<{ pages: number; remainingMs: number | undefined } | null>(null);
   const [continuationNeedsAction, setContinuationNeedsAction] = useState(false);
@@ -165,19 +168,25 @@ function useList<T, M>(
       // A reread of a key with no rows yet is its first load.
       const op = requested === "Refetch" && base === null ? "Load" : requested;
       const settle = op === "More" ? [] : waiters.current.splice(0);
+      const passive = op === "Refetch" && settle.length > 0 && settle.every(waiter => waiter.passive);
+      const previousDemand = demand.current;
       let follow = false;
       const continuing = op === "More" ? demand.current : null;
-      if (op !== "More") {
+      if (op !== "More" && !passive) {
         demand.current = null;
         setContinuationNeedsAction(false);
       }
       const generation = owner.generation;
       const controller = new AbortController();
-      flight.current = controller;
-      setPartial(null);
-      setRunning(op);
+      const currentFlight = { controller, passive };
+      flight.current = currentFlight;
+      if (!passive) {
+        setPartial(null);
+        setRunning(op);
+      }
       const superseded = () => {
-        if (latestAccount.current === accountId && generation === owner.generation && waiters.current.length === 0 && latest.current.key === key && latest.current.stale === stale) return false;
+        if (latestAccount.current === accountId && generation === owner.generation &&
+            !waiters.current.some(waiter => !waiter.passive) && latest.current.key === key && latest.current.stale === stale) return false;
         // A caller awaiting this reread waits for the queued fresh one too.
         waiters.current.unshift(...settle);
         return true;
@@ -258,7 +267,7 @@ function useList<T, M>(
             const next = { key, stale, items: unique(op === "More" && base !== null ? [...base.items, ...items] : items, id), cursor, cursors, metadata };
             setPartial(null);
             shownRef.current = next;
-            setFailure(null);
+            setFailure(failure => passive && failure?.op === "More" ? failure : null);
             setShownAccount(accountId);
             setShown(next);
             for (const waiter of settle) waiter.resolve();
@@ -266,7 +275,7 @@ function useList<T, M>(
           (error: unknown) => {
             if (controller.signal.aborted) throw aborted();
             if (superseded() || !latest.current.active || !isVisible()) return;
-            if (!(error instanceof PartialPageError)) setPartial(null);
+            if (!passive && !(error instanceof PartialPageError)) setPartial(null);
             // A continuation the server or network failed stops the list, not the pane.
             const modeled =
               op === "More" &&
@@ -281,8 +290,10 @@ function useList<T, M>(
                 shownRef.current = null;
                 setShown(null);
               }
-              setFailureAccount(accountId);
-              setFailure({ key, op, error: modeled, withdrawn });
+              if (!passive || withdrawn) {
+                setFailureAccount(accountId);
+                setFailure({ key, op, error: modeled, withdrawn });
+              }
             }
             for (const waiter of settle) waiter.reject(error);
           },
@@ -291,12 +302,17 @@ function useList<T, M>(
           for (const waiter of settle) waiter.reject(error);
         })
         .finally(() => {
-          if (flight.current !== controller) return;
+          if (flight.current !== currentFlight) return;
           flight.current = null;
           if (continuing !== null) continuing.remainingMs = remainingExecutionMs;
-          setRunning(null);
-          if (latestAccount.current === accountId && waiters.current.length > 0) run("Refetch");
-          else if (follow && demand.current === continuing && latest.current.active && isVisible()) run("More");
+          if (!passive) setRunning(null);
+          if (latestAccount.current !== accountId) return;
+          const queuedMore = passive && demand.current !== null && demand.current !== previousDemand;
+          if (queuedMore && shownRef.current?.cursor == null) demand.current = null;
+          if (waiters.current.some(waiter => !waiter.passive)) run("Refetch");
+          else if (((follow && demand.current === continuing) || (queuedMore && demand.current !== null))
+            && latest.current.active && isVisible()) run("More");
+          else if (waiters.current.length > 0) run("Refetch");
         });
     },
     [fail, shownRef, signIn, owner, accountId],
@@ -310,6 +326,13 @@ function useList<T, M>(
     });
   }, [owner]);
 
+  const revalidate: ServerList<T, M>["revalidate"] = options => {
+    if (key === null || latest.current.key !== key || shownRef.current?.key !== key) return;
+    if (waiters.current.some(waiter => waiter.passive)) return;
+    waiters.current.push({ ...options, resolve() {}, reject() {} });
+    run("Refetch");
+  };
+
   useEffect(() => {
     if (key === null) return;
     const queue = waiters.current;
@@ -317,7 +340,7 @@ function useList<T, M>(
     if (kept?.key !== key) run("Load");
     else if (kept.stale !== latest.current.stale) run("Refetch");
     return () => {
-      flight.current?.abort();
+      flight.current?.controller.abort();
       flight.current = null;
       demand.current = null;
       setPartial(null);
@@ -352,7 +375,7 @@ function useList<T, M>(
   useEffect(() => {
     const update = () => {
       const visible = isVisible();
-      if (!visible) { flight.current?.abort(); demand.current = null; }
+      if (!visible) { flight.current?.controller.abort(); demand.current = null; }
       setVisible(visible);
     };
     document.addEventListener("visibilitychange", update);
@@ -365,7 +388,7 @@ function useList<T, M>(
   useEffect(() => {
     if (!active) {
       setPartial(null);
-      flight.current?.abort();
+      flight.current?.controller.abort();
       demand.current = null;
       return;
     }
@@ -375,7 +398,8 @@ function useList<T, M>(
   }, [active, ofKey, running, failure, run]);
 
   const more = () => {
-    if (!active || !isVisible() || ofKey?.cursor == null || flight.current !== null || failure !== null) return;
+    if (!active || !isVisible() || ofKey?.cursor == null || failure !== null ||
+        (flight.current !== null && !flight.current.passive)) return;
     demand.current = { pages: input.prefixTimeoutMs === undefined ? 3 : Infinity, remainingMs: input.prefixTimeoutMs?.(1) };
     setContinuationNeedsAction(false);
     run("More");
@@ -398,6 +422,7 @@ function useList<T, M>(
     active,
     retry,
     refetch,
+    revalidate,
     more,
     fetchAhead: () => { if (!continuationNeedsAction) more(); },
     continuationNeedsAction,

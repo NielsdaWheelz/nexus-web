@@ -25,12 +25,13 @@ type Step =
 /** Confirmed checks hand focus to one complete review dialog. Account-owned
  * library creation survives dismissal; only its live chooser advances.
  */
-export default function FeedLibrariesOverlay({ target, feedKind, title, returnFocusTo, returnFocusFallback, successFocus, onClose }: {
+export default function FeedLibrariesOverlay({ target, feedKind, title, returnFocusTo, returnFocusFallback, positionRect, successFocus, onClose }: {
   readonly target: FeedTarget;
   readonly feedKind: "podcast" | "article";
   readonly title: string;
   readonly returnFocusTo: ReturnFocusTarget;
   readonly returnFocusFallback: ReturnFocusTarget;
+  readonly positionRect?: DOMRectReadOnly | null;
   readonly onClose: () => void;
   readonly successFocus?: ReturnFocusTarget;
 }) {
@@ -72,7 +73,7 @@ export default function FeedLibrariesOverlay({ target, feedKind, title, returnFo
   switch (step.kind) {
     case "Choose":
       return <PickerSurface slipContent={slipContent} active title="add to library" onClose={dismiss}
-        anchor={returnFocusTo} returnFocusFallback={returnFocusFallback}
+        anchor={returnFocusTo} returnFocusFallback={returnFocusFallback} positionRect={positionRect}
         skipReturnFocus={() => !session.current.choosing}>
         <LibraryChooser scrollRef={slipContent} context={`podcast-libraries:${scope}`} membershipKind="Chosen" rows={rows} loading={loading}
           summary={null} empty="no libraries."

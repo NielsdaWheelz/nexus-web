@@ -7,7 +7,7 @@
  * reduced to one draggable, no keyboard sensor and silent announcements. Nothing is
  * written by lifting: a cancel leaves the outline as it was. */
 import { HOLD_MS, HOLD_SLOP_PX } from "@/lib/ui/hold";
-import {useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject} from "react";
+import {createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject} from "react";
 import {createPortal} from "react-dom";
 import {DndContext, DragOverlay, MouseSensor, TouchSensor, useDndContext, useDraggable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent} from "@dnd-kit/core";
 import type {OutlineController, OutlineRow} from "@/lib/notes/outlineController";
@@ -19,9 +19,12 @@ import styles from "./OutlineDrag.module.css";
 const SILENT = {onDragStart: () => undefined, onDragMove: () => undefined, onDragOver: () => undefined, onDragEnd: () => undefined, onDragCancel: () => undefined};
 
 type Point = {x: number; y: number};
-type Press = {row_id: string; bullet: HTMLElement; roots: readonly string[]; lifted: ReadonlySet<string>; pointerId: number; pointerType: "mouse" | "touch"; port: HTMLElement; epoch: number; invalidated: boolean};
+type Press = {row_id: string; bullet: HTMLElement; roots: readonly string[]; lifted: ReadonlySet<string>; pointer: PointerEvent; pointerType: "mouse" | "touch"; port: HTMLElement; epoch: number; invalidated: boolean};
 type Target = Destination & {depth: number; top: number; left: number; width: number};
-type Session = Press & {origin: Point; point: Point; scrollTop: number; mirror: boolean; label: string; ring: number; type: Pick<CSSProperties, "fontFamily" | "fontSize" | "lineHeight">};
+type Session = Press & {origin: Point; point: Point; moved: boolean; scrollTop: number; mirror: boolean; label: string; ring: number; type: Pick<CSSProperties, "fontFamily" | "fontSize" | "lineHeight">};
+
+const DragContact = createContext<(event: PointerEvent) => boolean>(() => false);
+export const useOutlineDragContact = () => useContext(DragContact);
 
 function point(event: Event): Point | null {
   if (event instanceof MouseEvent) return {x: event.clientX, y: event.clientY};
@@ -77,6 +80,7 @@ function Retirement({signal}: {signal: number}) {
 export default function OutlineDrag({controller, children}: {controller: OutlineController; children: ReactNode}) {
   const root = useRef<HTMLDivElement>(null);
   const held = useRef<Press | null>(null);
+  const ownsContact = useCallback((event: PointerEvent) => held.current?.pointer === event, []);
   const active = useRef<Session | null>(null);
   const painted = useRef<Target | null>(null);
   const [drag, setDrag] = useState<Session | null>(null);
@@ -109,7 +113,7 @@ export default function OutlineDrag({controller, children}: {controller: Outline
     if (held.current || active.current || !bullet || !id || !row || !mount || !mount.leading.contains(bullet) || row.gap || row.seed || !port || !visible() ||
       event.defaultPrevented || !event.isPrimary || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey ||
       (event.pointerType !== "mouse" && event.pointerType !== "touch") || !controller.canArrange()) return null;
-    held.current = {row_id: id, bullet, ...liftedRows(controller, id), pointerId: event.pointerId, pointerType: event.pointerType, port, epoch: controller.epoch, invalidated: false};
+    held.current = {row_id: id, bullet, ...liftedRows(controller, id), pointer: event.nativeEvent, pointerType: event.pointerType, port, epoch: controller.epoch, invalidated: false};
     return bullet;
   };
   const canActivate = (event: MouseEvent | TouchEvent) => {
@@ -119,9 +123,19 @@ export default function OutlineDrag({controller, children}: {controller: Outline
     return press.pointerType === "touch" && event.touches.length === 1;
   };
   useLayoutEffect(() => {
-    const released = (event: PointerEvent) => {if (event.pointerId === held.current?.pointerId) held.current = null;};
+    const released = (event: PointerEvent) => {if (event.pointerId === held.current?.pointer.pointerId) held.current = null;};
+    const travelled = (event: PointerEvent) => {
+      const session = active.current;
+      if (session?.pointer.pointerId === event.pointerId)
+        session.moved ||= Math.hypot(event.clientX - session.origin.x, event.clientY - session.origin.y) > HOLD_SLOP_PX;
+    };
+    document.addEventListener("pointermove", travelled, true);
     document.addEventListener("pointerup", released, true); document.addEventListener("pointercancel", released, true);
-    return () => {held.current = null; active.current = null; document.removeEventListener("pointerup", released, true); document.removeEventListener("pointercancel", released, true);};
+    return () => {
+      held.current = null; active.current = null;
+      document.removeEventListener("pointermove", travelled, true);
+      document.removeEventListener("pointerup", released, true); document.removeEventListener("pointercancel", released, true);
+    };
   }, []);
 
   /** Geometry from the row dom: the gap by y among the item rows that are not lifted, the depth by x within
@@ -175,12 +189,12 @@ export default function OutlineDrag({controller, children}: {controller: Outline
   const start = (event: DragStartEvent) => {
     const press = held.current; if (!press) return;
     // Claim the physical gesture before asking whether its snapshot still lives.
-    suppressPointerReleaseClick(press.pointerId);
+    suppressPointerReleaseClick(press.pointer.pointerId);
     const origin = point(event.activatorEvent), mount = controller.mounts.get(press.row_id);
     if (press.invalidated || !valid(press) || !origin || !mount) return;
     const content = mount.content.getBoundingClientRect(), bullet = press.bullet.getBoundingClientRect(), type = getComputedStyle(mount.content);
     // the ghost leaves the session's dom, so it carries the row's computed type with it.
-    const session: Session = {...press, origin, point: origin, scrollTop: press.port.scrollTop, mirror: "altKey" in event.activatorEvent && event.activatorEvent.altKey === true,
+    const session: Session = {...press, origin, point: origin, moved: false, scrollTop: press.port.scrollTop, mirror: "altKey" in event.activatorEvent && event.activatorEvent.altKey === true,
       label: controller.labelOf(press.roots[0]!), ring: bullet.left + bullet.width / 2 - content.left,
       type: {fontFamily: type.fontFamily, fontSize: type.fontSize, lineHeight: type.lineHeight}};
     for (const id of press.lifted) {const dom = controller.mounts.get(id)?.dom; if (dom) dom.dataset.dragging = "true";}
@@ -188,7 +202,7 @@ export default function OutlineDrag({controller, children}: {controller: Outline
   };
   /** A touch press the sensor abandons while the finger is down (a resize, a slip past tolerance) is no tap: its release
    * must not open the item. A tap's abort follows its pointerup, which has already cleared the press. */
-  const claim = () => {const press = held.current; if (press?.pointerType === "touch") suppressPointerReleaseClick(press.pointerId);};
+  const claim = () => {const press = held.current; if (press?.pointerType === "touch") suppressPointerReleaseClick(press.pointer.pointerId);};
   const moved = (event: DragMoveEvent) => {
     const session = active.current; if (!session) return;
     if (!valid(session)) return invalidate();
@@ -199,9 +213,12 @@ export default function OutlineDrag({controller, children}: {controller: Outline
   const end = (event: DragEndEvent) => {
     const session = active.current; if (!session) return;
     const at = {x: session.origin.x + event.delta.x, y: session.origin.y + event.delta.y - (session.port.scrollTop - session.scrollTop)};
-    const target = valid(session) ? locate(session, at) : null, shown = painted.current;
+    const live = valid(session), target = live ? locate(session, at) : null, shown = painted.current;
     finish();
-    if (session.pointerType === "touch" && Math.hypot(at.x - session.origin.x, at.y - session.origin.y) <= HOLD_SLOP_PX) {controller.mounts.get(session.row_id)?.openMenu?.(); return;}
+    if (live && session.pointerType === "touch" && !session.moved && Math.hypot(at.x - session.origin.x, at.y - session.origin.y) <= HOLD_SLOP_PX) {
+      controller.mounts.get(session.row_id)?.openMenu?.(session.bullet, at);
+      return;
+    }
     if (!target || !shown || !same(target, shown)) return;
     controller.place(session.roots, {parent_id: shown.parent_id, after_id: shown.after_id, before_id: shown.before_id, mirror: shown.mirror});
   };
@@ -249,7 +266,7 @@ export default function OutlineDrag({controller, children}: {controller: Outline
     onDragStart={start} onDragMove={moved} onDragCancel={invalidate} onDragEnd={end} onDragAbort={claim}>
     <Retirement signal={retire}/>
     <GestureSurface rootRef={root} begin={begin} canActivate={canActivate}>
-      {children}
+      <DragContact value={ownsContact}>{children}</DragContact>
       {drag ? <div className={styles.indicator} aria-hidden="true" data-outline-drop-indicator="true" hidden={destination === null}
         style={destination ? {top: destination.top, left: destination.left, width: destination.width, "--outline-ring-offset": `${drag.ring}px`} as CSSProperties : undefined}/> : null}
     </GestureSurface>

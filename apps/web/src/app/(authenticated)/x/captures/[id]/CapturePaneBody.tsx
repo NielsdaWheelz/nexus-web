@@ -6,8 +6,7 @@ import { StageAnchor } from "@/components/feedback/Slips";
 import { useOutcome } from "@/components/feedback/Feedback";
 import { Fact } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
-import Button from "@/components/ui/Button";
-import { projectDownloadActions } from "@/lib/actions/project";
+import Glyphs from "@/components/menus/Glyphs";
 import { usePinnedEdition } from "@/lib/offline/PinProvider";
 import { useEditionOverlay } from "@/lib/offline/EditionOverlay";
 import { editionReader, readEdition } from "@/lib/offline/readerEdition";
@@ -67,7 +66,7 @@ function CaptureRoute({ id }: { readonly id: string }) {
 function CaptureReader({ id, lease }: { readonly id: string; readonly lease: EditionLease | null }) {
   const recent = useRecent();
   const runtime = requirePaneRuntime(usePaneRuntime(), "CaptureReader");
-  const { ctx, run } = useActionRuntime();
+  const { ctx } = useActionRuntime();
   const overlay = useEditionOverlay(lease);
   const guard = useWorkGuard();
   const memory = useChatSelection();
@@ -290,11 +289,10 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
   // An arrival's failure is its command's outcome: one slip, retracted when it clears.
   const arrivalFailure = arrival.failure?.title ?? null;
   useEffect(() => arrivalFailure === null ? undefined : say({ fact: arrivalFailure }), [arrivalFailure, say]);
-  const downloads = doc ? projectDownloadActions({ ref: `x_capture:${id}`, title: doc.title, ctx,
-    busy: new Set(), run, offer: { media_kind: "publication", blocked: null } }) : [];
   const footer = <>
-    {downloads.map(action => <Button key={action.id} disabled={action.disabled}
-      onClick={event => action.onSelect({ triggerEl: event.currentTarget, openIntent: "default" })}>{action.label}</Button>)}
+    {doc ? <Glyphs subject={{ head: { title: doc.title }, thing: { kind: "Capture", ref: `x_capture:${id}` },
+      open: null, link: null, here: [], revalidate() {} }} returnFocus={() => null}
+      show={["Download", "RetryDownload", "RetryUpdate", "RetryMissing", "CancelDownload", "RemoveDownload"]} /> : null}
     {annotations.list}
     {doc?.kind === "text" ? <ResourceOutlineList scope={`capture-sources:${id}`} ariaLabel="source connections">
       {[...new Set(doc.units.flatMap(unit => unit.xPost?.owner ? [unit.xPost.owner.fragment_id] : []))].map(fragment =>
@@ -306,9 +304,9 @@ function CaptureReader({ id, lease }: { readonly id: string; readonly lease: Edi
           const item = root.content.kind === "SourceReference" ? null : root.content.item;
           if (!item) return null;
           const target = root.resolution ? targetOfResolution(root.resolution, doc ?? undefined) : null;
-          return <ResourceOutlineRow key={evidenceRootKey(root)} item={item} incoming={null} occurrenceKey={`capture:${id}:${evidenceRootKey(root)}`}
+          return <ResourceOutlineRow key={evidenceRootKey(root)} item={item} occurrenceKey={`capture:${id}:${evidenceRootKey(root)}`}
             historical={root.direct_facts.some(fact => factFacet(fact) === "citations")}
-            occurrenceLabel="source evidence" details={target ? <button type="button" onClick={() => void reader.inspect({ target, signal: new AbortController().signal })}>view in source</button> : null} />;
+            occurrenceLabel="source evidence" resourceDetails={target ? <button type="button" onClick={() => void reader.inspect({ target, signal: new AbortController().signal })}>view in source</button> : null} />;
         })}
       </ResourceOutlineList>
     </section> : map.status === "failed" ? <button type="button" onClick={map.refetch}>retry evidence</button> : null}
@@ -330,5 +328,5 @@ function CaptureSourceConnections({ captureId, fragment }: { readonly captureId:
   const ref = `fragment:${fragment}`;
   const source = useAuthoredQuery({ kind: "resource", ref });
   if (!source.data?.rows.length) return null;
-  return <ResourceOutlineRow resourceRef={ref} incoming={null} occurrenceKey={`capture-source:${captureId}:${fragment}`} occurrenceLabel="source connections" />;
+  return <ResourceOutlineRow resourceRef={ref} occurrenceKey={`capture-source:${captureId}:${fragment}`} occurrenceLabel="source connections" />;
 }

@@ -54,8 +54,3 @@ export function HostPolicyProvider({ value, children }: { value: HostPolicy; chi
   return <Context value={value}>{children}</Context>;
 }
 export const useHostPolicy = () => useContext(Context);
-const NavigationContext = createContext<string | null>(null);
-export function NavigationIdentity({ value, children }: { value: string; children: ReactNode }) {
-  return <NavigationContext value={value}>{children}</NavigationContext>;
-}
-export const useNavigationIdentity = () => useContext(NavigationContext);

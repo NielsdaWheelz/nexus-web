@@ -304,9 +304,9 @@ export default function EvidencePane({ state, reader, actions, openKey, onRetry,
       const neighbour = [...before.slice(index + 1), ...before.slice(0, index).reverse()].find(entry => remaining.has(entry.key));
       if (neighbour) requestFocus(neighbour.key, null, false, isCurrent); else list.current?.focus({preventScroll: true});
     };
-    void deleteLink(writing, {linkId}).then(settled, (error: unknown) => {
+    return deleteLink(writing, {linkId}).then(settled, (error: unknown) => {
       // an uncommitted frame is the writing runtime's to retry; this settles when it lands.
-      if (error instanceof LocalCommitError) { void error.completion.then(settled, () => {}); return; }
+      if (error instanceof LocalCommitError) return error.completion.then(settled, () => {});
       say({ fact: "couldn’t unlink this connection." }, [{ label: "retry", commandKey: `retry unlink:${linkId}`, run: () => unlink(linkId, row) }]);
     });
   }, [writing, requestFocus, say]);

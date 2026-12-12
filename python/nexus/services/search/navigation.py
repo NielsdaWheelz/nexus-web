@@ -12,12 +12,21 @@ match metadata; the caller skips blank unfiltered reads.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from uuid import UUID
 
 import regex
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nexus.schemas.search import NameMatch, SearchMatchOut, SearchMatchRangeOut, SearchResourceOut
+from nexus.schemas.resource_items import ResourceItemOut
+from nexus.schemas.search import (
+    NameMatch,
+    SearchLibraryActionOwnerOut,
+    SearchMatchOut,
+    SearchMatchRangeOut,
+    SearchResourceOut,
+)
+from nexus.services.libraries import library_summaries
 from nexus.services.resource_graph.refs import ResourceRef, assert_resource_ref
 from nexus.services.resource_items.items import excerpt_window, resource_items_out
 from nexus.services.search.sources import Retrieval, discovery_browse, discovery_eligible
@@ -78,28 +87,25 @@ def _evidence(literal: str, query: str) -> SearchMatchOut | None:
     )
 
 
-def resources(db: Session, r: Retrieval, families: Sequence[str]) -> list[SearchResourceOut]:
-    """At most eight literal name matches, hydrated only after selection."""
-    families = tuple(family for family in families if family in _FAMILIES)
-    if not families:
-        return []
-    if not r.terms:
-        selected = discovery_browse(db, r, families)[:8]
-        items = resource_items_out(db, viewer_id=r.viewer_id, refs=[hit.ref for hit in selected])
-        if any(item.missing for item in items):
-            raise RuntimeError("visible navigation resource missing from canonical item projection")
-        return [
-            SearchResourceOut(
-                section="primary",
-                item=item,
-                name_match=None,
-                match=None,
-                match_method=None,
-                matching_passage=None,
-                matched_field=None,
-            )
-            for item in items
-        ]
+def library_action_owners(
+    db: Session, *, viewer_id: UUID, items: Sequence[ResourceItemOut]
+) -> dict[str, SearchLibraryActionOwnerOut]:
+    refs = {
+        assert_resource_ref(item.action_ref)
+        for item in items
+        if not item.missing and item.action_ref.startswith("library:")
+    }
+    summaries = library_summaries(
+        db, viewer_id=viewer_id, library_ids=sorted(ref.id for ref in refs)
+    )
+    return {
+        ref.uri: SearchLibraryActionOwnerOut(kind="Library", library=summaries[ref.id])
+        for ref in refs
+        if ref.id in summaries
+    }
+
+
+def _name_matches(db: Session, r: Retrieval, families: Sequence[str]) -> list[_Name]:
     prefix, params = discovery_eligible(db, r, families)
     rows = db.execute(
         text(
@@ -133,21 +139,35 @@ def resources(db: Session, r: Retrieval, families: Sequence[str]) -> list[Search
         previous = best.get(match.ref.uri)
         if previous is None or match.variant_order < previous.variant_order:
             best[match.ref.uri] = match
-    selected = sorted(best.values(), key=lambda name: name.order)[:8]
-    items = resource_items_out(db, viewer_id=r.viewer_id, refs=[name.ref for name in selected])
-    out = []
-    for name, item in zip(selected, items, strict=True):
-        if item.missing or item.ref != name.ref.uri:
-            raise RuntimeError("visible navigation resource missing from canonical item projection")
-        out.append(
-            SearchResourceOut(
-                section="primary",
-                item=item,
-                name_match=name.tier,
-                match=_evidence(name.literal, r.terms),
-                match_method="lexical",
-                matching_passage=None,
-                matched_field=None,
-            )
+    return sorted(best.values(), key=lambda name: name.order)[:8]
+
+
+def resources(db: Session, r: Retrieval, families: Sequence[str]) -> list[SearchResourceOut]:
+    """At most eight selected names, with their canonical bodies and menu owners."""
+    families = tuple(family for family in families if family in _FAMILIES)
+    if not families:
+        return []
+    selected: list[tuple[ResourceRef, _Name | None]] = (
+        [(match.ref, match) for match in _name_matches(db, r, families)]
+        if r.terms
+        else [(hit.ref, None) for hit in discovery_browse(db, r, families)[:8]]
+    )
+    items = resource_items_out(db, viewer_id=r.viewer_id, refs=[ref for ref, _ in selected])
+    if any(
+        item.missing or item.ref != ref.uri for (ref, _), item in zip(selected, items, strict=True)
+    ):
+        raise RuntimeError("visible navigation resource missing from canonical item projection")
+    owners = library_action_owners(db, viewer_id=r.viewer_id, items=items)
+    return [
+        SearchResourceOut(
+            section="primary",
+            item=item,
+            action_owner=owners.get(item.action_ref),
+            name_match=name.tier if name else None,
+            match=_evidence(name.literal, r.terms) if name else None,
+            match_method="lexical" if name else None,
+            matching_passage=None,
+            matched_field=None,
         )
-    return out
+        for (_, name), item in zip(selected, items, strict=True)
+    ]

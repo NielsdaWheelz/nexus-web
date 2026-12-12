@@ -48,7 +48,7 @@ export type Truth =
   | { readonly kind: "Queued" }
   | { readonly kind: "Processing" }
   | { readonly kind: "Readable"; readonly summary: Schema<"MediaSummaryOut"> }
-  | { readonly kind: "Failed"; readonly code: SafeFailureCode | null; readonly reason: string | null }
+  | { readonly kind: "Failed"; readonly summary: Schema<"MediaSummaryOut">; readonly code: SafeFailureCode | null; readonly reason: string | null }
   | { readonly kind: "Removed" };
 
 /** Why nothing was accepted, each answer the spec's line states name. */
@@ -109,6 +109,11 @@ export interface IntakeLine {
   readonly openOnAccept: "Follow" | "Fork" | null;
   readonly stage: LineStage;
 }
+
+export type IntakeDismissal =
+  | { readonly kind: "Dismiss"; readonly run: () => void }
+  | { readonly kind: "DismissUnknown"; readonly run: () => void }
+  | { readonly kind: "RemoveUpload"; readonly run: () => void };
 
 export interface Admission {
   readonly links: readonly string[];
@@ -546,7 +551,7 @@ function createIntake(guard: WorkGuard, creation: ReturnType<typeof createDestin
       const { item } = await requestWithDeadline({ signal, timeoutMs: ANSWER_MS, request: signal => fetchImportDetail(importRef, signal) });
       if (item.can_read || item.can_play) return { kind: "Readable", summary };
       const code = item.obligations.source?.failure_code ?? null;
-      return code === "E_MEDIA_NOT_FOUND" ? { kind: "Removed" } : { kind: "Failed", code, reason: reasonLine(item) };
+      return code === "E_MEDIA_NOT_FOUND" ? { kind: "Removed" } : { kind: "Failed", summary, code, reason: reasonLine(item) };
     } catch (error) {
       if (isApiError(error) && error.status === 404) return { kind: "Removed" };
       if (isApiError(error) && !isSameSystemApiDefect(error)) return null;
@@ -741,9 +746,9 @@ function createIntake(guard: WorkGuard, creation: ReturnType<typeof createDestin
       if (input.files.length > 0 || (input.unreadable?.length ?? 0) > 0) fieldLine = null;
       admitBatch(input);
     },
-    retry(id: string) {
+    retry({ id, stage }: IntakeLine) {
       const line = get(id);
-      if (line === null) return;
+      if (line?.stage !== stage) return;
       if (line.stage.kind === "Unknown") return enqueue([resent(line)]);
       if (line.stage.kind !== "Refused") return;
       const batch = entries.filter(other => other.batch === line.batch);
@@ -776,23 +781,26 @@ function createIntake(guard: WorkGuard, creation: ReturnType<typeof createDestin
       enqueue([refrozen({ ...line, into: line.into.filter(library => !missing.some(gone => gone.id === library.id)) })]);
     },
     reselect,
-    /** Stops an upload's bytes and removes its session; the line leaves. */
-    stop(id: string) {
+    /** A choice belongs to the visible episode or the transfer whose bytes are still moving. */
+    dismissal({ id, stage }: IntakeLine): IntakeDismissal | null {
       const line = get(id);
-      if (line?.stage.kind !== "Uploading") return;
-      stops.get(id)?.abort();
-      drop(id);
-      const session = line.upload?.session ?? null;
-      if (session !== null) removeSession(session.session_id, pointer(line));
-    },
-    /** A waiting or settled line leaves; forgetting an unknown one, or its waiting replay,
-     * asks first. */
-    remove(id: string) {
-      const line = get(id);
-      if (line === null) return;
-      const forgets = line.stage.kind === "Unknown" ? "dismiss" : line.stage.kind === "Waiting" && line.replay ? "remove" : null;
-      if (forgets !== null && !window.confirm(`${forgets} “${pointer(line)}”? it may not have gone through.`)) return;
-      if (line.stage.kind === "Waiting" || linePhase(line.stage) === "Settled") drop(id);
+      if (line?.stage !== stage) return null;
+      if (stage.kind === "Uploading") {
+        const stop = stops.get(id);
+        const session = line.upload?.session;
+        if (!stop || !session) return null;
+        return { kind: "RemoveUpload", run: () => {
+          if (stops.get(id) !== stop || get(id)?.stage.kind !== "Uploading") return;
+          stop.abort();
+          drop(id);
+          removeSession(session.session_id, pointer(line));
+        } };
+      }
+      if (stage.kind !== "Waiting" && linePhase(stage) !== "Settled") return null;
+      return {
+        kind: stage.kind === "Unknown" || stage.kind === "Waiting" && line.replay ? "DismissUnknown" : "Dismiss",
+        run: () => { if (get(id)?.stage === stage) drop(id); },
+      };
     },
     arm(id: string, disposition: "Follow" | "Fork") {
       const line = get(id);
@@ -853,7 +861,7 @@ export function useImportIntake() {
     into: state.into, running: state.running, unsettled: state.unsettled, defect: state.defect,
     settledAt: (batch: string): number | null => state.settledAt.get(batch) ?? null,
     setField: intake.setField, setFieldLine: intake.setFieldLine, setInto: intake.setInto, admit: intake.admit, retry: intake.retry, retryWithout: intake.retryWithout,
-    reselect: intake.reselect, stop: intake.stop, remove: intake.remove, arm: intake.arm, disarmExcept: intake.disarmExcept, beginVisit: intake.beginVisit, endVisit: intake.endVisit,
+    reselect: intake.reselect, dismissal: intake.dismissal, arm: intake.arm, disarmExcept: intake.disarmExcept, beginVisit: intake.beginVisit, endVisit: intake.endVisit,
   };
 }
 
@@ -917,7 +925,7 @@ export function ImportIntakeHost({ openPage, children }: { openPage: () => void;
       case "SeeWhy": case "AllImports": return [{ label: verb.label, commandKey: `${key}:${verb.kind}`, run: intent => activate(verb.target, intent) }];
       case "OpenOriginal": return [{ label: verb.label, href: verb.href, target: "_blank" }];
       case "Retry": return [{ label: verb.label, commandKey: `${key}:retry`, run: () => {
-        for (const line of lines) if (lines.length === 1 || line.stage.kind === "Unknown") intake.retry(line.id);
+        for (const line of lines) if (lines.length === 1 || line.stage.kind === "Unknown") intake.retry(line);
       } }];
       case "RetryWithout": return [{ label: verb.label, commandKey: `${key}:without`, run: () => intake.retryWithout(lines[0]!.id) }];
       case "Reload": return verbsForTransport("Update", { signIn: null });

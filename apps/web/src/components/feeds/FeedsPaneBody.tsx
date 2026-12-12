@@ -16,17 +16,18 @@ import { Ruling } from "@/components/feedback/Ruling";
 import type { PaneCollation } from "@/lib/panes/collation";
 import { useIndexReadFeedback } from "@/components/collections/useCollectionReadFeedback";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
-import { feedBrowseAction } from "@/lib/feeds/navigation";
+import { feedDirectories } from "@/lib/feeds/navigation";
 import type { PaneHeaderMeta } from "@/lib/panes/paneHeaderModel";
 import { presentFeed } from "@/lib/collections/presenters/feed";
 import { libraryReason } from "@/lib/libraries/errors";
 import { getLibrary, librariesIndex, type Library } from "@/lib/libraries/api";
 import { useServerValue, type Visit } from "@/lib/api/serverState";
-import { usePaneIsActive, usePaneRouter, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
+import { requirePaneRuntime, usePaneIsActive, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
-import { projectFeedLibraryRemovalAction } from "@/lib/actions/project";
+import { admissionReason, BLOCKED_COPY } from "@/lib/actions/command";
+import { verbDefinition } from "@/lib/menus/catalog";
+import { feedLibraryRemoval } from "@/lib/feeds/libraryRemoval";
 import { remoteReady } from "@/lib/native/admission";
-import { findPaneCollectionRowFocusTarget } from "@/lib/workspace/paneDom";
 import {
   matchesPaneFilterQuery,
   usePaneFilterRows,
@@ -62,13 +63,12 @@ const fields = (row: FeedRow) => [
 export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "article" }) {
   const noun = kind === "podcast" ? "podcasts" : "feeds";
   const href = kind === "podcast" ? "/podcasts" : "/feeds";
-  const browse = feedBrowseAction(kind);
+  const browse = feedDirectories[kind];
   const filters = [{ value: "all", label: kind === "podcast" ? "all shows" : "all feeds" }, { value: "has_new", label: kind === "podcast" ? "new episodes" : "new articles" }, { value: "not_in_library", label: "unfiled" }];
   const speak = useActiveRegion();
-  const router = usePaneRouter();
+  const { router, paneId } = requirePaneRuntime(usePaneRuntime(), "FeedsPaneBody");
   const active = usePaneIsActive();
-  const paneId = usePaneRuntime()?.paneId;
-  const { ctx, run } = useActionRuntime();
+  const { ctx } = useActionRuntime();
   const params = usePaneSearchParams();
   const capturedDrawing = useRef<"rows" | "wall" | null>(null);
   const savedDrawing = usePaneVisitData(DRAWING, () => capturedDrawing.current);
@@ -168,7 +168,7 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
     words: {
       label: `filter ${noun}`, value: filterRows.query, applied: filterRows.query,
       onChange: filterRows.onQueryChange, onClear: filterRows.clearQuery,
-      standing: false, onSubmit: null, notice: null, verbs: [],
+      standing: false, onSubmit: null, notice: null,
       rows: { status: filterRows.rowStatus, announce: list.status === "ready" && failure === null },
     },
     dimensions: [{
@@ -196,18 +196,19 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
       replaceView({ sort: null, library_id: null });
     } : null,
   };
+  const oppositeDrawing = drawing === "rows" ? "wall" : "rows";
+  const browseWord = verbDefinition(browse.verb).word;
   usePaneChrome({
     header: { kind: "Section", meta: headerMeta },
-    primaryAction: browse,
-    menuActions: [browse],
-    drawing: {
-      value: drawing,
-      choices: [{ value: "rows", label: "rows", icon: <Icon.Rows aria-hidden="true" /> },
-        { value: "wall", label: "wall", icon: <Icon.Wall aria-hidden="true" /> }],
-      onChange: value => {
-        if (value !== "rows" && value !== "wall") throw new Error("unknown source drawing");
-        setDrawing(value);
-      },
+    primaryAction: { kind: "link", id: browse.verb, label: browseWord, href: browse.href, icon: <Icon.Browse aria-hidden="true" />,
+      narrow: { kind: "UseMenu" } },
+    headerMenu: {
+      thing: { kind: "Ref" }, link: null, revalidate: () => rawList.revalidate({ passive: true }),
+      here: [
+        { kind: "Destination", verb: browse.verb, target: { originPaneId: paneId, target: { href: browse.href } },
+          beside: { href: browse.href } },
+        { kind: "Available", verb: oppositeDrawing === "wall" ? "ShowDrawing" : "HideDrawing", run: () => setDrawing(oppositeDrawing) },
+      ],
     },
     views: { label: kind === "podcast" ? "podcast view" : "feed view", value: filter, items: filters,
       onSelect: value => replaceView({ filter: value === "all" ? null : value }) },
@@ -238,32 +239,28 @@ export default function FeedsPaneBody({ kind }: { readonly kind: "podcast" | "ar
       {readFeedback.announcement}
       <CollectionView geometry={drawing === "rows" ? "UniformIndex" : null} layout={drawing === "rows" ? "Rows" : "Wall"}
         returnScope="Podcasts.Subscriptions"
-        rows={visible.map((row) =>
-          presentFeed({
+        rows={visible.map((row) => ({
+          ...presentFeed({
             kind, subtitle: null,
             id: row.id,
             title: row.title,
             imageUrl: row.image_url,
             contributors: row.contributors,
           }),
-        )}
+          menu: { thing: { kind: "Feed", feed: row }, revalidate: () => rawList.revalidate({ passive: true }) },
+        }))}
         status={list.status === "loading" ? "loading" : "ready"}
         ariaLabel={`subscribed ${noun}`}
         anchorKey={text}
-        renderRow={library !== null && !library.is_default ? props => <CollectionRow {...props}
-          occurrenceActions={[projectFeedLibraryRemovalAction({
-            feedId: props.row.id, feedKind: kind, title: props.row.title.text,
-            libraryId: library.id, libraryName: library.name, canRemove: library.can_add_content, blocked,
-            ctx, run, focus: {
-              trigger: null,
-              returnFocus: () => findPaneCollectionRowFocusTarget(paneId, props.row.id)
-                ?.closest("[data-collection-row-id]")?.querySelector<HTMLElement>("[data-row-actions-control]") ?? null,
-              afterRemoval: props.afterRemoval,
-            },
-          })]} /> : undefined}
+        renderRow={library !== null && !library.is_default ? props => {
+          const reason = !ctx.online ? admissionReason() : blocked === null ? undefined : BLOCKED_COPY[blocked];
+          return <CollectionRow {...props} occurrenceActions={[feedLibraryRemoval(ctx.overlays.open,
+            { id: props.row.id, kind, title: props.row.title.text },
+            { id: library.id, name: library.name, canRemove: library.can_add_content }, reason, props.afterRemoval)]} />;
+        } : undefined}
         empty={<Fact line={{ fact: emptyTitle }} verbs={text ? undefined
           : filtered ? [{ label: "clear filters", commandKey: "clear podcast filters", run: () => replaceView({ filter: null, library_id: null }) }]
-          : [{ label: browse.label.toLowerCase(), href: browse.href }]} />}
+          : [{ label: browseWord, href: browse.href }]} />}
       />
     </>
   );

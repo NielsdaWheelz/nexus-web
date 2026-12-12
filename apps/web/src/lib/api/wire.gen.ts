@@ -1850,6 +1850,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/libraries/feed-admission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Feed Admission */
+        get: operations["feed_admission_libraries_feed_admission_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/libraries/invites": {
         parameters: {
             query?: never;
@@ -2076,40 +2093,6 @@ export interface paths {
         put?: never;
         /** Create Feed Subscription */
         post: operations["create_feed_subscription_libraries__library_id__feed_subscriptions_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/libraries/{library_id}/feeds": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Library Feeds */
-        get: operations["library_feeds_libraries__library_id__feeds_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/libraries/{library_id}/feeds/{feed_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Library Feed */
-        get: operations["library_feed_libraries__library_id__feeds__feed_id__get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3639,26 +3622,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/resource-items/{resource_ref}/actions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Resource Actions
-         * @description The viewer's verbs on one ref now; an invisible ref has none.
-         */
-        get: operations["get_resource_actions_resource_items__resource_ref__actions_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/resource-items/{resource_ref}/shares": {
         parameters: {
             query?: never;
@@ -5156,20 +5119,6 @@ export interface components {
             /** Verifier */
             verifier: string;
         };
-        /** ConsumptionAction */
-        ConsumptionAction: {
-            /** Blocked */
-            blocked: ("PermissionDenied" | "Locked" | "Processing" | "TemporarilyUnavailable" | "FeedSubscription") | null;
-            /** Episode */
-            episode: boolean;
-            /** Finished */
-            finished: boolean;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "Consumption";
-        };
         /** ConsumptionData[CollectionIndex[FeedIndexItemOut]] */
         ConsumptionData_CollectionIndex_FeedIndexItemOut__: {
             consumption_revision: components["schemas"]["OrderRevision"];
@@ -5202,20 +5151,6 @@ export interface components {
         ConsumptionData_LibraryEntriesIndexOut_: {
             consumption_revision: components["schemas"]["OrderRevision"];
             data: components["schemas"]["LibraryEntriesIndexOut"];
-            /** Episode Consumption */
-            episode_consumption: components["schemas"]["EpisodeConsumptionEntry"][];
-        };
-        /** ConsumptionData[LibraryFeedOut] */
-        ConsumptionData_LibraryFeedOut_: {
-            consumption_revision: components["schemas"]["OrderRevision"];
-            data: components["schemas"]["LibraryFeedOut"];
-            /** Episode Consumption */
-            episode_consumption: components["schemas"]["EpisodeConsumptionEntry"][];
-        };
-        /** ConsumptionData[LibraryFeedsOut] */
-        ConsumptionData_LibraryFeedsOut_: {
-            consumption_revision: components["schemas"]["OrderRevision"];
-            data: components["schemas"]["LibraryFeedsOut"];
             /** Episode Consumption */
             episode_consumption: components["schemas"]["EpisodeConsumptionEntry"][];
         };
@@ -5770,6 +5705,10 @@ export interface components {
         Data_FeedAdmissionOut_: {
             data: components["schemas"]["FeedAdmissionOut"];
         };
+        /** Data[FeedAdmissionReviewOut] */
+        Data_FeedAdmissionReviewOut_: {
+            data: components["schemas"]["FeedAdmissionReviewOut"];
+        };
         /** Data[FeedEntryRemovalOut] */
         Data_FeedEntryRemovalOut_: {
             data: components["schemas"]["FeedEntryRemovalOut"];
@@ -6057,10 +5996,6 @@ export interface components {
         /** Data[ResolvedMediaSummariesOut] */
         Data_ResolvedMediaSummariesOut_: {
             data: components["schemas"]["ResolvedMediaSummariesOut"];
-        };
-        /** Data[ResourceActionsOut] */
-        Data_ResourceActionsOut_: {
-            data: components["schemas"]["ResourceActionsOut"];
         };
         /** Data[ResourceItemOut] */
         Data_ResourceItemOut_: {
@@ -6418,26 +6353,6 @@ export interface components {
             query: string;
             /** Ref */
             ref: string;
-        };
-        /**
-         * DownloadAction
-         * @description A downloadable media representation.
-         */
-        DownloadAction: {
-            /** Blocked */
-            blocked: ("PermissionDenied" | "Locked" | "Processing" | "TemporarilyUnavailable" | "FeedSubscription") | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "Download";
-            /**
-             * Media Kind
-             * @enum {string}
-             */
-            media_kind: "podcast_episode" | "pdf" | "epub" | "web_article" | "text_part" | "video";
-            /** Title */
-            title: string;
         };
         /** DownloadChanges */
         DownloadChanges: {
@@ -7255,6 +7170,23 @@ export interface components {
             removal_revision: components["schemas"]["OrderRevision"];
             subscription: components["schemas"]["FeedSubscriptionOut"] | null;
         };
+        /** FeedAdmissionReviewOut */
+        FeedAdmissionReviewOut: {
+            /** Admission */
+            admission: components["schemas"]["FeedDiscoveryReviewOut"] | components["schemas"]["FeedCanonicalReviewOut"];
+            /** Can Add Content */
+            can_add_content: boolean;
+            /** Is Default */
+            is_default: boolean;
+            /**
+             * Library Id
+             * Format: uuid
+             */
+            library_id: string;
+            /** Name */
+            name: string;
+            removal_revision: components["schemas"]["OrderRevision"];
+        };
         /** FeedCanonicalCommitTarget */
         FeedCanonicalCommitTarget: {
             /**
@@ -7267,6 +7199,17 @@ export interface components {
              * @enum {string}
              */
             kind: "Canonical";
+        };
+        /** FeedCanonicalReviewOut */
+        FeedCanonicalReviewOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "Canonical";
+            operation: components["schemas"]["FeedImportOut"] | null;
+            /** Subscribed */
+            subscribed: boolean;
         };
         /** FeedChange */
         FeedChange: {
@@ -7393,6 +7336,14 @@ export interface components {
             kind: "Discovery";
             /** Target */
             target: string;
+        };
+        /** FeedDiscoveryReviewOut */
+        FeedDiscoveryReviewOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "Discovery";
         };
         /** FeedEntryCountsOut */
         FeedEntryCountsOut: {
@@ -8856,18 +8807,6 @@ export interface components {
             added_at: string;
             media_summary: components["schemas"]["MediaSummaryOut"];
         };
-        /** LecternMembershipAction */
-        LecternMembershipAction: {
-            /** Blocked */
-            blocked: ("PermissionDenied" | "Locked" | "Processing" | "TemporarilyUnavailable" | "FeedSubscription") | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "LecternMembership";
-            /** Lectern Item Id */
-            lectern_item_id: string | null;
-        };
         /** LecternOrderOut */
         LecternOrderOut: {
             /** Media Ids */
@@ -8992,26 +8931,6 @@ export interface components {
             /** Imports */
             imports: components["schemas"]["FeedImportOut"][];
             recurring: components["schemas"]["FeedRecurringOut"];
-        };
-        /** LibraryFeedOut */
-        LibraryFeedOut: {
-            /** Can Add Content */
-            can_add_content: boolean;
-            /** Entry Count */
-            entry_count: number;
-            /**
-             * Feed Id
-             * Format: uuid
-             */
-            feed_id: string;
-            /**
-             * Library Id
-             * Format: uuid
-             */
-            library_id: string;
-            operation: components["schemas"]["FeedImportOut"] | null;
-            removal_revision: components["schemas"]["OrderRevision"];
-            subscription: components["schemas"]["FeedSubscriptionOut"] | null;
         };
         /** LibraryFeedsOut */
         LibraryFeedsOut: {
@@ -10669,18 +10588,6 @@ export interface components {
             /** Wire Revision */
             wire_revision: number;
         };
-        /** OpenFeedAction */
-        OpenFeedAction: {
-            /** Blocked */
-            blocked: ("PermissionDenied" | "Locked" | "Processing" | "TemporarilyUnavailable" | "FeedSubscription") | null;
-            /** Href */
-            href: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "OpenFeed";
-        };
         /** OpenPaneActivation */
         OpenPaneActivation: {
             /**
@@ -10688,18 +10595,6 @@ export interface components {
              * @enum {string}
              */
             kind: "OpenPane";
-        };
-        /** OpenSourceAction */
-        OpenSourceAction: {
-            /** Blocked */
-            blocked: ("PermissionDenied" | "Locked" | "Processing" | "TemporarilyUnavailable" | "FeedSubscription") | null;
-            /** Href */
-            href: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "OpenSource";
         };
         /** OpenWorkOut */
         OpenWorkOut: {
@@ -11676,17 +11571,6 @@ export interface components {
             expected_removal_revision: components["schemas"]["OrderRevision"] | null;
             /** Included */
             included: boolean;
-        };
-        /** PlaybackAction */
-        PlaybackAction: {
-            /** Blocked */
-            blocked: ("PermissionDenied" | "Locked" | "Processing" | "TemporarilyUnavailable" | "FeedSubscription") | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "Playback";
-            player_descriptor: components["schemas"]["PlayerDescriptor"];
         };
         /** PlaybackSnapshotOut */
         PlaybackSnapshotOut: {
@@ -13382,22 +13266,6 @@ export interface components {
             /** Observed Ms */
             observed_ms: number;
         };
-        /**
-         * RecoveryAction
-         * @description One import obligation's offer (source, then search; at most one each), carrying
-         *     the attempt/job/revision the viewer saw.
-         */
-        RecoveryAction: {
-            /** Blocked */
-            blocked: ("PermissionDenied" | "Locked" | "Processing" | "TemporarilyUnavailable" | "FeedSubscription") | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "Recovery";
-            /** Offer */
-            offer: components["schemas"]["RetrySourceOffer"] | components["schemas"]["RepairSourceOffer"] | components["schemas"]["RepairSearchOffer"];
-        };
         /** ReferenceAttachmentIn */
         ReferenceAttachmentIn: {
             /**
@@ -13439,21 +13307,6 @@ export interface components {
             label: components["schemas"]["ExcerptOut"] | null;
             /** Target Ref */
             target_ref: string;
-        };
-        /**
-         * RefreshSourceAction
-         * @description Refresh from the attempt the viewer saw; a refresh admission replays by it.
-         */
-        RefreshSourceAction: {
-            /** Blocked */
-            blocked: ("PermissionDenied" | "Locked" | "Processing" | "TemporarilyUnavailable" | "FeedSubscription") | null;
-            /** Expected Attempt Id */
-            expected_attempt_id: string | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "RefreshSource";
         };
         /** RefreshSourceRequest */
         RefreshSourceRequest: {
@@ -13796,23 +13649,6 @@ export interface components {
             items: components["schemas"]["MediaSummaryResolutionOut"][];
         };
         /**
-         * ResourceActionsOut
-         * @description One ref's verbs now. Inapplicable verbs are omitted; forbidden ones carry ``blocked``.
-         *     A missing ref has no verbs and a none activation. ``label`` is the name confirmations
-         *     quote (a media's bare title).
-         */
-        ResourceActionsOut: {
-            /** Actions */
-            actions: (components["schemas"]["SimpleAction"] | components["schemas"]["TurnAction"] | components["schemas"]["RefreshSourceAction"] | components["schemas"]["RetryMetadataAction"] | components["schemas"]["RecoveryAction"] | components["schemas"]["DownloadAction"] | components["schemas"]["OpenSourceAction"] | components["schemas"]["OpenFeedAction"] | components["schemas"]["PlaybackAction"] | components["schemas"]["ConsumptionAction"] | components["schemas"]["TranscriptAction"] | components["schemas"]["LecternMembershipAction"])[];
-            activation: components["schemas"]["ResourceActivationOut"];
-            /** Label */
-            label: string;
-            /** Missing */
-            missing: boolean;
-            /** Ref */
-            ref: string;
-        };
-        /**
          * ResourceActivationOut
          * @description Where opening a ref goes; ``href`` is null exactly when ``kind`` is none.
          */
@@ -13954,17 +13790,6 @@ export interface components {
             digest: string;
             /** Key */
             key: string;
-        };
-        /** RetryMetadataAction */
-        RetryMetadataAction: {
-            /** Blocked */
-            blocked: ("PermissionDenied" | "Locked" | "Processing" | "TemporarilyUnavailable" | "FeedSubscription") | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "RetryMetadata";
-            retry: components["schemas"]["MetadataRetry"];
         };
         /** RetrySourceOffer */
         RetrySourceOffer: {
@@ -14289,6 +14114,15 @@ export interface components {
             /** Reading Ref */
             reading_ref: string;
         };
+        /** SearchLibraryActionOwnerOut */
+        SearchLibraryActionOwnerOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "Library";
+            library: components["schemas"]["LibraryOut"];
+        };
         /** SearchMatchOut */
         SearchMatchOut: {
             excerpt: components["schemas"]["ExcerptOut"];
@@ -14302,8 +14136,41 @@ export interface components {
             /** Start */
             start: number;
         };
+        /** SearchMediaActionOwnerOut */
+        SearchMediaActionOwnerOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "Media";
+            summary: components["schemas"]["MediaSummaryOut"];
+        };
+        /** SearchMessageActionOwnerOut */
+        SearchMessageActionOwnerOut: {
+            /** Can Delete */
+            can_delete: boolean;
+            /** Can Retry */
+            can_retry: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "Message";
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /**
+             * User Message Id
+             * Format: uuid
+             */
+            user_message_id: string;
+        };
         /** SearchOccurrenceOut */
         SearchOccurrenceOut: {
+            /** Action Owner */
+            action_owner: (components["schemas"]["SearchMediaActionOwnerOut"] | components["schemas"]["SearchLibraryActionOwnerOut"] | components["schemas"]["SearchMessageActionOwnerOut"]) | null;
             item: components["schemas"]["ResourceItemOut"];
             match: components["schemas"]["SearchMatchOut"] | null;
             /**
@@ -14438,6 +14305,8 @@ export interface components {
         };
         /** SearchResourceOut */
         SearchResourceOut: {
+            /** Action Owner */
+            action_owner: (components["schemas"]["SearchMediaActionOwnerOut"] | components["schemas"]["SearchLibraryActionOwnerOut"] | components["schemas"]["SearchMessageActionOwnerOut"]) | null;
             item: components["schemas"]["ResourceItemOut"];
             match: components["schemas"]["SearchMatchOut"] | null;
             /** Match Method */
@@ -14637,16 +14506,6 @@ export interface components {
             };
             /** Url */
             url: string;
-        };
-        /** SimpleAction */
-        SimpleAction: {
-            /** Blocked */
-            blocked: ("PermissionDenied" | "Locked" | "Processing" | "TemporarilyUnavailable" | "FeedSubscription") | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "AddEpisodeToAll" | "AddToQueue" | "AddUnfinishedToLectern" | "Chat" | "DeleteHighlight" | "DeleteLibrary" | "DeletePage" | "DownloadOriginal" | "EditHighlight" | "EditHighlightAnnotation" | "EditHighlightBounds" | "EditNoteBody" | "EditPageTitle" | "FeedLibraries" | "LeaveLibrary" | "LibraryPlacement" | "LibrarySettings" | "MarkCollectionFinished" | "MarkCollectionUnread" | "Metadata" | "Open" | "OpenInNewPane" | "PlayNext" | "PodcastSettings" | "RefreshFeed" | "RemoveFeedEntry" | "RemoveFeedItems" | "RemoveMedia" | "ResetProgress" | "Share" | "SubscribeFeed" | "TranscribePodcastEpisodes" | "UnsubscribeFeed";
         };
         /** SittingOut */
         SittingOut: {
@@ -15526,21 +15385,6 @@ export interface components {
          * @enum {string}
          */
         ToolEffect: "Pure" | "Read" | "Write";
-        /** TranscriptAction */
-        TranscriptAction: {
-            /** Blocked */
-            blocked: ("PermissionDenied" | "Locked" | "Processing" | "TemporarilyUnavailable" | "FeedSubscription") | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "Transcript";
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "not_requested" | "queued" | "running" | "ready" | "partial" | "unavailable" | "failed_provider";
-        };
         /**
          * TranscriptCoverage
          * @description Coverage quality for transcript artifacts.
@@ -15740,24 +15584,6 @@ export interface components {
             tool_call_index: number;
             /** Undo Allowed */
             undo_allowed: boolean;
-        };
-        /**
-         * TurnAction
-         * @description A librarian turn's verb, offered on either message of its pair.
-         */
-        TurnAction: {
-            /** Blocked */
-            blocked: ("PermissionDenied" | "Locked" | "Processing" | "TemporarilyUnavailable" | "FeedSubscription") | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "DeleteTurn" | "RetryTurn";
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
         };
         /** UnavailableSourceLocationOut */
         UnavailableSourceLocationOut: {
@@ -20486,6 +20312,38 @@ export interface operations {
             };
         };
     };
+    feed_admission_libraries_feed_admission_get: {
+        parameters: {
+            query?: {
+                library_id?: string | null;
+                feed_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_FeedAdmissionReviewOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_viewer_invitations_libraries_invites_get: {
         parameters: {
             query?: never;
@@ -20947,69 +20805,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_FeedAdmissionOut_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    library_feeds_libraries__library_id__feeds_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                library_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsumptionData_LibraryFeedsOut_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    library_feed_libraries__library_id__feeds__feed_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                library_id: string;
-                feed_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsumptionData_LibraryFeedOut_"];
                 };
             };
             /** @description Validation Error */
@@ -24089,37 +23884,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_ResourceItemOut_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_resource_actions_resource_items__resource_ref__actions_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                resource_ref: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Data_ResourceActionsOut_"];
                 };
             };
             /** @description Validation Error */

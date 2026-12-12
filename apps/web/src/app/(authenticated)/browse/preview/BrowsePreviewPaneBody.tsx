@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { resolveFeed } from "@/lib/feeds/api";
 import { resolvePodcastEpisode } from "@/lib/podcasts/api";
-import MediaActions from "@/components/media/MediaActions";
+import Glyphs, { externalRowGlyphs } from "@/components/menus/Glyphs";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import { ContributorRoleGroups } from "@/components/contributors/ContributorCredits";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import { Fact, Failed } from "@/components/feedback/Fact";
@@ -19,6 +20,7 @@ import { TRANSPORT_LINES, transportOf } from "@/lib/api/failure";
 import { catalogLine } from "@/lib/catalog/copy";
 import YouTubeEmbedFrame from "@/components/media/YouTubeEmbedFrame";
 import Button from "@/components/ui/Button";
+import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import MediaImage from "@/components/ui/MediaImage";
 import PaneSurface from "@/components/ui/PaneSurface";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
@@ -31,6 +33,8 @@ import { BROWSE_SOURCE_LABELS } from "@/lib/browse/query";
 import { formatDisplayDate } from "@/lib/display/format";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
 import type { MediaImageProxySrc } from "@/lib/media/imageProxy";
+import { externalThing } from "@/lib/menus/external";
+import type { Subject } from "@/lib/menus/subject";
 import {
   usePaneRouter,
   requirePaneRuntime,
@@ -58,6 +62,14 @@ export default function BrowsePreviewPaneBody() {
   const [videoLoaded, setVideoLoaded] = useState(false);
   const preview = resource.status === "ready" ? resource.data : null;
   const owned = preview !== null && preview.resolution.kind !== "Preview" ? preview.resolution.href : null;
+  const menu: Subject | null = preview && preview.kind !== "Podcast" && preview.kind !== "Episode" ? {
+    head: { title: preview.title, byline: preview.contributors.map(credit => credit.credited_name).join(", ") },
+    thing: externalThing({ kind: "External", target: preview.target, title: preview.title, contributors: preview.contributors,
+      media_kind: preview.kind === "Epub" ? "epub" : preview.kind === "Video" ? "video" : "web_article" }, ctx.mediaContinuations),
+    open: null, link: null, here: [], revalidate: () => {},
+  } : null;
+  const returnFocus = () => findPaneLandmarkFocusTarget(pane.paneId);
+  const { thing, more } = useThingMenu(() => menu, { touch: "Select", returnFocus });
   const throwLater = useThrowLater();
   const transportVerbs = useTransportVerbs();
   const busy = useRef(false);
@@ -103,7 +115,6 @@ export default function BrowsePreviewPaneBody() {
   usePreviewTitleHint(target, preview?.title);
 
   usePaneChrome({
-    podcastMetadata: preview?.kind === "Podcast" ? { kind: "DiscoveryPodcastPreview", preview } : undefined,
     header:
       failure !== null
         ? { kind: "Resource", resource: { status: "Failed" } }
@@ -149,7 +160,7 @@ export default function BrowsePreviewPaneBody() {
 
   return (
     <PaneSurface>
-      <div className={styles.lead}>
+      <div {...thing} className={styles.lead}>
         {image ? (
           <MediaImage
             kind="proxy-src"
@@ -183,19 +194,10 @@ export default function BrowsePreviewPaneBody() {
           Load video
         </Button>
       )}
-      <MediaActions
-        subject={{
-          kind: "External",
-          target: preview.target,
-          media_kind: preview.kind === "Epub" ? "epub"
-            : preview.kind === "Video" ? "video" : "web_article",
-          title: preview.title,
-          contributors: preview.contributors,
-        }}
-        knownDescriptor={null}
-        density="Row"
-        returnFocus={() => findPaneLandmarkFocusTarget(pane.paneId)}
-      />
+      {menu && <div>
+        <Glyphs subject={menu} show={externalRowGlyphs} returnFocus={returnFocus} />
+        <OverflowMenuButton {...more} aria-label={`more actions for ${preview.title}`} />
+      </div>}
     </PaneSurface>
   );
 }

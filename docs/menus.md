@@ -1,8 +1,8 @@
 # menus: a thing's verbs, at once, the same everywhere
 
-**promise.** press `…` on anything nexus shows you, right-click it, hold it, or press `shift+F10` on it. its menu is complete in the next frame. nothing in it loads, arrives, moves or closes by itself. a book has one menu: its row, its pane's header, its cover, its queue entry and its citation show the same verbs, in the same order and words, plus the lines that belong to where you are. every verb names the state it makes, so a menu one open out of date still does what it says. a verb that cannot be undone asks first.
+**promise.** press `…` on anything nexus shows you, right-click it, hold it, or press `shift+F10` on it. its menu is complete in the next frame. nothing in it loads, arrives, moves or closes by itself. when two places show the same thing and their facts agree, its own verbs have the same words, order, row kinds and blocked reasons. each place supplies its own lines. every verb names the state it makes, so a menu one open out of date still does what it says. a verb that cannot be undone asks first.
 
-**status.** plan, 2026-12-09, no code. baseline main `821835309`. owner answers of 2026-12-09 are marked **(owner)**. models checked. three adversarial reviews; the last two returned HOLD, and their verified findings are folded in (see review). [prototype](https://claude.ai/artifact/3wk8ECkLqvLFoRsQN7fwVS) shows the look and hands, not the timings.
+**status.** implementation and verification, 2026-12-12. baseline main `821835309`. s merged as `da2e4a4b3` and k as `4cb1a7a97`. the integrated a–z cutover still has [budget caps](issues/menus-adoption-budget.md) and [the handset check](issues/menus-handset.md) open. the composed phone reader is tracked in the [sheet timing issue](issues/phone-sheet-admission-outlasts-400ms.md). owner rulings are marked **(owner)**. the [prototype](https://claude.ai/artifact/3wk8ECkLqvLFoRsQN7fwVS) records the intended look and gestures.
 
 **scope.**
 - every menu on a thing: the surfaces listed under boundaries.
@@ -45,7 +45,8 @@ history: august cached facts beside the items and died reconciling them (`b737c7
 3. **one projection.** rows are `verbs(subject, device)`: one pure function over one catalog. a surface declares its subject; it never adds, removes, reorders or relabels a thing's verbs. the menu is `go · here · own`:
    - `go` is `open · open beside`, and `open` goes where clicking the row goes. it is absent in the thing's own header, and where the row opens nowhere.
    - `here` is the place's verbs.
-   - `own` is identical wherever the thing appears.
+   - `own` depends on the thing's record and device facts. with equal facts the thing has the same own rows everywhere it appears, including a book's row, reader header and media chip.
+   - `link to…` keeps its `make` slot and uses the subject's link source, including an exact passage when supplied by the place.
 4. **fixed slots.** go · here · use · keep · make · about · danger, with separators between groups that are present. paired outcomes share a slot. a verb that never applies to a kind, or to this thing, is absent. one that applies but is blocked now is dimmed, with its reason on the line, and stays focusable.
 5. **fresh at the next open (owner: every kind).**
    - after the menu's first frame, the open asks the subject's own reader for fresh facts, passively.
@@ -73,7 +74,7 @@ history: august cached facts beside the items and died reconciling them (`b737c7
      - a right-click on the thing opens at the pointer, with the pointer over the panel's padding, never a row.
      - `shift+F10` or the menu key opens under the thing with the first row lit.
      - touch opens on a tap on `…`, or a hold of `HOLD_MS` = 400 ms on the thing. that is one constant for every hold in nexus **(owner)**; `WorkSection`'s 800 ms undo linger is not a hold.
-     - a `contextmenu` event that follows a touch press is ignored, because android webview fires one on a long press.
+     - a `contextmenu` event that follows a touch press opens no menu. android webview fires one on a long press. a passage marked `data-menu-select` keeps the platform's text selection through any enclosing menu target.
      - the opening touch's compatibility click chooses nothing, even if webview reports a physical click with `detail = 0` and retargets it to the new panel (`suppressPointerReleaseClick`).
      - the innermost thing wins: a chip inside a row opens the chip's menu. a thing under the topmost overlay opens nothing (`usePress`'s `admits`, the interaction owner).
    - **choose.**
@@ -123,7 +124,7 @@ this is the whole catalog: each kind's verbs in slot order, with the fact that s
 | about | metadata… | chooser | always. retry metadata moves inside it |
 | about | open source · download original | navigate | `verbs.source_url` · `verbs.has_file` |
 | about | refresh source | create | `verbs.refresh`. its `"Blocked"` arm dims it with the given reason. a pending admission shows `retry`, or `reload` for a stale build (`project.tsx:670-691`) |
-| about | retry source · repair source · repair search | create | `verbs.recovery`. a creator's offer is shown blocked |
+| about | retry source processing · repair source · repair search | create | `verbs.recovery`. a creator's offer is shown blocked |
 | danger | reset progress… | destroy | `verbs.progress_resettable` |
 | danger | remove from all… | chooser | a feed entry in the viewer's All (`verbs.feed_entry = "InAll"`). it opens the existing `RemoveFeedEntry` dialog, which reads its own facts and asks |
 | danger | remove from nexus… | destroy | not a feed entry. without `verbs.can_delete` → blocked: `only its owner can remove it.` |
@@ -176,7 +177,7 @@ this is the whole catalog: each kind's verbs in slot order, with the fact that s
 
 a failed authored commit blocks the authored writes: `saving failed.` (`useAuthoredActions.ts:94`).
 
-**message.** record: the turn's `ChatRunResponse`. verbs: retry (`can_retry`; navigates to the librarian at the message); danger: delete turn… (`can_delete`).
+**message.** record: the turn's `ChatRunResponse`. from search and nexus, `retry answer` (`can_retry`) navigates to the message. the transcript's `retry turn` starts a new attempt for the captured turn. danger: delete turn… (`can_delete`).
 
 **upload** (a tab-local intake line). record: `IntakeLine` (`lib/imports/intake.tsx:103`).
 - use: retry upload, after a failed upload.
@@ -196,7 +197,7 @@ a failed authored commit blocks the authored writes: `saving failed.` (`useAutho
 | --- | --- |
 | outline row | open (a checked sign, whose click opens nothing) · answer to the note above · select item · collapse · expand · remove from this page / unlink from “x” · view creation (`OutlineEditorRow.tsx:176-185`, `ResourceOutlineRow.tsx:414-421`) |
 | nexus result | open matching passage (unavailable → blocked) · show excerpt (`NexusRow.tsx:184-201`) |
-| chat turn | copy question (`ChatTurn.tsx:236`) |
+| chat turn | copy answer · copy question · references · answer details, as specified in [the colloquy](colloquy.md) |
 | passage (the dock's `more`) | copy passage · share · adjust selection or relocate · delete highlight… (`SelectionDock.tsx:404-417`) |
 | queue entry | move to next · move earlier · move later (order) · remove from queue (`QueuePanel.tsx:66-75`) |
 | a list with a playback source | play from here (`project.tsx:879-883`) |
@@ -263,7 +264,7 @@ the host is a reducer, `step(state, event) → {state, effects}`. it replaces si
   - a terminal choice returns one close effect with its blink row and chosen operation row. the shell unmounts the face before running the operation.
 
 **models.** tlc 2.19 on macbook.
-- [MenuGesture](models/MenuGesture.tla) covers touch, mouse and keyboard on one thing: slop, hold, a draggable arm, the opening gate, the turn with jittered and slow double presses, and enter repeat. it checked 1,670 distinct states to depth 16. removing the post-unlock down guard admits an early press followed by release after unlock, violating `Deliberate`. `FlingSafe`, `OpeningInert`, `Deliberate` and `DragNoMenu` hold. each guard removed fails its property:
+- [MenuGesture](models/MenuGesture.tla) covers touch, mouse and keyboard on one thing: slop, hold, a draggable arm, the opening gate, the turn with jittered and slow double presses, and enter repeat. the k head checked 1,706 distinct states to depth 14. removing the post-unlock down guard admits an early press followed by release after unlock, violating `Deliberate`. `FlingSafe`, `OpeningInert`, `Deliberate` and `DragNoMenu` hold. each guard removed fails its property:
 
   | guard removed | fails |
   | --- | --- |
@@ -286,6 +287,12 @@ the host is a reducer, `step(state, event) → {state, effects}`. it replaces si
   | repaint the open menu | `Still`, 5 steps |
   | no read on open | `Revalidates` |
 
+- [HoldClock](models/HoldClock.tla) checks tracked menu presses when either the timer or the frame arrives. `Idle → Waiting` captures a contact. a due wake opens an ordinary menu or moves a draggable press to `Armed`. release of the same held contact can open it. cancellation returns to `Idle`. a release carries the hardware timestamp, so an early release can arrive after the deadline. tlc checked 92 reachable states to depth 11 on macbook. removing the contact match, deadline or waiting guard respectively violates `Current`, `Deliberate` or `OneOpen`. this finite model covers delivered-input safety. browser and device probes measure scheduler progress and wall time.
+- [CardsVisit](models/CardsVisit.tla) checks presentation, leaving a review, starting its designation write and settling after a new visit or account retirement. a receipt can close its own active visit. an accepted revision raises the next read's floor. tlc checked 822 reachable states to depth 13 on macbook.
+- [IntakeDismiss](models/IntakeDismiss.tla) checks progress within a transfer, replacement by a new stage, and dismissal from a captured face. a dismissal uses its exact edition and requires the turned face for a retained or unknown request. `ExactChoice`, `Deliberate` and `OneRemoval` held in 773 reachable states to depth 13 on macbook.
+- [MenuRoom](models/MenuRoom.tla) checks the lifetime of a popover or sheet opened inside a modal. opening captures the admitting modal and the source pane address. turning or replacing the opener preserves the room and address. closing the modal revokes its menu, even when the same component admits a new visit. an old callback cannot choose in a new invocation. the bounded run can wait once both visits and both openings are spent and every surface has closed. tlc checked all 271 reachable states with deadlock detection enabled. reparenting after opener replacement, ignoring a sheet's owner, dropping retirement on re-entry, accepting an old callback, and recomputing the source pane after detachment each produced a counterexample. the model assumes the browser drains the modal's retirement microtask before it delivers the next native input.
+- [SourceRefresh](models/SourceRefresh.tla) checks the menu’s frozen choice against the retained admission. a fresh choice seals the shown attempt. sending blocks retry. an unknown answer retains that exact entry, and a stale retry may require a reload that the device must still permit. retiring the owner invalidates its retry and late reply. tlc checked 7,104 reachable states to depth 22 on macbook. removing the entry check, changing the sealed attempt, or dropping the live reload check each produced a counterexample. the model covers one refresh key, two entry identities and two attempt values.
+- [MenuReloadHistory](models/MenuReloadHistory.tla) checks that a selected reload waits for the last sheet’s history traversal. the queued stack sync issues back. the browser delivers popstate, then the next frame restores the address and resolves the wait. the reload checks its original account and current remedy before it requests navigation. tlc checked 32 reachable states to depth 5 on macbook. skipping the wait collided in three steps. completion assumes the browser delivers the traversal and frame.
 - **what it found.** the "install answer" mutation reversed the first draft, which installed write answers. a write now only asks the reader.
 - **what the models abstract.**
   - geometry beyond named positions, wall time beyond gates, and focus.
@@ -294,11 +301,33 @@ the host is a reducer, `step(state, event) → {state, effects}`. it replaces si
   - the server's authority checks.
   - the local commit of authored verbs, which is the authored store's own protocol.
 
+the installed kernel at `8129edabd` passed both journey 7 emulator repetitions on macbook, api 35 with webview `124.0.6367.219`. the five warm taps first hit-tested in frame one, at most 48.5 ms from input. the five warm holds hit-tested by frame two, at most 65.0 ms after the hold deadline. the signed input witnesses, apk digest, results and cleanup are in `k-qualification-8129edabd/native-steady-title-output` on macbook. the runner removed the owned device, listeners and lab before reopening the output hashes.
+
+the same k head passed 34 signed chromium cases. the worst warm desktop press, right-click and key were 20.4, 21.8 and 30.3 ms respectively, each usable in frame one. warm touch taps and holds were at most 53.0 and 21.4 ms from completion. the minimum measured highlight contrast was 1.314:1 across 36 samples. the assets, check and cleanup are in `k-browser-final-8129edabd` on macbook.
+
+the integrated `02c42870f` passed all 34 timing, gesture and material cases on macbook. both repetitions retained five warm samples per input. the maxima were 36.4 ms for desktop press, 26.6 ms for right-click, 20.0 ms for the opening key, 52.4 ms for touch taps and 18.8 ms after hold completion. every retained sample was usable in its first sampled frame. the minimum contrast was 1.3144:1 over 36 samples. `menu-cutover-timing-02c42870f` holds the signed evidence.
+
+the same product revision passed both installed kernel repetitions in `integrated-native-02c42870f-v18/native-k`, including the keyboard and drag reopen. five warm taps were usable by the first sampled frame, at most 133.0 ms after input. five warm holds were usable by the second sampled frame, at most 49.5 ms after the hold deadline.
+
   `WordsHold` and `Still` hold by the design's construction. their mutations show each property is sensitive to its guard, which is the point.
 
 ## contracts
 
-paths are relative to `apps/web/src/`. core means no react, dom or i/o; shell is everything else. records are generated wire types, end to end. a name marked "existing" is in the code today, and rebaseline cites its file.
+paths are relative to `apps/web/src/`. core means no react, dom or i/o. records that cross the api use generated wire types. the sketches here describe the required guarantees. the linked modules define the concrete types.
+
+the rebaseline found these owners for the reused contracts:
+
+| contract | owner |
+| --- | --- |
+| stored and external media identity | [`MediaSubject`](../apps/web/src/lib/media/mediaSummary.ts) |
+| discovered podcast and its canonical lookup | [`MetadataSubject`](../apps/web/src/lib/actions/subjects.ts), [`FeedActionFacts`](../apps/web/src/lib/feeds/actionFacts.ts) |
+| authored page, note, highlight and work state | [`ResourceProjection`](../node/authored/src/types.ts) |
+| upload and exact recovery operation | [`IntakeLine`](../apps/web/src/lib/imports/intake.tsx) |
+| passage and direct resource links | [`ItemLinkSource`](../apps/web/src/lib/resourceGraph/links.ts) |
+| busy actions, receipts and undo | [`useActionRuntime`](../apps/web/src/lib/actions/ResourceActionsProvider.tsx), [`useConsumptionCommands`](../apps/web/src/lib/consumption/state.tsx) |
+| queue readiness and revision | [`queueBlock`](../apps/web/src/lib/player/playerRuntime.tsx) |
+| device pins and their offers | [`pinOffers`](../apps/web/src/lib/offline/pins.ts) |
+| pending refresh and external acquisition | [`useMediaAdmissions`](../apps/web/src/lib/media/admissions.tsx), [`useMediaContinuationOwner`](../apps/web/src/lib/actions/mediaContinuation.tsx) |
 
 **core: `lib/menus/catalog.ts`** (replaces `lib/actions/catalog.ts`).
 ```ts
@@ -327,16 +356,16 @@ export const CAPABILITY: Record<Schema<"ResourceScheme">, { share: boolean; ask:
 type FeedKind = Schema<"FeedListItemOut">["kind"];
 export type Thing =
   | { kind: "Media"; href: string; summary: Schema<"MediaSummaryOut"> }
-  | { kind: "External"; media: Extract<MediaSubject, { kind: "External" }> }                  // existing
+  | { kind: "External"; media: Extract<MediaSubject, { kind: "External" }> }
   | { kind: "Library"; href: string; library: Schema<"LibraryOut"> }
   | { kind: "Feed"; href: string; feed: { id: string; kind: FeedKind; title: string; verbs: Schema<"FeedVerbsOut"> } }
-  | { kind: "Discovery"; candidate: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }>;   // existing
-      facts: FeedActionResult | null }                                                         // existing
-  | { kind: "Page"; href: string | null; record: ResourceProjection }                          // existing
+  | { kind: "Discovery"; candidate: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }>;
+      facts: FeedActionFacts }
+  | { kind: "Page"; href: string | null; record: ResourceProjection }
   | { kind: "Note"; href: string | null; record: ResourceProjection }
   | { kind: "Highlight"; href: string | null; record: ResourceProjection }
   | { kind: "Message"; turn: Schema<"ChatRunResponse"> }
-  | { kind: "Upload"; line: IntakeLine }                                                       // existing
+  | { kind: "Upload"; line: IntakeLine }
   | { kind: "Destination"; href: string; title: string }
   | { kind: "Ref"; href: string; title: string; ref: string };
 export type HereRow =
@@ -345,7 +374,7 @@ export type HereRow =
 export interface Place {
   kind: "List" | "Header" | "Queue" | "Outline" | "Turn" | "Passage" | "Chip" | "Cover" | "Result" | "Import";
   here: readonly HereRow[];
-  link: ItemLinkSource | null;                                 // existing; a passage's link source, else the thing's own
+  link: ItemLinkSource | null;                                 // a passage's link source, else the thing's own
 }
 export interface Subject { thing: Thing; place: Place; revalidate: () => void }   // the surface's own reader, passive
 export interface Device {                                      // read once, at open, by the host
@@ -353,11 +382,11 @@ export interface Device {                                      // read once, at 
   busy: ReadonlySet<string>;                                   // verbs in flight for this thing (`useBusyActionIds`)
   lectern: { kind: "Unread" } | { kind: "Failed" } | { kind: "Ready"; ids: ReadonlySet<string>; pending: ReadonlySet<string> };
   player: { media: string; state: "Playing" | "Buffering" | "Paused" | "Ended" } | null;
-  queue: QueueBlock | null;                                    // existing `queueBlock()`
-  pins: { kind: "Loading" } | { kind: "Unsupported" } | { kind: "Ready"; rows: ReadonlyMap<string, PinRow> };   // existing rows
-  admissions: ReadonlyMap<string, AdmissionPending>;           // existing; pending refresh and research, by media id
-  undo: readonly ConsumptionUndoItem[];                        // existing `ctx.consumptionUndoItems`
-  continuations: ReadonlyMap<string, MediaContinuation>;       // existing; external acquisitions in flight
+  queue: QueueBlock | null;                                    // `queueBlock()`
+  pins: { kind: "Loading" } | { kind: "Unsupported" } | { kind: "Ready"; rows: ReadonlyMap<string, PinRow> };
+  admissions: ReadonlyMap<string, AdmissionPending>;           // pending refresh and research, by media id
+  undo: readonly ConsumptionUndoItem[];                        // `ctx.consumptionUndoItems`
+  continuations: ReadonlyMap<string, MediaContinuation>;       // external acquisitions in flight
   writing: "Ready" | "Failed";                                 // the authored writer
   today: LocalDate;                                            // the account's day, for work verbs
 }
@@ -400,10 +429,10 @@ export function step(state: HostState, event: HostEvent): { state: HostState; ef
 - a right-click captures a small anchor around the pointer so the panel's padding receives the opening release.
 - revalidation starts in a task after the second animation callback, so the hit-test and opacity probe runs first.
 
-**shell: `components/menus/MenuHost.tsx`.** a provider mounted once in `app/(authenticated)/AuthenticatedShell.tsx`. its dependencies are fixed at construction: the action runtime (existing `useActionRuntime`) and the device stores. it promises:
+**shell: `components/menus/MenuHost.tsx`.** a provider mounted once in `app/(authenticated)/AuthenticatedShell.tsx`. it uses `useActionRuntime` and the device stores. it promises:
 - at most one open menu per window;
-- a changed face or highlight applied with `flushSync`. a timed press checks the deadline on animation frames so the first due frame can paint the menu;
-- a popover through the overlay stack (existing `useOverlay`, transient), placed by `useAnchoredPosition` from a `DOMRect`. the host keeps the first placement; later measures never move it;
+- a changed face applied with `flushSync` and a highlight driven by focus. a timed press completes on the first due animation frame or timer;
+- a transient popover through [`useOverlay`](../apps/web/src/lib/ui/overlay.ts), placed by `useAnchoredPosition` from a `DOMRect`. the host keeps its first placement;
 - a sheet through `MobileSheet`, which is modal and closes on back;
 - focus returned to the opener, or to the row that took its place.
 
@@ -456,17 +485,17 @@ export function perform(choice: Choice, ctx: ActionContext): Promise<Outcome>;  
   all are computed set-based in `services/media.py`'s `_ROWS_SQL` read, which 12 callers share. activation and metadata retry are not in the record.
   - **gate:** s measures the p50 of a 200-item library listing before and after. a fact that costs more than +20% moves to its chooser, and the pr records which.
 - **`LibraryOut.mutable`** (`schemas/library.py`), so a blocked delete is told apart from an absent one.
-- **`FeedVerbsOut{subscribed, has_entries, feed_url, website_url}`** goes on `FeedIndexItemOut`, `FeedDetailOut` and `FeedActionCanonicalResolutionOut`, which also gains `title` and loses its own `subscribed`. `verbs.subscribed` is the one fact. the record is read from `feed_states`.
+- **`FeedVerbsOut{subscribed, has_entries, feed_url, website_url}`** goes on `FeedIndexItemOut`, `FeedDetailOut` and `FeedActionCanonicalResolutionOut`, which also gains `title` and loses its own `subscribed`. `verbs.subscribed` is the one fact. the feed reader projects the same verb columns for details, index rows, and target resolution.
 - **`finish` and `unread`** (`services/consumption/state.py:167,236`).
   - when `consumption.state`, the shown state, already holds, they skip the override write and its fence. a finish still applies `leave_lectern` (`MediaPaneBody.tsx:966`).
   - unread answers `UnreadOut` with a nullable `override_revision`. null means the item was already unread and has no override row.
   - a no-op finish answers a `Finish` whose `prior_status` is `"finished"`, so its undo only restores the lectern row if it removed one. `Finish` is still undo's body (`state.py:193`).
-- **no change to lectern or library membership writes.** the lectern store holds the current revision. a 409 there means another device moved the lectern since this tab read it; the line says so, and the lectern revalidates.
+- **no change to lectern or library membership writes.** the lectern store holds the current revision and revalidates after a 409. deletion also advances the lectern revision. one exact media read after a refused add distinguishes a gone item from a live conflict. the write is sent once.
 - **no chat change.** `ChatRunResponse` already carries `can_retry` and `can_delete` (`schemas/chat.py:194-195`).
 - **`/feeds/action-facts/resolve` survives.** it is the record source for discovered podcasts.
 - **deleted in z:** `GET /resource-items/{ref}/actions`, `ResourceActionsOut` and its action union, `services/resource_items/actions.py` (285 lines), and `highlight_action_facts` and `message_action_facts`, whose only callers are there. `media_facts` stays: the imports read it (`imports.py:575`).
 - **offline catalog.** format 6 carries media verbs, library mutability and feed verbs. saved format 5 catalogs require an online rebuild.
-- **wire revision.** `WIRE_REVISION` (`api/edge.py:35`) moved to 29 on 2026-12-08 (`efe294bfa`), after `android-v0.3.22` (2026-12-06). s and z ride 29 unless a release intervenes, in which case the first change after it moves the revision. the android apk (`apps/android/app/build.gradle.kts:58`) and the extension (`extension/nexusClient.ts:5`) bake the revision in, so they are rebuilt after any move.
+- **wire revision.** `WIRE_REVISION` (`api/edge.py:35`) moved to 29 on 2026-12-08 (`efe294bfa`), after `android-v0.3.22` (2026-12-06). s and the original z draft rode 29. the composed cutover adopts main's apparatus revision 30 (`c8e75bdb9`). the android apk (`apps/android/app/build.gradle.kts:58`) and the extension (`extension/nexusClient.ts:5`) bake the revision in, so they are rebuilt after any move.
 
 **composition.** construction runs one way:
 1. adapters: surfaces, via `useThingMenu` and `Glyphs`;
@@ -481,7 +510,7 @@ nothing in core imports shell, and no store imports menus.
 
 ranks run in order. adoption changes of one rank share no file, and every crossing is named. each rank leaves `./scripts/test` and the android bundle green and the product coherent, with its own red, green, refactor and adversarial review evidence. each rank hard-cuts its own surfaces.
 
-s and k merge as they qualify. a through z stack on the merged kernel and land as one cutover after verification **(owner, 2026-12-10)**. main carries the kernel pilot until that cutover. record each adoption's raw delta and menu counts. the integrated diff from k must delete at least 3,007 client lines and 450 server lines, including the seven planned net-negative adoptions and the z cut. apply the same counting scope throughout.
+s and k merge as they qualify. a through z stack on the merged kernel and land as one cutover after verification **(owner, 2026-12-10)**. main carries the kernel pilot until that cutover. record each adoption's raw delta and menu counts. the integrated cutover must delete at least 3,007 client lines and 450 server lines, including the seven planned net-negative adoptions and the z cut. count the cutover against the exact main revision it includes. report the fixed-k tree comparison separately so changes that landed on main while the cutover was in flight stay visible. use `apps/web` and `python/nexus` for both comparisons.
 
 | rank · change | owns | output | planned net lines |
 | --- | --- | --- | --- |
@@ -506,7 +535,7 @@ s and k merge as they qualify. a through z stack on the merged kernel and land a
 
 **crossings.**
 - `ExternalMediaMenu` and `FeedMenu` stay importable until z. a, b and d each stop importing them.
-- `ResourceRow` (`components/ui/ResourceRow.tsx`) is unchanged: `controls` takes the `…`, and the row spreads `thing` through its HTML attributes. if rebaseline finds it cannot, k makes that one change.
+- `ResourceRow` (`components/ui/ResourceRow.tsx`) takes the `…` through `controls` and spreads `thing` through its HTML attributes.
 - kind-specific projections and commands land with their first reachable surface. the catalog and host are shared. c appends its two todo operations to the authored command contract.
 - k owns the ordinary media path in `CollectionRow.tsx` and the option for menu sheets to enter at their final position. a owns its remaining paths.
 - k shares the lectern receipt projection, busy-action index, and offline pin policy with existing controls. fixed menu placement uses a single measurement from the positioning owner. keyboard roving reveals its own chosen row and pointer roving keeps the scroll position.
@@ -565,7 +594,7 @@ s and k merge as they qualify. a through z stack on the merged kernel and land a
 | 3. absolute | from that stale menu, choose `mark finished`. the line says `marked finished.`; the api's override revision is unchanged. reopen once the read lands: `mark unread`, and the new title. | a, s |
 | 4. fresh, every kind | media, library, feed, note, message. in tab 2: finish the book, rename the library, unsubscribe the feed, rename the note, delete the message. tab 1's next open after its read lands shows each change. | a, b, c, d |
 | 5. gone | delete the item in tab 2. in tab 1, `add to lectern` says `this item is gone.`, and the row leaves on revalidation. `remove from nexus…` on a gone item succeeds quietly. | a |
-| 6. the same | the bun table: every kind × every place gives the same `own`, and every catalog word matches the palette's and shortcut list's word for that act. in the browser, once reads settle, the row, header, cover, queue entry and a media chip show the same `own` rows for one book. | k, all |
+| 6. the same | the bun table compares `own` for every kind across place shapes. each shared act uses the same catalog word in the palette and shortcut list. in signed desktop and touch browsers after the reads settle, compare one playable episode across its row, media header, exact queue occurrence and authored media chip, and one subscribed feed across its row, header and library cover. the ordered `own` words, row kinds and blocked reasons match within each identity. check the place rows separately, including the queue occurrence controls and the cover's library-scoped removal. | k, all |
 | 7. hands | press-drag-release chooses; the opening right-click's release chooses nothing. `ma` jumps to `mark …`. `escape` returns focus. a right-click opens at the pointer, over padding. a blocked row takes focus and announces its reason. an outside scroll closes a popover. back closes a sheet, and escape closes a touch-opened one. a fling through 200 rows opens nothing. a bullet held and moved drags; held and released, it opens. a chip inside a row opens the chip's menu. a touch hold on a chip in reading text selects text. `aria-haspopup` says `dialog` at phone width and `menu` at desk width. on the emulator: a long press opens once, the hold's release clicks nothing, a sheet reopens after a drag dismissal, and a sheet opened with the keyboard up survives the keyboard closing. | k, a, c, d |
 | 8. danger | `delete library…` turns over with `keep` in the chosen rectangle. a double click keeps; `enter` keeps. a slow second press 4 px above `keep` keeps. after 250 ms, a press and release on the destroying row destroys once. `remove from nexus…` after tab 2 files the item into another library is refused, and nothing is removed. `reset progress…` turns over. near the viewport top, `keep` stays in the chosen rectangle. | a, b, e, g |
 | 9. phone nexus | a hold on a result opens its menu, with `open beside` second. a hold on a destination opens `open · open beside`. | f |
@@ -574,10 +603,39 @@ s and k merge as they qualify. a through z stack on the merged kernel and land a
 | 12. no legacy | `rg` finds no `ActionMenu`, `useResourceActions`, `ContextualActionMenu`, `ACTION_CATALOG` or `resource-items/{ref}/actions`. the endpoint answers 404. an old-wire client gets 426. | z |
 | 13. the look | the typographer's and motion designer's sheets, every room × input. no label wraps at 320 px. the highlight measures ≥ 1.3:1. | k, a |
 
+the signed browser cases on `ce13af856` passed in both profiles across macbook rehearsals `integrated-browser-ce13af856-v14`, `-v15` and `-v16`. the last rehearsal replayed the cards designation and all 12 wire and refresh cases, including an independent postgres check of exact feed admission. `a-oracle-d7dce3ada-v5` holds the three old-route comparisons before retirement. the fixtures and owned runtimes were removed and the output hashes reopened. the detached launcher retained its checkouts while mac virtualization held files open.
+
+in `integrated-browser-ce13af856-v15`, rank a matched all 13 episode rows in order across the four owners in one browser document. rank d matched all 14 feed rows across its three places, then removed the cover's exact library subscription and verified that the feed's other library subscription survived. both cases passed two desktop and two touch repetitions and compared row kinds and reasons as well as words. rank d in `integrated-browser-ce13af856-v14` separately verified queue occurrence rows, order and removal focus. the projection table includes epub under the same parity rule.
+
+at `02c42870f`, all 12 signed source-refresh and metadata cases passed on macbook across two desktop and two touch repetitions. the held refresh retry submits the exact original attempt. a stale retry offers a reload. after selection, the command waits for the sheet’s history traversal before requesting the new document. the first answer in the retry case is injected before forwarding, and the accepted retry uses the signed route. `menu-refresh-browser-green-02c42870f-v2` holds the check and cleanup results and reopened output hashes.
+
+at the same product revision, both installed cards and message repetitions passed in `integrated-native-02c42870f-v17`. `integrated-native-02c42870f-v18` passed both authored nexus todo repetitions with signed edit and deletion receipts, and both physical flings through a 200-row library. the fling cases also verified that cleanup removed the library and every seeded item. `integrated-native-02c42870f-v19` passed both 320 px library danger runs and both phone nexus library-result and notes-destination runs. the double press, enter and 4 px gap kept the library. the deliberate press produced one signed delete in each danger run.
+
+`integrated-native-02c42870f-v20` passed both installed signed note rename and reopen repetitions from the header and both from the exact local search result. each search case preserved the original mounted face while the underlying row adopted the rename, reopened on the new title in the same document and recorded zero retired actions reads. both account cases changed from synced to syncing and back in the same mounted face with fixed rows, geometry and focus. v19 had matched two native input interruptions to cold launcher application-not-responding events. v20 used the generated pixel 6 four-cpu profile on the same api 35 image. the owned device and runtime cleanups passed and 122 evidence hashes reopened. the wrapper retained its checkout while the shared virtualization process held files open.
+
+`1da3c5f05` composes the cutover with main's restored mobile running head. the signed `menu-running-head-red-02c42870f` case rendered the article and found zero mobile navigation groups. the identical case at `1da3c5f05` found exactly one, opened both doors, followed the signed section destination in the original pane, and handed settings back to the reader's own chooser. both signed chromium touch and both installed android repetitions passed, as did the four existing header controls repetitions in desktop and touch. the owned runtime and device cleanups passed and all 52 output hashes reopened. the wrapper retained its checkout for the shared virtualization process. the [sheet timing issue](issues/phone-sheet-admission-outlasts-400ms.md) records the measured openings and remaining handset check.
+
+`8a3857d5c` composes the cutover with the colloquy and apparatus. the signed colloquy case failed on `95ebef31b` at the missing clock menu. eight desktop and touch repetitions passed on the composed tree. sixteen more signed repetitions checked reader ownership, authored outline menus, editor chips and the wire retirement. tlc checked the finite colloquy, admission, apparatus reveal and passage lift models from the composed tree.
+
+on `8a3857d5c`, all four signed retry runs issued an extra linked transcript read before the held retry request was allowed to reach the server. both touch keyboard runs also stayed at the old message link after the server accepted the new turn. the retry now waits for the menu sheet to close before arming the reveal and for the command owner to settle before rereading.
+
+at `1eac077225`, the signed browser ran the new wording case twice in each of desktop and touch, plus eight repeated-identity and four reader-header repetitions. the physical android 16 handset passed the signed 200-item fling and the hold, drag, back and keyboard journey. five warm taps were usable in the first sampled frame, within 70.5 ms. five warm holds were usable by the second sampled frame, within 94.3 ms of the end of the hold. the [handset issue](issues/menus-handset.md) keeps the unresolved owner and device checks.
+
+the signed transcript case failed at `45d65d072` on the queued and running reasons in both the collection row and the header. `c23e4cf85`, with the same product source as `f1827f85a`, passed twice for each state in desktop and touch. the final desktop replay waited for the episode to own its pane menu. both states expose `the transcript is being made.` as the disabled row's accessible description. macbook `menu-transcript-blocked-red-45d65d072-v2`, `menu-transcript-blocked-green-c23e4cf85` and `menu-transcript-blocked-green-c23e4cf85-v3` retain the signed results, exact fixture cleanup and reopened hashes.
+
+at `f1827f85a`, the signed desktop replay twice opened the standalone outline bullet at 980 px and twice checked the subscribed podcast header at 1280 and 1600 px. the outline face stayed inside its pane and the podcast labels and separators held their measured widths. macbook `menu-journal-focus-green-f1827f85a-v2` retains the desktop evidence.
+
+the same signed replay transferred closed journal focus to the same date in both directions and found the title editor still attached after scrolling past its day. a focused chromium case reproduced the missed blur when react removed the old button. `5f25852c8` releases the stale journal focus after the article's closed menu yields to the date band. macbook `menu-journal-focus-green-5f25852c8` passed both exact focus transfers and verified that the offscreen title editor detached while the dates control kept focus. cleanup checked that all 14 seeded pages were absent and reopened the 13 output hashes.
+
+at `f1827f85a`, the installed editable outline replay used two real stationary holds. escape and android back each closed the sheet and returned focus to the exact bullet in the same note. the signed authored log showed the seeded notes and relationship were unchanged. macbook `menu-native-open-records-f1827f85a-geometry` retains the replay.
+
+the installed downloaded reader at `f1827f85a` opened the exact saved edition and verified its local reader component. a trusted tap opened the more sheet with the keyboard visible at a viewport height of 530.29 px. the same sheet and reader visit survived all 29 observations while the viewport grew to 842.29 px. android back closed the sheet and returned focus to the opener. macbook `menu-native-reader-f1827f85a` holds the signed result and fixture and device cleanup.
+
 ## decisions and their costs
 
+- **journey 6 identity (owner, 2026-12-12).** the queue admits playable episodes and a library's source cover belongs to its feed. the browser uses two exact identities to compare those real places. the shared projection still governs books in their row, reader header and chip.
 - **budget: ≤ 300 decision points and ≤ 1,950 lines (owner).** the first ruling, 5x and 2x, could not hold the full catalog without dropping verbs. cost: a 3.8x branch cut, not 5x.
-- **budget follow-up (owner, 2026-12-10).** keep the existing limits as acceptance and pursue a fivefold cut. the kernel pilot's current count is 300 decisions and 1,542 lines inside the two menu directories. repeat the count on each rank to trace what the final cutover must retire.
+- **budget follow-up (owner, 2026-12-10).** keep the existing limits as acceptance and pursue a fivefold cut. merged k counts 300 decisions and 1,544 lines inside the two menu directories. repeat the count on each rank to trace what the final cutover must retire.
 - **the server owns facts and authority; the client owns verbs.** the 285-line python policy and the action union leave the wire. cost: blocked-reason logic is re-expressed in typescript once. the server still enforces every write.
 - **the subject carries the record the row rendered, and its reader.** there is no registry and no menu cache. cost: every surface changes to one hook call and passes its read's `revalidate`. a chip without a record offers `go` and `link to…` only.
 - **verbs are absolute; only media removal and order carry a premise.**
@@ -598,6 +656,7 @@ s and k merge as they qualify. a through z stack on the merged kernel and land a
 - **the popover does not fade in.** it is legible in its first frame; only scale animates. cost: a slightly harder entrance.
 - **menu sheets enter at their final position.** even short menus clear the first-paint and two-frame requirements. the shared sheet keeps swipe, back, keyboard geometry and its other consumers' entrance.
 - **gate the integrated cutover (owner, 2026-12-10).** keep rank-level evidence. the final menu caps and line-deletion gate apply after z, when the legacy prepared-menu lifecycle can leave. cost: main receives a through z in one change.
+- **charge the cutover for its own deletions (2026-12-12).** keep the thresholds and the fixed-k comparison. the deletion gate compares with the exact main tree included in the candidate. fixed-k shows how much the whole application changed since k, including other projects that landed in the meantime.
 - **choosers for the todo (owner).** cost: one more tap to set a due date.
 - **destinations get the menu (owner).** cost: opening a destination beside takes one more tap.
 - **`subscribe…`, `unsubscribe…`, `remove items…`, `remove from all…` and a feed's `remove from “x”…` stay dialogs.** they ask real questions or load their own facts.
@@ -619,27 +678,24 @@ s and k merge as they qualify. a through z stack on the merged kernel and land a
 
 ## records
 
-z closes these by construction, each shown by a journey:
+the cutover removes the old preparation and retirement paths. the retired records and their evidence are below.
 
-| record | journey |
+| retired record | evidence |
 | --- | --- |
-| action-menu-early-geometry-retirement | 2 |
-| source-menu-initial-publication | 1 |
-| menu-prepared-verbs-wrap-mid-word | 13 |
-| menu-late-arrival-needs-latency-data | 1 |
-| action-menu-retirement-announcement-contract | 2 |
-| resource-action-reads-wait-before-send | 1: no read precedes a menu |
-| account-menu-closes-while-sync-status-turns | 2 |
-| phone-action-sheet-dies-on-late-keyboard-resize | 7 |
-| android-webview-post-drag-menu-reopen | 7 |
-| outline-touch-menu-ignores-escape | 7 |
-| outline-bullet-menu-opens-over-the-sidebar | 11 |
-| journal-action-trigger-focus | 7: focus returns to the opener, or to the row that took its place |
-| resource-context-menu-coverage | 6 |
-| action-menu-label-case | 13 |
-| mobile-page-menus-ignore-back | 7 |
+| action-menu-early-geometry-retirement, source-menu-initial-publication, action-menu-retirement-announcement-contract | journeys 1 and 2 exercise first-frame publication and the held face. the old late-publish and geometry invalidators are gone. |
+| menu-late-arrival-needs-latency-data, resource-action-reads-wait-before-send | journeys 1 and 12 check that opening starts no action read and that the retired route returns 404. |
+| account-menu-closes-while-sync-status-turns | both installed v20 runs held the same face, focus and rows through the sync status changes. |
+| android-webview-post-drag-menu-reopen | signed emulator and physical handset input reopened the same item's menu immediately after dragging its sheet closed. |
+| resource-context-menu-coverage | signed browser comparisons matched the exact episode and feed projections. the outline crossing matched bullet and overflow commands. |
+| action-menu-label-case | all 165 catalog words passed the lowercase check. external names retain their spelling. |
+| mobile-page-menus-ignore-back | both installed running-head runs used android back to close the reader's contents and more sheets, restored focus, and kept the reader in the same pane and document. |
+| menu-prepared-verbs-wrap-mid-word | two signed desktop repeats checked each subscribed podcast header label, row and separator at 1280 and 1600 px. |
+| outline-bullet-menu-opens-over-the-sidebar | two signed standalone outline repeats kept the leading bullet's context menu inside the pane at 980 px and closed it in the same note. |
+| journal-action-trigger-focus | the signed journal replay transferred closed focus between the band and article in both directions and checked that the title editor detached offscreen. |
+| outline-touch-menu-ignores-escape | separate escape and android back commands closed the installed hold-opened editable bullet sheet and returned focus to the exact bullet. |
+| phone-action-sheet-dies-on-late-keyboard-resize | the exact downloaded reader sheet stayed open as the keyboard closed. the physical collection sheet also stayed open. |
 
-z folds `resource-menu-device-qualification` into a new `issues/menus-handset.md`. it records whatever the handset leaves unproved: the fling at 400 ms, back, and talkback.
+`resource-menu-device-qualification` is folded into [menus on a physical handset](issues/menus-handset.md). the handset passed the collection fling, hold, back and keyboard closure checks. spoken labels, actual composition and native admission transitions remain open.
 
 ## review
 
@@ -663,7 +719,7 @@ every finding below was checked against the code before it changed the plan.
 - **`Choice` and `step`.** `Choice` is discriminated at the top. `Slot` has `Go`. the shell takes one synchronous snapshot and sends `Open` to the pure reducer.
 - **server deltas.** the lectern and library-exclude changes are dropped: they broke callers and added an unowned verb. the finish no-op keeps `leave_lectern` and the wire shape. `remove from all…` is the existing dialog again. feed entries keep counting every episode. the canonical resolution gains `title` and `verbs`. a feed's library removal stays its unsubscribe dialog.
 - **freshness.** topic fan-out was costly and churned the page. each surface now passes its own passive reader.
-- **build and wire.** the wire revision rides 29, and the extension is rebuilt too. z moves the provider's imported types before deleting their modules. `Outcome` gains `Unknown`.
+- **build and wire.** before apparatus, the wire revision rode 29, and the extension was rebuilt too. z moves the provider's imported types before deleting their modules. `Outcome` gains `Unknown`.
 - **ownership.** perform splits per kind, so the one rank-3 edit to `lib/menus` (c's todo verbs) is a named crossing.
 - **doherty.** the probe asserts opacity, and the popover no longer fades in.
 - **gestures.** the innermost thing wins, a thing under an overlay opens nothing, and an 8 px gap guards `keep`.

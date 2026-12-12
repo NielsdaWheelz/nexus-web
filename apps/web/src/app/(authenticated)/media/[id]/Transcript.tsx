@@ -12,14 +12,14 @@ import HtmlRenderer from "@/components/HtmlRenderer";
 import YouTubeEmbedFrame, { isAllowedYoutubeEmbedUrl } from "@/components/media/YouTubeEmbedFrame";
 import Button from "@/components/ui/Button";
 import PaneSection from "@/components/ui/PaneSection";
-import { apiFetch, isApiError, isRefusal, outcomeUnknown } from "@/lib/api/client";
-import type { ApiJson } from "@/lib/api/wire";
+import { isApiError, isRefusal, outcomeUnknown } from "@/lib/api/client";
 import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoundary";
 import { registerActivityObserver } from "@/lib/consumption/capture";
 import DocumentReaderView, { useReaderState, type DocumentReaderViewProps, type Reader } from "@/lib/documentReader/DocumentReader";
 import { transcriptUnitAtTime } from "@/lib/documentReader/model";
 import { activateReaderDestination } from "@/lib/documentReader/navigation";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
+import { requestTranscript } from "@/lib/media/api";
 import type { MediaDetail } from "@/lib/media/mediaDetail";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { usePlayerSession, usePlayerTimeline } from "@/lib/player/playerRuntime";
@@ -53,10 +53,7 @@ export function TranscriptState({ media, holdFocus }: {
     if (active.current && owner.current?.contains(document.activeElement)) holdFocus();
     setBusy(true);
     try {
-      await apiFetch<ApiJson<"/media/{media_id}/transcript/request", "post">>(
-        `/api/media/${media.id}/transcript/request`,
-        { method: "POST", body: JSON.stringify({ reason: "episode_open" }) },
-      );
+      await requestTranscript(media.id);
       setUnknown(null);
     } catch (error) {
       if (handleUnauthenticatedApiError(error)) return;

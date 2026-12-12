@@ -129,42 +129,6 @@ def delete_turn(db: Session, *, viewer_id: UUID, run_id: UUID) -> None:
 
 
 @dataclass(frozen=True, slots=True)
-class MessageActionFacts:
-    run_id: UUID
-    can_retry: bool
-    can_delete: bool
-
-
-def message_action_facts(
-    db: Session, *, viewer_id: UUID, message_ids: list[UUID]
-) -> dict[UUID, MessageActionFacts]:
-    runs = db.scalars(
-        select(ChatRun).where(
-            ChatRun.owner_user_id == viewer_id,
-            (
-                ChatRun.user_message_id.in_(message_ids)
-                | ChatRun.assistant_message_id.in_(message_ids)
-            ),
-        )
-    )
-    result = {}
-    for run in runs:
-        for identity in (run.user_message_id, run.assistant_message_id):
-            if identity in message_ids:
-                result[identity] = MessageActionFacts(
-                    run.id,
-                    reads.can_retry(run) and not agy.unavailable_for_retry(db, run),
-                    run.status in events.TERMINAL
-                    and (
-                        (attempt := db.get(AgyChatTurn, run.id)) is None
-                        or attempt.state != "unknown"
-                        or attempt.reconciled_at is not None
-                    ),
-                )
-    return result
-
-
-@dataclass(frozen=True, slots=True)
 class MessageReadPage:
     body: str
     next_cursor: str | None

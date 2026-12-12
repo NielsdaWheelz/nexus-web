@@ -51,6 +51,7 @@ type CitationView = {
   byIndex: ReadonlyMap<string, Schema<"ChatCitationOut">>;
   preview: boolean;
   passages: CitationPassages;
+  revalidate: () => void;
 };
 const CitationContext = createContext<CitationView | null>(null);
 
@@ -60,8 +61,9 @@ function subscribePreviewInput(changed: () => void) {
   return () => query.removeEventListener("change", changed);
 }
 
-function Citation({ citation, adjacent, preview, marker, passages }: {
+function Citation({ citation, adjacent, preview, marker, passages, revalidate }: {
   citation: Schema<"ChatCitationOut">; adjacent: boolean; preview: boolean; marker: number; passages: readonly CitedPassage[];
+  revalidate: () => void;
 }) {
   const runtime = usePaneRuntime();
   const hover = useHoverPreview(preview, `citation ${citation.ordinal} preview`);
@@ -73,7 +75,7 @@ function Citation({ citation, adjacent, preview, marker, passages }: {
   return <>
     <sup className={cx(numeral.citation, styles.citation)} data-citation-id={citation.id} data-citation-marker-start={marker} data-pane-find-exclude="true"
       data-citation-adjacent={adjacent || undefined} data-preview-open={body !== null || undefined}>
-      <RetrievalReference retrieval={citation} label={String(citation.ordinal)} trigger={{
+      <RetrievalReference retrieval={citation} label={String(citation.ordinal)} revalidate={revalidate} trigger={{
         ...hover.trigger,
         "aria-label": `citation ${citation.ordinal}`,
         "aria-haspopup": preview ? "dialog" : undefined,
@@ -103,7 +105,7 @@ function Link({
     const passages = citations.passages.get(ordinal);
     if (!citation || typeof marker !== "number" || !passages) return <>{children}</>;
     return <Citation citation={citation} adjacent={adjacent} preview={citations.preview}
-      marker={marker} passages={passages} />;
+      marker={marker} passages={passages} revalidate={citations.revalidate} />;
   }
   if (!href) return <>{children}</>;
   return (
@@ -320,6 +322,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   citationPreview,
   citationPassages,
   passage,
+  revalidate,
 }: {
   content: string;
   citations: Schema<"ChatCitationOut">[];
@@ -327,6 +330,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   citationPreview: boolean;
   citationPassages: CitationPassages;
   passage: MarkdownPassage | null;
+  revalidate: () => void;
 }) {
   const active = usePaneIsActive();
   const fine = useSyncExternalStore(subscribePreviewInput, () => matchMedia("(hover: hover) and (pointer: fine)").matches, () => false);
@@ -350,8 +354,8 @@ export const MarkdownMessage = memo(function MarkdownMessage({
     });
   }, [citations, content, live]);
   const cited = useMemo(() => ({
-    live, byIndex, passages: citationPassages, preview: !live && citationPreview && active && fine,
-  }), [live, byIndex, citationPreview, citationPassages, active, fine]);
+    live, byIndex, passages: citationPassages, preview: !live && citationPreview && active && fine, revalidate,
+  }), [live, byIndex, citationPreview, citationPassages, active, fine, revalidate]);
   return (
     <div className={styles.prose}>
       <CitationContext value={cited}>

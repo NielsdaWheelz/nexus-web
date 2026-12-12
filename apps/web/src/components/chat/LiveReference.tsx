@@ -1,40 +1,53 @@
 "use client";
 
-import type { ComponentProps, MouseEvent } from "react";
+import type { ComponentProps, KeyboardEvent, MouseEvent } from "react";
 import type { PassageDoor } from "@/components/resources/Passage";
+import { useReadingReferenceMenu } from "@/components/resources/useReadingReferenceMenu";
 import type { Schema } from "@/lib/api/wire";
+import type { OpenTarget } from "@/lib/menus/subject";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
-import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
+import { activateTargetLink, workspaceTargetHref } from "@/lib/panes/targetLinkActivation";
 import { parseResourceRef, resourceTypeLabel } from "@/lib/resourceGraph/resourceRef";
 import { suppressSelectionActivation, type TargetActivationEvent } from "@/lib/ui/targetActivation";
+import styles from "@/components/ui/ReaderCitation.module.css";
 
 type Reference = Schema<"ReferenceAttachmentIn">["reference"] | Schema<"AttachmentOut">["reference"];
 type Trigger = Pick<ComponentProps<"a">, "onPointerEnter" | "onPointerLeave" | "onPointerDown" | "onFocus" | "onBlur" | "onKeyDown" | "aria-label" | "aria-haspopup">;
 
 /** Inline markers and resolved figures share source-follow/fork intent. */
-export function useLiveReferenceLink({ reference, item }: {
-  reference: Reference; item: Schema<"ResourceItemOut"> | null;
+export function useLiveReferenceLink({ reference, item, revalidate }: {
+  reference: Reference; item: Schema<"ResourceItemOut"> | null; revalidate?: () => void;
 }) {
   const runtime = usePaneRuntime();
-  if (!item || item.missing) return null;
   const annotation = reference.field === "annotation";
-  const href = annotation ? `/highlights/${parseResourceRef(reference.resource_ref)!.id}#annotation` : item.activation.href;
-  if (href === null) return null;
-  const door: PassageDoor | null = annotation || item.activation.kind === "route" ? {
-    target: { href, labelHint: item.label },
+  const href = !item || item.missing ? null
+    : annotation ? `/highlights/${parseResourceRef(reference.resource_ref)!.id}#annotation` : item.activation.href;
+  const paneHref = annotation || item?.activation.kind === "route" ? workspaceTargetHref(href) : null;
+  const door: PassageDoor | null = item && paneHref !== null ? {
+    target: { href: paneHref, labelHint: item.label },
     entry: reference.locator === null ? undefined : {
       kind: "InspectSource", purpose: "Open",
       target: { kind: "live_reference", reference: { ...reference, quote: "quote" in reference ? reference.quote : null } },
     },
   } : null;
+  const target: OpenTarget | null = runtime && door ? { originPaneId: runtime.paneId, ...door }
+    : href !== null && item?.activation.kind === "external" ? { kind: "External", href } : null;
+  const menu = useReadingReferenceMenu(item, target, item?.label ?? "source", revalidate);
+  if (href === null) return { door, link: null, menu };
   const open = (event: TargetActivationEvent) => {
     if (door) activateTargetLink({ event, runtime, ...door });
   };
-  return { door, link: {
-    href, onKeyDown: open, "data-workspace-rich-target": "true", onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+  const link = { ...menu?.thing, href, "data-workspace-rich-target": "true",
+    "aria-haspopup": menu?.more["aria-haspopup"],
+    onKeyDown(event: KeyboardEvent<HTMLAnchorElement>) {
+      menu?.thing.onKeyDown?.(event);
+      if (!event.defaultPrevented) open(event);
+    },
+    onClick: (event: MouseEvent<HTMLAnchorElement>) => {
       if (!suppressSelectionActivation(event)) open(event);
     },
-  } };
+  };
+  return { door, link, menu };
 }
 
 function unavailableReferenceLabel(reference: Reference): string {
@@ -57,22 +70,35 @@ export function referenceStatus({ reference, item, locationAvailable }: {
 }
 
 /** Labels hydrate from the current resource; unavailable citations retain their marker. */
-export default function LiveReference({ reference, item, locationAvailable = true, label, trigger }: {
+export default function LiveReference({ reference, item, locationAvailable = true, label, trigger, revalidate }: {
   reference: Reference; item: Schema<"ResourceItemOut"> | null; locationAvailable?: boolean; label?: string; trigger?: Trigger;
+  revalidate?: () => void;
 }) {
-  const link = useLiveReferenceLink({ reference, item })?.link;
+  const { link, menu } = useLiveReferenceLink({ reference, item, revalidate });
   const unavailable = referenceStatus({ reference, item, locationAvailable });
   if (!item || item.missing) {
     return <span>{label ? <>{label}<span className="sr-only"> · {unavailable}</span></> : unavailable}</span>;
   }
-  return <span>{link ? <a {...link} {...trigger} onKeyDown={event => {
+  return <span>{link ? <a {...trigger} {...link} onPointerDown={event => {
+    trigger?.onPointerDown?.(event);
+    link.onPointerDown?.(event);
+  }} onKeyDown={event => {
     trigger?.onKeyDown?.(event);
     if (!event.defaultPrevented) link.onKeyDown(event);
-  }}>{label ?? item.label}</a> : <span>{label ?? item.label}</span>}
+  }} aria-haspopup={link["aria-haspopup"] ?? trigger?.["aria-haspopup"]}>{label ?? item.label}</a>
+    : menu ? <button type="button" className={`${styles.citation} ${styles.inline}`} {...menu.more} aria-label={trigger?.["aria-label"]}
+      onContextMenu={menu.thing.onContextMenu} onKeyDown={event => {
+        menu.thing.onKeyDown?.(event);
+        if (!event.defaultPrevented) menu.more.onKeyDown?.(event);
+      }}>{label ?? item.label}</button>
+    : <span>{label ?? item.label}</span>}
     {unavailable ? <span className={label ? "sr-only" : undefined}> · {unavailable}</span> : null}</span>;
 }
 
-export function RetrievalReference({ retrieval, label, trigger }: { retrieval: Schema<"TrustRetrievalOut"> | Schema<"ChatCitationOut">; label?: string; trigger?: Trigger }) {
+export function RetrievalReference({ retrieval, label, trigger, revalidate }: {
+  retrieval: Schema<"TrustRetrievalOut"> | Schema<"ChatCitationOut">; label?: string; trigger?: Trigger; revalidate?: () => void;
+}) {
   return retrieval.target.kind === "url" ? <a href={retrieval.target.url} {...trigger} onClick={suppressSelectionActivation}>{label ?? new URL(retrieval.target.url).hostname}</a>
-    : <LiveReference reference={retrieval.target.reference} item={retrieval.item} locationAvailable={retrieval.location_available} label={label} trigger={trigger} />;
+    : <LiveReference reference={retrieval.target.reference} item={retrieval.item} locationAvailable={retrieval.location_available}
+      label={label} trigger={trigger} revalidate={revalidate} />;
 }

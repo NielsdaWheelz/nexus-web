@@ -1,18 +1,13 @@
 "use client";
 
 import * as Icon from "@/lib/ui/icons";
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
-import { feedTargetKey } from "@/lib/feeds/api";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import HeaderMenuButton from "@/components/menus/HeaderMenuButton";
+import Glyphs, { feedRowGlyphs, mediaHeaderGlyphs } from "@/components/menus/Glyphs";
 
-import ResourceActions from "@/components/resources/ResourceActions";
-import { useMediaActions } from "@/lib/actions/useMediaActions";
-import type { ResourceActionSubject } from "@/lib/actions/inlineActions";
-import FeedMenu from "@/components/feeds/FeedMenu";
 import { truncateText } from "@/lib/display/format";
 import { findPaneChromeFocusTarget, findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
-import type { PaneChrome } from "@/lib/panes/paneChrome";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import {
   useMobileChrome,
   useMobileChromeState,
@@ -21,21 +16,17 @@ import {
 import { useMobileViewport } from "@/lib/mobileShell/viewport";
 import type { PaneCompanionAction, PanePrimaryAction } from "@/lib/panes/paneChrome";
 import type { PaneHeaderModel } from "@/lib/panes/paneHeaderModel";
+import type { VerbId } from "@/lib/menus/catalog";
+import type { Subject } from "@/lib/menus/subject";
 import type { CanonicalResourceRef } from "@/lib/sharing/types";
 import { NEW_PANE_HINT } from "@/lib/shortcuts";
-import {
-  prepareActionSelect,
-  projectActionControlState,
-  type ActionDescriptor,
-  type MenuOption,
-} from "@/lib/ui/actionDescriptor";
+import { prepareActionSelect } from "@/lib/ui/actionDescriptor";
 import { cx } from "@/lib/ui/cx";
+import { useActionFocusRecovery } from "@/lib/ui/useActionFocusRecovery";
 import type { TargetActivationEvent } from "@/lib/ui/targetActivation";
 import Button from "./Button";
 import ButtonLink from "./ButtonLink";
-import OverflowMenuButton from "./OverflowMenuButton";
 import PaneHeaderIdentity from "./PaneHeaderIdentity";
-import RadioGroup from "./RadioGroup";
 import styles from "./SurfaceHeader.module.css";
 
 export interface SurfaceHeaderNavigation {
@@ -52,6 +43,17 @@ const RECOVERY = {
   Held: { label: "hide reader controls", expanded: true, disabled: true },
 };
 
+const headerGlyphs: Partial<Record<Subject["thing"]["kind"], readonly VerbId[]>> = { Media: mediaHeaderGlyphs, Feed: feedRowGlyphs };
+function HeaderGlyphBar({ subject, show, returnFocus }: {
+  readonly subject: Subject; readonly show: readonly VerbId[]; readonly returnFocus: () => HTMLElement | null;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  useActionFocusRecovery(root, returnFocus);
+  return <div ref={root} className={styles.resourceGlyphs} data-resource-actions="">
+    <Glyphs subject={subject} show={show} returnFocus={returnFocus} />
+  </div>;
+}
+
 /**
  * A pane's chrome bar: back and forward, the identity (which yields width
  * first), resource shortcuts, a primary action, More and Inspector. Narrow
@@ -66,12 +68,8 @@ export default function SurfaceHeader({
   titleYieldReady,
   identityId,
   primaryAction,
-  resourceActions,
-  drawing,
-  podcastMetadata,
   companionAction: companion,
-  paneActions,
-  menuActions,
+  menu,
   onClose,
   resourceRef,
   navigation,
@@ -84,9 +82,6 @@ export default function SurfaceHeader({
   titleYielded: boolean;
   titleYieldReady: boolean;
   identityId: string;
-  resourceActions?: PaneChrome["resourceActions"];
-  drawing?: PaneChrome["drawing"];
-  podcastMetadata?: PaneChrome["podcastMetadata"];
   primaryAction?: {
     readonly action: PanePrimaryAction;
     readonly onActivate: (event:
@@ -95,8 +90,7 @@ export default function SurfaceHeader({
     ) => void;
   };
   companionAction?: PaneCompanionAction;
-  paneActions: readonly ActionDescriptor[];
-  menuActions: readonly MenuOption[];
+  menu: Subject;
   onClose?: () => void;
   resourceRef?: CanonicalResourceRef;
   navigation: SurfaceHeaderNavigation;
@@ -117,17 +111,14 @@ export default function SurfaceHeader({
     return () => query.removeEventListener("change", update);
   }, []);
   const ref = useRef<HTMLElement>(null);
-  const actionSubjectKey = resourceActions?.kind === "Feed" ? feedTargetKey(resourceActions.subject.target)
-    : resourceActions?.kind === "Media" ? resourceActions.subject.kind === "Stored" ? `media:${resourceActions.subject.summary.media_id}` : `external:${resourceActions.subject.target}`
-    : resourceRef ?? identityId;
-  const more = useRef<{ readonly element: HTMLButtonElement; readonly resourceRef: CanonicalResourceRef | null; readonly subjectKey: string } | null>(null);
+  const actionSubjectKey = resourceRef ?? identityId;
+  const more = useRef<{ readonly element: HTMLButtonElement; readonly subjectKey: string } | null>(null);
   const setMore = useCallback((node: HTMLButtonElement | null) => {
-    more.current = node ? { element: node, resourceRef: resourceRef ?? null, subjectKey: actionSubjectKey } : null;
-  }, [resourceRef, actionSubjectKey]);
-  const returnFocus = () => more.current?.subjectKey === actionSubjectKey && more.current.resourceRef === (resourceRef ?? null) &&
+    more.current = node ? { element: node, subjectKey: actionSubjectKey } : null;
+  }, [actionSubjectKey]);
+  const returnFocus = () => more.current?.subjectKey === actionSubjectKey &&
     more.current.element.isConnected && more.current.element.getClientRects().length
     ? more.current.element : findPaneChromeFocusTarget(paneId) ?? findPaneLandmarkFocusTarget(paneId);
-  const actionFocus = { get trigger() { return more.current?.element ?? null; }, returnFocus, afterRemoval: () => findPaneLandmarkFocusTarget(paneId) };
   const viewport = useMobileViewport();
   const mobileChrome = useMobileChrome();
   const visibility = useMobileChromeState();
@@ -139,25 +130,10 @@ export default function SurfaceHeader({
     return viewport.registerTopSurface("Header", frame, surface);
   }, [mobile, viewport, frameRef]);
   const recovery = mobile && visibility !== null ? RECOVERY[visibility] : null;
-  const viewActions: readonly MenuOption[] = drawing ? [...menuActions, {
-    kind: "choice", id: "View.Drawing", label: "drawing", value: drawing.value,
-    choices: drawing.choices, onChange: drawing.onChange,
-  }] : menuActions;
-  const movePrimaryToMenu = narrow && !primaryAction?.action.keepOnNarrowHeader;
-  const displaced = movePrimaryToMenu ? [primaryAction?.action].filter((action): action is PanePrimaryAction => action !== undefined) : [];
-  const seen = new Set([...paneActions, ...viewActions].map(action => action.id));
-  const projectedPaneActions = [...paneActions, ...displaced.filter(action => {
-    if (seen.has(action.id)) return false;
-    seen.add(action.id);
-    return true;
-  })];
-  const sections = [{ id: "Pane" as const, actions: projectedPaneActions }, { id: "View" as const, actions: viewActions }];
-  const companionState =
-    companion && projectActionControlState(companion.label, companion.state);
+  const glyphs = headerGlyphs[menu.thing.kind];
+  const narrowAction = narrow ? primaryAction?.action.narrow : undefined;
+  const headerMenu = narrowAction?.kind === "AddRows" ? { ...menu, here: [...menu.here, ...narrowAction.rows] } : menu;
   const primary = primaryAction?.action;
-  const primaryState = primary && projectActionControlState(
-    primary.label, primary.kind === "command" ? primary.state : undefined,
-  );
 
   const scope = mobile ? "" : " in this pane";
   const historyHint = (verb: "back" | "forward", visit: SurfaceHeaderNavigation["back"]) =>
@@ -218,86 +194,34 @@ export default function SurfaceHeader({
               tooltip={{ text: search.reason ? `${search.label}: ${search.reason}` : search.hint }}
               onClick={event => { if (!search.reason) search.onActivate(event.currentTarget); }} /> : null}
             {!mobile && search?.reason ? <span id={`${reasonId}-search`} className="sr-only">{search.reason}</span> : null}
-            {resourceActions ? <ResourceActions subject={resourceActions} density="Header"
-              returnFocus={returnFocus} afterRemoval={actionFocus.afterRemoval} /> : null}
-            {drawing ? <div data-pane-drawing="true" className={styles.drawing}>
-              <RadioGroup presentation="Segmented" legend="Hidden" label="drawing" value={drawing.value}
-                choices={drawing.choices.map(choice => ({ value: choice.value, help: choice.label,
-                  label: <>{choice.icon}<span className="sr-only">{choice.label}</span></> }))}
-                onChange={drawing.onChange} />
-            </div> : null}
-            {!movePrimaryToMenu && primaryAction && primary && primaryState ? (
-              <>
-                {primary.kind === "link" ? (
-                  <ButtonLink
-                    {...(primary.href === null ? { href: null, "aria-disabled": true as const }
-                      : { href: primary.href, "aria-disabled": primary.disabled || undefined })}
-                    iconOnly
-                    icon={primary.icon}
-                    className={styles.headerButton}
-                    aria-label={primary.label}
-                    aria-describedby={primary.disabledReason ? reasonId : undefined}
-                    tooltip={{ text: primary.disabledReason && !primary.waiting ? `${primary.label}: ${primary.disabledReason}` : primary.label }}
-                    data-action-id={primary.id}
-                    data-workspace-rich-target="true"
-                    onClick={primaryAction.onActivate}
-                    onKeyDown={primaryAction.onActivate}
-                  />
-                ) : (
-                  <Button
-                    iconOnly
-                    icon={primary.icon}
-                    className={styles.headerButton}
-                    tone={primary.tone === "danger" ? "danger" : undefined}
-                    aria-label={primary.label}
-                    aria-disabled={primary.disabled || undefined}
-                    aria-describedby={primary.disabledReason ? reasonId : undefined}
-                    aria-pressed={primaryState.barPressed}
-                    aria-haspopup={primary.hasPopup}
-                    aria-expanded={primaryState.barExpanded}
-                    aria-controls={primaryState.barControls}
-                    tooltip={{ text: primary.disabledReason && !primary.waiting ? `${primary.label}: ${primary.disabledReason}` : primary.label }}
-                    data-action-id={primary.id}
-                    onClick={primaryAction.onActivate}
-                    onKeyDown={primaryAction.onActivate}
-                  />
-                )}
-                {primary.disabledReason ? <span id={reasonId} className="sr-only">{primary.disabledReason}</span> : null}
-              </>
+            {glyphs ? <HeaderGlyphBar subject={menu} show={glyphs} returnFocus={returnFocus} /> : null}
+            {!narrowAction && primaryAction && primary ? (
+              primary.kind === "link" ? (
+                <ButtonLink href={primary.href} iconOnly icon={primary.icon} className={styles.headerButton}
+                  aria-label={primary.label} tooltip={{ text: primary.label }} data-action-id={primary.id}
+                  data-workspace-rich-target="true" onClick={primaryAction.onActivate} onKeyDown={primaryAction.onActivate} />
+              ) : (
+                <Button iconOnly icon={primary.icon} className={styles.headerButton} aria-label={primary.label}
+                  aria-haspopup={primary.hasPopup} tooltip={{ text: primary.label }} data-action-id={primary.id}
+                  onClick={primaryAction.onActivate} onKeyDown={primaryAction.onActivate} />
+              )
             ) : null}
-            {narrow && resourceActions?.kind === "Media" ? (
-              <MediaHeaderMenu subject={resourceActions} title={header.title} subjectKey={identityId}
-                sections={sections} resourceRef={resourceRef} actionFocus={actionFocus}
-                triggerRef={setMore} triggerAttributes={{ "data-pane-chrome-focus": "true" }}
-                renderTrigger={props => <OverflowMenuButton {...props} className={styles.mobileOverflow} />} />
-            ) : resourceActions?.kind === "Feed" && resourceRef === undefined ? (
-              <FeedMenu subject={resourceActions.subject} metadataSubject={podcastMetadata} actionFocus={actionFocus}
-                subjectKey={identityId} placement={mobile ? undefined : "below"} align={mobile ? undefined : "end"}
-                sections={sections} omitResourceActions={narrow ? [...seen] : undefined}
-                triggerRef={setMore} triggerAttributes={mobile ? { "data-pane-chrome-focus": "true" } : undefined}
-                renderTrigger={props => <OverflowMenuButton {...props} className={mobile ? styles.mobileOverflow : undefined} />} />
-            ) : projectedPaneActions.length > 0 || viewActions.length > 0 || resourceRef !== undefined ? (
-              <ContextualActionMenu navigation={null} title={header.title} subjectKey={identityId}
-                label={`more actions for ${header.title}`} placement={mobile ? undefined : "below"} align={mobile ? undefined : "end"}
-                sections={sections}
-                resourceRef={resourceRef} actionFocus={actionFocus} omitResourceActions={narrow ? [...seen] : undefined} triggerRef={setMore}
-                triggerAttributes={mobile ? { "data-pane-chrome-focus": "true" } : undefined}
-                renderTrigger={props => <OverflowMenuButton {...props} className={mobile ? styles.mobileOverflow : undefined} />} />
-            ) : null}
-            {companion && companionState ? (
+            <HeaderMenuButton subject={headerMenu}
+              triggerRef={setMore} returnFocus={returnFocus} chromeFocus={mobile || undefined}
+              className={mobile ? styles.mobileOverflow : undefined} />
+            {companion ? (
               <Button
                 iconOnly
                 icon={companion.icon}
                 className={styles.headerButton}
-                disabled={companion.disabled}
-                aria-label={companion.label}
-                aria-expanded={companionState.barExpanded}
-                aria-controls={companionState.barControls}
-                tooltip={{ text: companionState.menuLabel }}
-                data-action-id={companion.id}
+                aria-label="Inspector"
+                aria-expanded={companion.expanded}
+                aria-controls={companion.controls}
+                tooltip={{ text: companion.label }}
+                data-action-id="resource-inspector-companion"
                 onClick={(event) => {
                   event.stopPropagation();
-                  companion.onSelect({ triggerEl: event.currentTarget, openIntent: "default" });
+                  companion.toggle(event.currentTarget);
                 }}
               />
             ) : null}
@@ -317,22 +241,4 @@ export default function SurfaceHeader({
       </div>
     </>
   );
-}
-
-/** The narrow menu invokes the same media capabilities as the hidden shortcuts. */
-function MediaHeaderMenu({ subject, actionFocus, sections, ...props }: Omit<ComponentProps<typeof ContextualActionMenu>, "actionFocus" | "navigation"> & {
-  subject: Extract<ResourceActionSubject, { kind: "Media" }>;
-  actionFocus: { trigger: HTMLElement | null; returnFocus: () => HTMLElement | null; afterRemoval: () => HTMLElement | null };
-}) {
-  const shortcuts = useMediaActions(subject.subject, subject.knownDescriptor);
-  const present = new Set(sections.flatMap(section => section.actions.map(action => action.id)));
-  const actions: ActionDescriptor[] = shortcuts.filter(action => !present.has(action.id)).map(action => ({
-    kind: "command", id: action.id, label: action.menuLabel, icon: action.icon,
-    disabled: action.disabled, disabledReason: action.disabledReason ?? undefined, waiting: action.waiting || undefined, busy: action.busy, hasPopup: action.hasPopup ?? undefined,
-    restoreFocusOnClose: action.hasPopup === null,
-    onSelect: ({ triggerEl }) => action.invoke({ ...actionFocus, trigger: triggerEl }),
-  }));
-  return <ContextualActionMenu navigation={null} {...props} actionFocus={actionFocus}
-    omitResourceActions={[...present, ...shortcuts.map(action => action.id)]}
-    sections={sections.map(section => section.id === "View" ? { ...section, actions: [...section.actions, ...actions] } : section)} />;
 }

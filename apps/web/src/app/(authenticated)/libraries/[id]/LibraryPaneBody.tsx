@@ -27,7 +27,7 @@ import { type CatalogIndex, catalogEntries, catalogLibrary } from "@/lib/catalog
 import { LIVE_SOURCE, type ReadSource } from "@/lib/catalog/types";
 import { remoteReady } from "@/lib/native/admission";
 import { type LibraryFeedIndex } from "@/lib/feeds/api";
-import { feedBrowseAction } from "@/lib/feeds/navigation";
+import { feedDirectories } from "@/lib/feeds/navigation";
 import { ApiError } from "@/lib/api/client";
 import { publishChange } from "@/lib/api/changes";
 import { useServerValue, type Visit, type ServerValue } from "@/lib/api/serverState";
@@ -63,7 +63,9 @@ import {
   useMediaSummaries,
 } from "@/lib/media/MediaSummaryProvider";
 import { requestNexusOpen } from "@/lib/nexus/events";
-import { usePaneChrome, type PanePrimaryAction, type PaneRefreshExecute } from "@/lib/panes/paneChrome";
+import { verbDefinition } from "@/lib/menus/catalog";
+import type { HereRow, LibraryThing } from "@/lib/menus/subject";
+import { usePaneChrome, type PaneRefreshExecute } from "@/lib/panes/paneChrome";
 import type { PaneHeaderMeta } from "@/lib/panes/paneHeaderModel";
 import { matchesPaneFilterQuery, usePaneFilterRows } from "@/lib/panes/paneFilterRows";
 import {
@@ -76,11 +78,12 @@ import {
 } from "@/lib/panes/paneRuntime";
 import { feedRefresh } from "@/lib/feeds/paneState";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
-import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
+import { directLinkSource } from "@/lib/resourceGraph/links";
 import {
   definePaneVisitDataKey,
   usePaneReturnReady,
 } from "@/lib/workspace/paneReturnMemento";
+import { useUsablePaint } from "@/lib/workspace/useUsablePaint";
 
 const ENTRIES = definePaneVisitDataKey<Visit<Awaited<ReturnType<typeof libraryEntriesIndex>>>>("Library.Entries");
 const IDENTITY = definePaneVisitDataKey<Visit<Library>>("Library.Identity");
@@ -179,6 +182,12 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
   }, [publication, publicationKey]);
   const missing = detail.status !== "loading" && detail.error?.status === 404;
   const library = !missing && detail.status === "ready" ? detail.data : null;
+  const canShowLibrary = admitted && detail.status === "ready" && detail.error?.status !== 403;
+  useUsablePaint(active && canShowLibrary && library !== null && list.status === "ready");
+  const thing = useMemo<LibraryThing | null>(() => canShowLibrary && library !== null ? { kind: "Library", library } : null,
+    [canShowLibrary, library]);
+  const { revalidate } = detail;
+  const reread = useCallback(() => revalidate({ passive: true }), [revalidate]);
   const source = list.status === "ready" ? list.source : detail.status === "ready" ? detail.source : LIVE_SOURCE;
   const live = source.kind === "live";
   const name = library === null ? "" : libraryDisplayName(library);
@@ -248,12 +257,12 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
   );
   useResourceInspector({
     scheme: "library",
-    handle: admitted && library && detail.status === "ready" && detail.error?.status !== 403 ? id : null,
+    handle: thing === null ? null : id,
     bodies: {
       members: members.shown ? <LibraryMembers state={members.shown} /> : undefined,
       linkedItems: useMemo(
-        () => <ConnectionsSurface resourceRef={{ scheme: "library", id }} resourceLabel={name || null} />,
-        [id, name],
+        () => thing === null ? null : <ConnectionsSurface resourceLabel={name || null} owner={{ kind: "Server", thing, revalidate: reread }} />,
+        [name, thing, reread],
       ),
     },
   });
@@ -276,24 +285,21 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
     },
     [id, refetchEntries, refreshSuggestionFeed],
   );
-  const importHere: PanePrimaryAction | undefined = live && remoteReady() && library?.can_add_content
-    ? {
-      kind: "command",
-      id: "ViewAction.Library.Import",
-      label: "Import here",
-      icon: <Icon.Upload aria-hidden="true" />,
-      restoreFocusOnClose: false,
-      onSelect: ({ triggerEl }) =>
-        requestNexusOpen({ kind: "Import", into: library.is_default ? [] : [{ id, name: library.name }] }, triggerEl),
-    }
-    : undefined;
+  const importHere = live && remoteReady() && thing?.library.can_add_content
+    ? (opener: HTMLElement | null) => requestNexusOpen({ kind: "Import", into: thing.library.is_default ? [] : [{ id, name: thing.library.name }] }, opener)
+    : null;
   const emptyState = emptyEntries({ view, isAll, change });
   const emptyLine = text ? { fact: "no entries match this filter." } : emptyState.line;
   const readFeedback = useIndexReadFeedback({ value: list, requestedKey: descriptor.key, active: active && admitted, waiting: admitted && list.status === "loading", outcome: ordered.length > 0 ? null : emptyLine.fact });
-  const menuActions: ActionDescriptor[] = [...(importHere ? [importHere] : []), feedBrowseAction("podcast"), feedBrowseAction("article")];
+  const here: HereRow[] = admitted ? Object.values(feedDirectories).map(({ verb, href }) => ({
+    kind: "Available", verb, run: () => { router.push(href); },
+  })) : [];
+  if (importHere) here.unshift({ kind: "Available", verb: "ImportHere", run: ({ opener }) => importHere(opener) });
   usePaneChrome({
     displayTitle: library === null ? undefined : name,
-    primaryAction: admitted ? importHere : undefined,
+    primaryAction: importHere === null ? undefined : { kind: "command", id: "ViewAction.Library.Import",
+      label: verbDefinition("ImportHere").word, icon: <Icon.Upload aria-hidden="true" />,
+      onSelect: ({ triggerEl }) => importHere(triggerEl), narrow: { kind: "UseMenu" } },
     views: !admitted || library === null ? undefined : {
       label: "library view", value: projection ?? "", items: views,
       onSelect: value => change({ projection: value || null }),
@@ -301,7 +307,7 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
     query: !admitted || library === null ? undefined : { kind: "Collation", collation: {
       words: { label: "filter entries", value: filterRows.query, applied: filterRows.query,
         onChange: filterRows.onQueryChange, onClear: filterRows.clearQuery, standing: false, onSubmit: null,
-        rows: { status: filterRows.rowStatus, announce: list.status === "ready" && failure === null }, notice: null, verbs: [] },
+        rows: { status: filterRows.rowStatus, announce: list.status === "ready" && failure === null }, notice: null },
       dimensions: [{ kind: "One", id: "entry_type", label: "type", rest: "all types", restCount: list.status === "ready" ? shown.filter(entry => matchesPaneFilterQuery(text, fields(entry))).length : undefined, value: type,
         options: ENTRY_TYPES.map(option => ({ ...option,
           sign: mediaKindGlyph(option.value),
@@ -322,7 +328,8 @@ function LibraryPane({ id, view }: { readonly id: string; readonly view: NonNull
       ? { kind: "Refreshable", sourceKey: `Library:${id}?${query}`, execute }
       : undefined,
     resourceRef: admitted ? canonicalResourceRef({ scheme: "library", id }) : undefined,
-    menuActions: admitted ? menuActions : [],
+    headerMenu: { thing: thing ?? { kind: "Ref" }, here, link: thing === null ? null : directLinkSource(`library:${id}`, name),
+      revalidate: reread },
     header: { kind: "Section", meta: headerMeta },
   });
 

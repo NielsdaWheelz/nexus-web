@@ -92,12 +92,18 @@ export default function Tooltip({
   }, [clearTimer]);
   useLayoutEffect(() => { if (disabled) close(); }, [disabled, close]);
   useEffect(() => clearTimer, [clearTimer]);
-  const leave = () => {
+  const leave = useCallback(() => {
     local.pointerTarget = null;
     clearTimer();
     setState(current => current.phase === "Pending" ? { phase: null, visible: false } : current);
     if (state.phase === "Visible" && !local.keyboardFocus) local.timer = window.setTimeout(close, CLOSE_DELAY_MS);
-  };
+  }, [clearTimer, close, local, state.phase]);
+  const trackHover = useCallback((caption: HTMLElement, hit: HTMLElement | null) => {
+    if (hit) {
+      local.pointerTarget = hit;
+      clearTimer();
+    } else if (local.pointerTarget === caption) leave();
+  }, [clearTimer, leave, local]);
   return <>
     {renderTrigger({
       ref: setTrigger,
@@ -125,51 +131,67 @@ export default function Tooltip({
       onClickCapture: close,
     })}
     {state.phase !== null ? <TooltipSurface
-      id={id} text={text} placement={placement} phase={state.phase} trigger={local.trigger} close={close} leave={leave}
-      onPointerEnter={event => {
-        if (event.pointerType === "touch") return;
-        local.pointerTarget = event.currentTarget; clearTimer();
-      }}
+      id={id} text={text} placement={placement} phase={state.phase} trigger={local.trigger} close={close} trackHover={trackHover}
       report={visible => setState(current => current.visible === visible ? current : { ...current, visible })}
     /> : null}
   </>;
 }
 
 /** Only a pending/visible caption owns overlay subscriptions and positioning. */
-function TooltipSurface({ id, text, placement, phase, trigger, close, leave, onPointerEnter, report }: {
+function TooltipSurface({ id, text, placement, phase, trigger, close, trackHover, report }: {
   readonly id: string;
   readonly text: string;
   readonly placement: "below" | "right";
   readonly phase: "Pending" | "Visible";
   readonly trigger: { current: Trigger | null };
   readonly close: () => void;
-  readonly leave: () => void;
-  readonly onPointerEnter: PointerEventHandler<HTMLDivElement>;
+  readonly trackHover: (caption: HTMLElement, hit: HTMLElement | null) => void;
   readonly report: (visible: boolean) => void;
 }) {
+  const eligible = () => phase === "Visible" && trigger.current?.getAttribute("aria-expanded") !== "true";
+  const shown = eligible();
   const position = useAnchoredPosition<HTMLDivElement>(trigger, {
-    enabled: phase === "Visible", placement, align: placement === "right" ? "center" : "end", gap: 0, flip: placement === "below",
+    enabled: shown, placement, align: placement === "right" ? "center" : "end", gap: 0, flip: placement === "below",
   });
   const { topmost } = useOverlay(true, {
     kind: "tooltip", trigger: () => trigger.current,
-    eligible: () => phase === "Visible", inside: () => [trigger.current, position.ref.current], onDismiss: close,
+    eligible, inside: () => [trigger.current], onDismiss: close,
   });
   const container = useOverlayContainer();
-  const visible = phase === "Visible" && topmost && container !== null;
-  useLayoutEffect(() => { if (!topmost) close(); }, [topmost, close]);
+  const visible = shown && topmost && container !== null;
+  useLayoutEffect(() => { if (!topmost || (phase === "Visible" && !shown)) close(); }, [topmost, phase, shown, close]);
   useLayoutEffect(() => { report(visible); });
   useLayoutEffect(() => {
     if (!visible) return;
     shownClose?.(); shownClose = close;
-    return () => { if (shownClose === close) shownClose = null; };
-  }, [visible, close]);
+    const caption = position.ref.current!;
+    const lifetime = new AbortController();
+    const options = { signal: lifetime.signal };
+    // Track hover through the caption, including its padded gap. The browser keeps the actual hit.
+    window.addEventListener("pointermove", event => {
+      if (event.pointerType === "touch") return;
+      const opener = trigger.current;
+      if (event.target instanceof Node && opener?.contains(event.target)) {
+        trackHover(caption, opener);
+        return;
+      }
+      const { top, right, bottom, left } = caption.getBoundingClientRect();
+      const { clientX, clientY } = event;
+      trackHover(caption, clientX >= left && clientX < right && clientY >= top && clientY < bottom ? caption : null);
+    }, { ...options, capture: true, passive: true });
+    document.documentElement.addEventListener("pointerleave", event => {
+      if (event.pointerType !== "touch") trackHover(caption, null);
+    }, options);
+    return () => {
+      lifetime.abort();
+      if (shownClose === close) shownClose = null;
+    };
+  }, [visible, close, position.ref, trackHover, trigger]);
   useEffect(() => {
     window.addEventListener("blur", close);
     return () => window.removeEventListener("blur", close);
   }, [close]);
   return visible && container ? createPortal(<div
     ref={position.ref} className={styles.surface} data-passive-tooltip="true" data-side={position.side} style={position.style}
-    onPointerEnter={onPointerEnter} onPointerLeave={leave}
-    onMouseDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
   ><div id={id} role="tooltip" className={styles.caption}>{text}</div></div>, container) : null;
 }

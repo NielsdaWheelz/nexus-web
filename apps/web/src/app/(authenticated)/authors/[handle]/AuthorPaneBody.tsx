@@ -48,6 +48,7 @@ import {
   usePaneFilterRows,
 } from "@/lib/panes/paneFilterRows";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
+import { directLinkSource } from "@/lib/resourceGraph/links";
 import { assumeCanonicalResourceRef } from "@/lib/sharing/targets";
 import {
   definePaneVisitDataKey,
@@ -86,8 +87,7 @@ function presentWork(work: ContributorWork): CollectionRowView {
       ...row,
       id: work.href,
       primary: { ...row.primary, href: browsePreviewHref(work.target) },
-      resourceActions: {
-        kind: "Media",
+      media: {
         subject: {
           kind: "External",
           target: work.target,
@@ -95,7 +95,6 @@ function presentWork(work: ContributorWork): CollectionRowView {
           title: work.title,
           contributors: work.contributors,
         },
-        knownDescriptor: null,
       },
       contributors: selectMediaAuthors(work.contributors),
       context: null,
@@ -161,7 +160,7 @@ function AuthorPane({ handle }: { readonly handle: string }) {
     (text: string) =>
       rows.filter((row) => {
         // Stored media keep queue capture's filter contract; external works match authors.
-        const subject = row.resourceActions?.kind === "Media" ? row.resourceActions.subject : null;
+        const subject = row.media?.subject;
         return matchesPaneFilterQuery(
           text,
           subject?.kind === "Stored"
@@ -220,30 +219,32 @@ function AuthorPane({ handle }: { readonly handle: string }) {
     kind: "Collation" as const, collation: {
       words: { label: "filter works", value: filterRows.query, applied: filterRows.query,
         onChange: filterRows.onQueryChange, onClear: clearQuery, standing: false, onSubmit: null,
-        rows: { status: filterRows.rowStatus, announce: works.status === "ready" && worksFailure === null }, notice: null, verbs: [] },
+        rows: { status: filterRows.rowStatus, announce: works.status === "ready" && worksFailure === null }, notice: null },
       dimensions: [], order,
       reset: order.value !== null ? resetView : null,
     },
   };
 
-  const ref =
-    detail.status === "ready"
-      ? parseResourceRef(detail.data.action_ref)
-      : null;
+  const contributor = detail.status === "ready" && detail.error?.status !== 403 && detail.error?.status !== 404 ? detail.data : null;
+  const ref = contributor ? parseResourceRef(contributor.action_ref) : null;
   const contributorId = ref?.scheme === "contributor" ? ref.id : null;
-  const contributorName = detail.status === "ready" ? detail.data.display_name : null;
+  const contributorName = contributor?.display_name ?? null;
+  const contributorThing = useMemo(() => contributorId === null ? null : { kind: "Contributor" as const, id: contributorId }, [contributorId]);
+  const { revalidate: revalidateDetail } = detail;
+  const reread = useCallback(() => revalidateDetail({ passive: true }), [revalidateDetail]);
   const linkedItems = useMemo(
     () =>
-      contributorId !== null ? (
+      contributorThing !== null ? (
         <ConnectionsSurface
-          resourceRef={{ scheme: "contributor", id: contributorId }} resourceLabel={contributorName}
+          resourceLabel={contributorName}
+          owner={{ kind: "Server", thing: contributorThing, revalidate: reread }}
         />
       ) : null,
-    [contributorId, contributorName],
+    [contributorThing, contributorName, reread],
   );
   useResourceInspector({
     scheme: "contributor",
-    handle: detail.status === "ready" && detail.error?.status !== 403 && detail.error?.status !== 404 ? detail.data.handle : null,
+    handle: contributor?.handle ?? null,
     bodies: { linkedItems },
   });
   const { refetch: refetchDetail } = detail;
@@ -258,12 +259,12 @@ function AuthorPane({ handle }: { readonly handle: string }) {
     }
     return null;
   }, [refetchDetail, refetchWorks]);
+  const resourceRef = contributor && contributorThing ? assumeCanonicalResourceRef(contributor.action_ref) : undefined;
   usePaneChrome({
     query: queryControls,
-    resourceRef:
-      detail.status === "ready"
-        ? assumeCanonicalResourceRef(detail.data.action_ref)
-        : undefined,
+    resourceRef,
+    headerMenu: { thing: contributorThing ?? { kind: "Ref" },
+      link: directLinkSource(resourceRef ?? null, contributorName ?? "author"), here: [], revalidate: reread },
     refresh: {
       kind: "Refreshable",
       sourceKey: `Author.Works:${handle}`,

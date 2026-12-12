@@ -25,11 +25,6 @@ const BROWSER_OWNED_PATH =
 
 export type TargetLinkActivationResult =
   | "unhandled" | "consumed" | "handled-default" | "handled-new-pane";
-export type AppNavActivationResult =
-  | "unhandled"
-  | "consumed"
-  | "handled-source-focus"
-  | "handled-destination-focus";
 export interface TargetLinkActivationRuntime {
   activateTarget(input: {
     target: WorkspaceTarget;
@@ -37,6 +32,11 @@ export interface TargetLinkActivationRuntime {
     entry?: WorkspacePaneEntry;
     discardOwnerIds?: readonly string[];
   }): WorkspaceTargetActivationResult | null | undefined;
+}
+
+export function workspaceTargetHref(href: string | null): string | null {
+  const route = href && !href.startsWith("#") ? normalizeWorkspaceHref(href) : null;
+  return route !== null && !BROWSER_OWNED_PATH.test(route) ? route : null;
 }
 
 export function activateTargetLink(input: {
@@ -49,11 +49,8 @@ export function activateTargetLink(input: {
   onDefault?: () => WorkspaceTargetActivationResult | null | void;
 }): TargetLinkActivationResult {
   const { event, runtime } = input;
-  const href =
-    input.target && !input.target.href.startsWith("#")
-      ? normalizeWorkspaceHref(input.target.href)
-      : null;
-  if (!runtime || !href || BROWSER_OWNED_PATH.test(href)) {
+  const href = workspaceTargetHref(input.target?.href ?? null);
+  if (!runtime || !href) {
     return "unhandled";
   }
   const activation = workspaceTargetActivationIntent(event);

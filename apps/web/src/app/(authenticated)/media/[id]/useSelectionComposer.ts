@@ -137,13 +137,11 @@ export function useSelectionComposer(input: {
     const moved = (event: Event) => {
       const opened = current.current;
       if (!opened) return;
-      if (event.type === "pointerdown" && event.target instanceof Element && event.target.closest("[data-passive-tooltip]")) return;
       if (event.type === "focusin" || event.type === "blur") attention.current++;
       const inside = event.target instanceof Element && event.target.closest("[data-selection-composer]") !== null;
       if (opened.focus || opened.ownsFocus !== inside) show({ ...opened, focus: false, ownsFocus: inside });
     };
     const attended = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest("[data-passive-tooltip]")) return;
       if (isNavigationAttention(event)) attention.current++;
     };
     for (const event of NAVIGATION_ATTENTION_EVENTS) window.addEventListener(event, attended, { capture: true, passive: true });
@@ -587,6 +585,12 @@ export function useSelectionComposer(input: {
   return {
     protectFirstNote,
     draft, opening, copyQuote, copyUnavailable, prepareInteraction, selectionBlocked,
+    passageStillShown(openingId: string, observed: Pick<ComposerDraft, "id" | "highlightId" | "passage">) {
+      const entry = get(observed.id);
+      return activeRef.current && current.current?.id === openingId && entry !== null
+        && entry.highlightId === observed.highlightId && samePassage(entry.passage, observed.passage)
+        && entry.passage.quote === observed.passage.quote;
+    },
     release,
     cardAvailable: cardHistory !== null,
     canAsk: input.canQuote,

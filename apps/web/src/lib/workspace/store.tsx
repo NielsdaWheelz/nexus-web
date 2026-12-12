@@ -97,8 +97,6 @@ interface Data {
   readonly slots: ReadonlyMap<string, number>;
   /** Session-local: leaving a foreground source permanently revokes its async opening. */
   readonly foregroundGeneration: number;
-  /** Menu lifetimes follow real navigation, including query and fragment changes. */
-  readonly navigationKeys: { shell: number; panes: ReadonlyMap<string, number> };
   readonly columnWidthPx: number;
   recentlyClosedPanes: readonly ClosedPane[];
   pendingPaneEntryDeliveryByPaneId: ReadonlyMap<string, PaneEntryDelivery>;
@@ -221,7 +219,6 @@ function createWorkspaceStore(
     shown: shown(initial, lastUsed, null),
     slots: new Map(),
     foregroundGeneration: 0,
-    navigationKeys: { shell: 0, panes: new Map(initial.panes.map(pane => [pane.id, 0])) },
     columnWidthPx,
     recentlyClosedPanes: [],
     pendingPaneFocus: null,
@@ -340,18 +337,6 @@ function createWorkspaceStore(
     }
     const foregroundGeneration = data.foregroundGeneration +
       (!materializedPage && foregroundKey(data.state) !== foregroundKey(next) ? 1 : 0);
-    let navigationKeys = data.navigationKeys;
-    if (!materializedPage && next !== data.state) {
-      const panes = new Map<string, number>();
-      for (const pane of next.panes) {
-        const previous = find(pane.id)?.current_visit;
-        const changed = previous && (previous.id !== pane.current_visit.id || previous.href !== pane.current_visit.href);
-        panes.set(pane.id, (navigationKeys.panes.get(pane.id) ?? 0) + (changed ? 1 : 0));
-      }
-      const oldHref = find(data.state.active_primary_pane_id)!.current_visit.href;
-      const newHref = next.panes.find(pane => pane.id === next.active_primary_pane_id)!.current_visit.href;
-      navigationKeys = { shell: navigationKeys.shell + (oldHref !== newHref ? 1 : 0), panes };
-    }
     let focus = patch.pendingPaneFocus === undefined ? data.pendingPaneFocus : patch.pendingPaneFocus;
     if (focus && (visitOf.get(focus.paneId) !== focus.visitId || next.active_primary_pane_id !== focus.paneId ||
       (patch.pendingPaneFocus === undefined && foregroundGeneration !== data.foregroundGeneration))) focus = null;
@@ -369,7 +354,6 @@ function createWorkspaceStore(
       state: next,
       lastUsed: next === data.state ? data.lastUsed : used(next, data.lastUsed),
       foregroundGeneration,
-      navigationKeys,
       pendingPaneEntryDeliveryByPaneId: deliveries,
       pendingPaneFocus: focus,
     });

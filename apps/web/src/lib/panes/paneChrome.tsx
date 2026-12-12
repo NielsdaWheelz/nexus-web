@@ -22,15 +22,14 @@ import type { OutlineCommand, OutlineCommandState } from "@/lib/notes/editorType
 import type { FindSession } from "@/lib/find/useFind";
 import { FIND_QUERY_LIMIT } from "@/lib/find/find";
 import type { PaneHeaderPublication } from "@/lib/panes/paneHeaderModel";
+import type { HereControl, MenuHead, Subject } from "@/lib/menus/subject";
 import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import type {
   WorkspaceSecondaryGroupId,
   WorkspaceSecondarySurfaceIdOf,
 } from "@/lib/panes/paneSecondaryModel";
 import type { CanonicalResourceRef } from "@/lib/sharing/types";
-import type { MetadataSubject } from "@/lib/actions/subjects";
-import type { ResourceActionSubject } from "@/lib/actions/inlineActions";
-import type { ActionDescriptor, MenuOption } from "@/lib/ui/actionDescriptor";
+import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
 import { isNavigationAttention, NAVIGATION_ATTENTION_EVENTS } from "@/lib/ui/eventTarget";
 import type {OutlineHistory} from "@/lib/notes/structure";
 import {useWorkHistoryKeys} from "@/lib/notes/useWorkHistoryKeys";
@@ -79,18 +78,18 @@ export type PaneRefresh =
     };
 
 /** The Inspector header action; the shell derives it from a published Companion. */
-export type PaneCompanionAction = Extract<
-  ActionDescriptor,
-  { readonly kind: "command" }
-> & {
-  readonly id: "resource-inspector-companion";
-  readonly icon: ReactElement;
-};
+export type PaneCompanionAction = Readonly<{
+  label: string;
+  icon: ReactElement;
+  expanded: boolean;
+  controls: string | undefined;
+  toggle(opener: HTMLElement): void;
+}>;
 
-export type PanePrimaryAction = Extract<
-  ActionDescriptor,
-  { readonly kind: "link" | "command" }
-> & { readonly icon: ReactElement; readonly keepOnNarrowHeader?: true };
+export type PanePrimaryAction = ActionDescriptor & {
+  readonly narrow?: { readonly kind: "UseMenu" }
+    | { readonly kind: "AddRows"; readonly rows: readonly HereControl[] };
+};
 
 export interface PaneViews {
   readonly label: string;
@@ -99,11 +98,8 @@ export interface PaneViews {
   readonly onSelect: (value: string) => void;
 }
 
-export interface PaneDrawing {
-  readonly value: string;
-  readonly choices: readonly { readonly value: string; readonly label: string; readonly icon: ReactElement }[];
-  readonly onChange: (value: string) => void;
-}
+/** The pane body owns the displayed noun and its passive read. The shell supplies its title and controls. */
+export type PaneMenu = Omit<Subject, "head" | "open"> & Partial<Pick<Subject, "open"> & Pick<MenuHead, "title" | "cover">>;
 
 export interface PaneChrome {
   /** Source menus borrow their actual mounted writing history. */
@@ -116,15 +112,12 @@ export interface PaneChrome {
   readonly views?: PaneViews;
   /** The phone's outlet after the view row and above the query controls. */
   readonly head?: { readonly label: string; readonly content: ReactNode };
-  readonly drawing?: PaneDrawing;
   readonly primaryAction?: PanePrimaryAction;
-  readonly resourceActions?: ResourceActionSubject;
-  readonly podcastMetadata?: Extract<MetadataSubject, { kind: "DiscoveryPodcast" | "DiscoveryPodcastPreview" }>;
   readonly query?: PaneQuery;
   /** The pane's resource; its canonical actions end the More menu. */
   readonly resourceRef?: CanonicalResourceRef;
-  readonly menuActions?: readonly MenuOption[];
   readonly refresh?: PaneRefresh;
+  readonly headerMenu?: PaneMenu;
 }
 
 /**
@@ -321,13 +314,6 @@ export function usePaneChromeState(store: PaneChromeStore): PaneChromeState {
 }
 
 const noSubscription = () => () => {};
-
-/** The enclosing pane's published `resourceRef`; null outside a pane or before its body publishes one. */
-export function usePaneSubject(): CanonicalResourceRef | null {
-  const store = useContext(PaneChromeContext);
-  const read = () => store?.get().chrome?.resourceRef ?? null;
-  return useSyncExternalStore(store?.subscribe ?? noSubscription, read, read);
-}
 
 export function usePaneWorkHistory(): OutlineHistory | null {
   const store = useContext(PaneChromeContext);

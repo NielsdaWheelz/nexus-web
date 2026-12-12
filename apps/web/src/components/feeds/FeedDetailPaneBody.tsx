@@ -10,10 +10,7 @@ import { PlaybackSourceContext, captureSavedView, capturePlaybackSource } from "
 import CollectionView from "@/components/collections/CollectionView";
 import { useIndexReadFeedback } from "@/components/collections/useCollectionReadFeedback";
 import IndexedMediaRow from "@/components/collections/IndexedMediaRow";
-import { libraryDisplayName } from "@/lib/collections/presenters/library";
-import type { FeedActionSubject } from "@/lib/actions/inlineActions";
-import { projectCollectionConsumptionAction, projectPodcastTranscriptAction, projectFeedLibraryRemovalAction } from "@/lib/actions/project";
-import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
+import { admissionReason, BLOCKED_COPY } from "@/lib/actions/command";
 import ConnectionsSurface from "@/components/connections/ConnectionsSurface";
 import { useOutcome } from "@/components/feedback/Feedback";
 import { Fact, Failed } from "@/components/feedback/Fact";
@@ -27,6 +24,7 @@ import { viewHref } from "@/lib/collections/view";
 import type { PaneCollation } from "@/lib/panes/collation";
 import PaneSurface from "@/components/ui/PaneSurface";
 import PaneSection from "@/components/ui/PaneSection";
+import { remoteArtwork } from "@/components/ui/Artwork";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
 import { useResourceInspector } from "@/components/resource-inspector/useResourceInspector";
 import { shouldPollTranscriptProvisioning } from "@/lib/media/transcriptView";
@@ -55,6 +53,8 @@ import { useFeedEntriesRead } from "@/lib/panes/indexPaneEntry";
 import { LIVE_SOURCE } from "@/lib/catalog/types";
 import { feedRefresh } from "@/lib/feeds/paneState";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
+import { directLinkSource } from "@/lib/resourceGraph/links";
+import type { FeedThing, HereReview, HereRow } from "@/lib/menus/subject";
 import { useIntervalPoll } from "@/lib/useIntervalPoll";
 import { PASSIVE_OBSERVATION_MS, WORK_OBSERVATION_MS } from "@/lib/api/observationPolicy";
 import { useObservationDemand } from "@/lib/api/useObservationDemand";
@@ -68,14 +68,19 @@ import {
 const CHECKED = definePaneVisitDataKey<boolean>("FeedDetail.SourceCheck");
 const DETAILS = definePaneVisitDataKey<boolean>("FeedDetail.Details");
 const EPISODES = definePaneVisitDataKey<Visit<Awaited<ReturnType<typeof listFeedEntries>>>>("FeedDetail.Entries");
+const episodeStates = { all: "all", unread: "unplayed", in_progress: "in_progress", finished: "played" } as const;
+const markView = {
+  podcast: { finished: "MarkViewPlayed", unread: "MarkViewUnplayed" },
+  article: { finished: "MarkViewFinished", unread: "MarkViewUnread" },
+} as const;
 export default function FeedDetailPaneBody({ kind }: { readonly kind: "podcast" | "article" }) {
   const feedId = usePaneParam(kind === "podcast" ? "podcastId" : "feedId");
   const runtime = usePaneRuntime();
   if (feedId === null || runtime === null) throw new Error("source detail route requires its identity");
-  return <FeedDetailPane key={`${runtime.visitId}:${feedId}`} feedId={feedId} kind={kind} paneId={runtime.paneId} />;
+  return <FeedDetailPane key={`${runtime.visitId}:${feedId}`} feedId={feedId} kind={kind} />;
 }
 
-function FeedDetailPane({ feedId, kind, paneId }: { readonly feedId: string; readonly kind: "podcast" | "article"; readonly paneId: string }) {
+function FeedDetailPane({ feedId, kind }: { readonly feedId: string; readonly kind: "podcast" | "article" }) {
   const noun = kind === "podcast" ? "episodes" : "articles";
   const singular = kind === "podcast" ? "episode" : "article";
   const scheme = kind === "podcast" ? "podcast" : "feed";
@@ -90,7 +95,7 @@ function FeedDetailPane({ feedId, kind, paneId }: { readonly feedId: string; rea
   const savedDetails = usePaneVisitData(DETAILS, () => capturedDetails.current);
   const [expanded, setExpanded] = useState(savedDetails ?? false);
   capturedDetails.current = expanded;
-  const { ctx, run } = useActionRuntime();
+  const { ctx } = useActionRuntime();
   const state = params.get("state") ?? "all";
   const sort = params.get("sort") ?? "newest";
   const orderKnown = ["newest", "oldest", ...(kind === "podcast" ? ["duration_asc", "duration_desc"] : [])].includes(sort);
@@ -188,7 +193,7 @@ function FeedDetailPane({ feedId, kind, paneId }: { readonly feedId: string; rea
     words: {
       label: `filter ${noun}`, value: filterRows.query, applied: filterRows.query,
       onChange: filterRows.onQueryChange, onClear: filterRows.clearQuery,
-      standing: false, onSubmit: null, notice: null, verbs: [],
+      standing: false, onSubmit: null, notice: null,
       rows: { status: filterRows.rowStatus, announce: episodes.status === "ready" && episodeFailure === null },
     },
     dimensions: [],
@@ -212,13 +217,14 @@ function FeedDetailPane({ feedId, kind, paneId }: { readonly feedId: string; rea
     () => feedRefresh({ kind: "Feed", feed_id: feedId }, kind),
     [feedId, kind],
   );
-  const feedTitle = ready?.data.feed.title ?? null;
-  const connections = useMemo(
-    () => (
-      <ConnectionsSurface resourceRef={{ scheme, id: feedId }} resourceLabel={feedTitle} />
-    ),
-    [feedId, scheme, feedTitle],
-  );
+  const record = ready?.data;
+  const thing = useMemo<FeedThing | null>(() => record === undefined ? null
+    : { kind: "Feed", feed: { ...record.feed, verbs: record.verbs } }, [record]);
+  const { revalidate: revalidateFeed } = raw;
+  const revalidate = useCallback(() => revalidateFeed({ passive: true }), [revalidateFeed]);
+  const connections = useMemo(() => thing === null ? null :
+    <ConnectionsSurface resourceLabel={thing.feed.title} owner={{ kind: "Server", thing, revalidate }} />,
+  [thing, revalidate]);
   useResourceInspector({
     scheme,
     handle: ready !== null && headError?.status !== 404 && headError?.status !== 403 ? feedId : null,
@@ -227,30 +233,38 @@ function FeedDetailPane({ feedId, kind, paneId }: { readonly feedId: string; rea
   const text = filterRows.query.trim();
   const known = STATES.find(option => option.value === state)?.value;
   const podcast = ready?.data.feed;
-  const paneFallback = () => findPaneLandmarkFocusTarget(paneId);
   const blocked = !live || !remoteReady() || head.status !== "ready" || head.error !== null || head.refreshing || !head.fresh
     ? "TemporarilyUnavailable" : null;
-  const episodeState = known === "unread" ? "unplayed" : known === "finished" ? "played" : known;
-  const bulkActions = known === undefined || known === "all" || podcast === undefined ? [] : [
-    projectCollectionConsumptionAction({ selection: { kind: "Feed", feed_id: feedId, feed_kind: kind, state: known }, desiredState: "finished", title: podcast.title, blocked, ctx, run, returnFocus: paneFallback }),
-    projectCollectionConsumptionAction({ selection: { kind: "Feed", feed_id: feedId, feed_kind: kind, state: known }, desiredState: "unread", title: podcast.title, blocked, ctx, run, returnFocus: paneFallback }),
-    ...(kind === "podcast" ? [projectPodcastTranscriptAction({ podcastId: feedId, title: podcast.title, state: episodeState!, blocked, ctx, run, returnFocus: paneFallback })] : []),
-  ];
-  const subject: FeedActionSubject | null = !live || !remoteReady() || podcast === undefined ? null : {
-    target: { kind: "Canonical", feed_id: feedId }, feedKind: kind, title: podcast.title,
-    facts: headError !== null
-      ? { kind: "Failed", observedSubscribed: ready?.source.kind === "live" ? following : null, error: headError, retry: head.refetch, retrying: head.status === "failed" ? head.retrying : head.status === "ready" && head.refreshing }
-      : head.status !== "ready" || head.refreshing || !head.fresh
-        ? { kind: "Resolving", observedSubscribed: ready?.source.kind === "live" ? following : null } : { kind: "Ready", resolution: { kind: "Canonical", feed_id: feedId, feed_kind: kind, title: head.data.feed.title, verbs: head.data.verbs } },
-  };
+  const episodeState = known === undefined ? undefined : episodeStates[known];
+  const reason = !ctx.online ? admissionReason() : blocked === null ? undefined : BLOCKED_COPY[blocked];
+  const ref = `${scheme}:${feedId}`;
+  const here: HereRow[] = [];
+  if (known !== undefined && known !== "all" && podcast !== undefined) {
+    const { title } = podcast;
+    const review = (row: HereReview): HereRow => reason === undefined ? row : { kind: "Blocked", verb: row.verb, reason };
+    const command = { kind: "Resource", act: "Review", ref, title } as const;
+    const selection = { kind: "Feed", feed_id: feedId, feed_kind: kind, state: known } as const;
+    here.push(review({ kind: "Review", verb: markView[kind].finished,
+      choice: { ...command, overlay: { kind: "CollectionConsumption", selection, desiredState: "finished", title } } }),
+    review({ kind: "Review", verb: markView[kind].unread,
+      choice: { ...command, overlay: { kind: "CollectionConsumption", selection, desiredState: "unread", title } } }));
+    if (kind === "podcast") here.push(review({ kind: "Review", verb: "TranscribeView",
+      choice: { ...command, overlay: { kind: "TranscribePodcastEpisodes", podcastId: feedId, state: episodeStates[known], title } } }));
+  }
+  const subscription = !live || !remoteReady() ? null
+    : headError !== null ? "Failed"
+    : ready?.source.kind === "live" ? "Available" : "Checking";
   usePaneChrome({
     displayTitle: podcast?.title,
     views: {
       label: kind === "podcast" ? "episode view" : "article view", value: state, items: STATES,
       onSelect: value => replaceView({ state: value === "all" ? null : value }),
     },
-    menuActions: bulkActions,
-    resourceActions: subject === null ? undefined : { kind: "Feed", subject },
+    headerMenu: {
+      thing: thing ?? { kind: "Ref" },
+      cover: remoteArtwork(podcast?.image_url ?? null), here,
+      link: podcast === undefined ? null : directLinkSource(ref, podcast.title), revalidate,
+    },
     refresh:
       live && remoteReady() && head.status === "ready"
         ? {
@@ -292,11 +306,9 @@ function FeedDetailPane({ feedId, kind, paneId }: { readonly feedId: string; rea
           {ready && podcast ? <FeedTitlePage feed={podcast} knownCount={ready.data.entry_counts.known_count} destinations={destinations}
             playbackSettings={ready.data.playback_settings}
             editPlayback={live && remoteReady() ? () => ctx.overlays.open({ kind: "PodcastSettings", podcastId: feedId }) : null}
-            subject={subject}
-            removal={(destination, focus) => !live || destination.is_default ? null : projectFeedLibraryRemovalAction({
-              feedId, feedKind: kind, title: podcast.title, libraryId: destination.library_id, libraryName: libraryDisplayName(destination),
-              canRemove: destination.can_add_content, blocked, ctx, run, focus,
-            })}
+            subscription={subscription}
+            removal={live ? { reason } : null}
+            revalidate={revalidate}
             lines={{
               checks: live && (recurring?.state === "pending" || recurring?.state === "running" || recurring?.error_code !== null && recurring?.error_code !== undefined || recurring?.had_coverage_gaps || recurring?.history.work_in_flight || recurring?.history.had_coverage_gaps || recurring?.history.error_code) ? <>
                 {recurring?.state === "pending" || recurring?.state === "running" ? <div>checking for {noun}…</div> : null}

@@ -1,48 +1,37 @@
-import { PIN_OPERATIONS, type PinSelection, type PinVerb } from "@/lib/offline/pins";
-import type { LecternChoice } from "@/lib/lectern/lectern";
-import { ResourceActionFailure, ResourceActionUnknown } from "@/lib/actions/command";
+import { ResourceActionFailure } from "@/lib/actions/command";
 import type { ActionContext } from "@/lib/actions/ResourceActionsProvider";
 import { settleDeletedResourcePanes } from "@/lib/actions/settleDeletedResource";
-import { apiFetch, isApiError } from "@/lib/api/client";
-import { staleBuild, UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
-import type { ApiJson, Schema } from "@/lib/api/wire";
+import { isApiError } from "@/lib/api/client";
+import { staleBuild } from "@/lib/api/failure";
+import type { Schema } from "@/lib/api/wire";
 import { createRandomId } from "@/lib/createRandomId";
 import { publishImportsInvalidation, recoverMedia } from "@/lib/imports/api";
-import { placements } from "@/lib/libraries/api";
-import { deleteMedia } from "@/lib/media/mediaLibraries";
-import { LocalMutationObservationError } from "@/lib/offline/localContent";
+import { deleteMedia, getMediaFileLink, requestTranscript } from "@/lib/media/api";
+import { updateRemedy } from "@/lib/native/admission";
+import { playbackPhaseFor } from "@/lib/player/playerRuntime";
 import type { QueueHeader } from "@/lib/player/queue";
+import { waitForOverlayCloseTraversal } from "@/lib/ui/overlay";
 import type { MediaThing, MenuOrigin } from "../subject";
 import { menuCommands, type Run } from "./command";
 
-type UndoVerb = "UndoMarkFinished" | "UndoMarkPlayed";
 type RecoveryVerb = Schema<"MediaRecoveryOut">["offer"]["kind"];
 type QueueVerb = "AddToQueue" | "PlayNext";
 type SimpleVerb = "Play" | "Pause" | "Resume" | "Replay" | "Transcribe" | "RetryTranscript" | "OpenTranscript"
-  | "MarkFinished" | "MarkUnread" | "MarkPlayed" | "MarkUnplayed" | "AddToLectern" | "RemoveFromLectern"
-  | "CheckLectern" | "Libraries" | "AddToAll" | "Chat" | "Share" | "Metadata" | "DownloadOriginal" | "ResetProgress"
-  | "RemoveFromAll" | "RemoveFromNexus";
-type Operands = { [V in PinVerb]: { readonly pin: { readonly selection: PinSelection; readonly intentId: string | null } } }
-  & { [V in UndoVerb]: { readonly commandKey: string } }
-  & { [V in QueueVerb]: { readonly queue: Pick<QueueHeader, "queue_id" | "revision"> | null } }
+  | "MarkFinished" | "MarkUnread" | "MarkPlayed" | "MarkUnplayed" | "AddToAll" | "DownloadOriginal" | "ResetProgress" | "RemoveFromNexus"
+  | "ReloadSourceRefresh";
+type Operands = { [V in QueueVerb]: { readonly queue: Pick<QueueHeader, "queue_id" | "revision"> | null } }
   & { [V in RecoveryVerb]: { readonly offer: Schema<"MediaRecoveryOut">["offer"] } }
   & {
-    OpenSource: { readonly href: string };
     PlayFromHere: { readonly source: NonNullable<MediaThing["playbackSource"]> };
-    RetryLectern: Pick<Extract<LecternChoice, { kind: "RetryWrite" }>, "check">;
-    RefreshSource: {
-      readonly refresh: { readonly kind: "Admit"; readonly attemptId: string }
-        | { readonly kind: "Retry"; readonly pending: NonNullable<ReturnType<ActionContext["admissions"]["pending"]>> }
-        | { readonly kind: "Reload" };
-    };
+    RefreshSource: { readonly attemptId: string };
+    RetrySourceRefresh: { readonly pending: Parameters<ActionContext["admissions"]["retry"]>[0] };
   };
 type MediaVerb = SimpleVerb | keyof Operands;
 export type MediaIntent<V extends MediaVerb = MediaVerb> = {
   [K in V]: { readonly verb: K } & (K extends keyof Operands ? Operands[K] : unknown)
 }[V];
-export type MediaChoice<V extends MediaVerb = MediaVerb> = {
-  [K in V]: { readonly kind: "Media"; readonly thing: MediaThing } & MediaIntent<K>
-}[V];
+export type MediaChoice<V extends MediaVerb = MediaVerb> =
+  Readonly<{ kind: "Media"; thing: MediaThing }> & MediaIntent<V>;
 
 type Runtime = ReturnType<typeof menuCommands> & {
   readonly ctx: ActionContext;
@@ -78,46 +67,12 @@ function queue(choice: MediaChoice<QueueVerb>, { command, ctx, id, say }: Runtim
   });
 }
 
-function finish({ command, ctx, id, title, say }: Runtime, fact: string) {
+function mark({ command, ctx, id, title, say }: Runtime, state: "Finished" | "Unread", fact: string) {
   return command("Consumption", async () => {
-    await ctx.consumption.finish(id, { title, leaveLectern: false });
+    if (state === "Finished") await ctx.consumption.finish(id, { title, leaveLectern: false });
+    else await ctx.consumption.markUnread(id);
     say(fact);
   }, { remote: true });
-}
-
-function unread({ command, ctx, id, say }: Runtime, fact: string) {
-  return command("Consumption", async () => {
-    await ctx.consumption.markUnread(id);
-    say(fact);
-  }, { remote: true });
-}
-
-function undo(choice: MediaChoice<UndoVerb>, runtime: Runtime) {
-  return runtime.undo(choice.commandKey);
-}
-
-function lectern({ command, ctx, id, title, say }: Runtime, write: "ensure" | "remove", fact: string) {
-  return command("LecternMembership", async () => {
-    if (await ctx.lectern[write]({ mediaId: id, title }) === "Acknowledged") say(fact);
-  }, { remote: true });
-}
-
-function pin(choice: MediaChoice<PinVerb>, { command, ctx, ref, title }: Runtime) {
-  return command("Download", async () => {
-    const { mutate } = ctx.pins;
-    const { selection, intentId } = choice.pin;
-    if (!mutate) throw new ResourceActionFailure({ fact: "downloads aren’t available on this device." });
-    try {
-      await mutate(PIN_OPERATIONS[choice.verb], { ref, selection }, title, intentId);
-    } catch (error) {
-      if (!ctx.isActive()) return;
-      if (error instanceof LocalMutationObservationError) {
-        if (error.observation.receipt !== null) return;
-        throw new ResourceActionUnknown({ fact: `not sure the download change for “${title}” saved.`, reason: UNKNOWN_OUTCOME_REASON });
-      }
-      throw new ResourceActionFailure({ fact: `couldn’t change the download of “${title}”.` });
-    }
-  });
 }
 
 function recover(choice: MediaChoice<RecoveryVerb>, { command, id, say }: Runtime) {
@@ -132,9 +87,7 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   Play: play,
   PlayFromHere: (choice, runtime) => play(choice, runtime, { source: choice.source, recapture: true }),
   Pause: (_, { command, ctx, id }) => command("Playback", () => {
-    const player = ctx.player.state;
-    if (ctx.player.pendingPlayback?.mediaId === id || player.kind === "Loaded" && player.source.descriptor.media_id === id)
-      ctx.player.commands.pause();
+    if (playbackPhaseFor(ctx.player, id) !== "Idle") ctx.player.commands.pause();
   }, { tracked: false }),
   Resume: play,
   Replay: (choice, runtime) => play(choice, runtime, { positionMs: 0 }),
@@ -143,73 +96,36 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   Transcribe: openTranscript,
   OpenTranscript: openTranscript,
   RetryTranscript: (_, { command, id, ctx, say }) => command("Transcript", async acknowledge => {
-    await apiFetch<ApiJson<"/media/{media_id}/transcript/request", "post">>(`/api/media/${id}/transcript/request`, {
-      method: "POST", body: JSON.stringify({ reason: "episode_open" }), signal: ctx.sessionSignal(),
-    });
+    await requestTranscript(id, ctx.sessionSignal());
     acknowledge();
     if (ctx.isActive()) publishImportsInvalidation();
     say("transcript queued.");
   }, { rawWrite: true, remote: true }),
-  MarkFinished: (_, runtime) => finish(runtime, "marked finished."),
-  MarkPlayed: (_, runtime) => finish(runtime, "marked played."),
-  MarkUnread: (_, runtime) => unread(runtime, "marked unread."),
-  MarkUnplayed: (_, runtime) => unread(runtime, "marked unplayed."),
-  UndoMarkFinished: undo,
-  UndoMarkPlayed: undo,
-  AddToLectern: (_, runtime) => lectern(runtime, "ensure", "added to lectern."),
-  RemoveFromLectern: (_, runtime) => lectern(runtime, "remove", "removed from lectern."),
-  RetryLectern: ({ check }, { command }) => command("LecternMembership", check, { remote: true }),
-  CheckLectern: (_, { command, ctx }) => command("LecternMembership", () => {
-    const { read } = ctx.lectern;
-    if (read.status === "failed" && !read.retrying) return read.refetch();
-  }, { tracked: false, remote: true }),
-  Libraries: (_, { command, ctx, id, focus }) => command("LibraryPlacement",
-    () => ctx.openLibraryPlacement([{ kind: "Media", id }], focus), { tracked: false, remote: true }),
-  AddToAll: (_, { command, ctx, id, title, say }) => command("AddEpisodeToAll", async () => {
-    const subject = `episode-save:${id}`;
-    if (ctx.feeds.pending(subject) !== null) return;
-    const snapshot = await placements({ kind: "Media", id }, ctx.sessionSignal());
-    if (!ctx.isActive()) return;
-    if (!snapshot.all_membership.included && !await ctx.feeds.submit({
-      subject, title, library: null, outcome: ctx.feedback, command: {
-        kind: "EpisodeSave", mediaId: id, libraryId: snapshot.all_membership.library_id,
-        body: { included: true, expected_order_revision: snapshot.all_membership.order_revision,
-          expected_removal_revision: snapshot.removal_revision },
-      },
-    })) return;
-    say("added to all.");
-  }, { remote: true }),
-  Download: pin,
-  DownloadTranscript: pin,
-  RetryDownload: pin,
-  RetryUpdate: pin,
-  RetryMissing: pin,
-  CancelDownload: pin,
-  RemoveDownload: pin,
-  Chat: (_, { chat }) => chat(true),
-  Share: (_, { share }) => share(),
-  Metadata: (_, { metadata, id }) => metadata({ kind: "Media", mediaId: id, jobId: null }),
-  OpenSource: ({ href }, { openSource }) => openSource("OpenSource", href, "couldn’t open this source."),
+  MarkFinished: (_, runtime) => mark(runtime, "Finished", "marked finished."),
+  MarkPlayed: (_, runtime) => mark(runtime, "Finished", "marked played."),
+  MarkUnread: (_, runtime) => mark(runtime, "Unread", "marked unread."),
+  MarkUnplayed: (_, runtime) => mark(runtime, "Unread", "marked unplayed."),
+  AddToAll: (_, { command, ctx, id, title, say }) => command("AddEpisodeToAll", () =>
+    ctx.feeds.saveEpisodeInAll(id, title, ctx.feedback, ctx.sessionSignal(), ctx.isActive, () => say("added to all.")),
+    { remote: true }),
   DownloadOriginal: (_, { command, ctx, id }) => command("DownloadOriginal", async () => {
-    const response = await apiFetch<ApiJson<"/media/{media_id}/file", "get">>(
-      `/api/media/${id}/file`, { cache: "no-store", signal: ctx.sessionSignal() });
-    if (ctx.isActive()) window.location.assign(response.data.url);
+    const { url } = await getMediaFileLink(id, ctx.sessionSignal());
+    if (ctx.isActive()) window.location.assign(url);
   }, { tracked: false, remote: true }),
-  RefreshSource: ({ refresh }, { command, ctx, id, say }) => command("RefreshSource", async () => {
-    if (refresh.kind === "Reload") {
-      if (ctx.remedy !== "Reload") throw new ResourceActionFailure({ fact: staleBuild() });
-      return window.location.reload();
-    }
-    if (refresh.kind === "Retry") {
-      if (ctx.admissions.pending("SourceRefresh", id) === refresh.pending)
-        await ctx.admissions.retry(refresh.pending.key);
-      return;
-    }
-    const result = await ctx.admissions.admit({
-      kind: "SourceRefresh", mediaId: id, request: { expected_attempt_id: refresh.attemptId },
-    });
+  RefreshSource: ({ attemptId }, { command, ctx, id, say }) => command("RefreshSource", async () => {
+    const result = await ctx.admissions.admit({ kind: "SourceRefresh", mediaId: id, request: { expected_attempt_id: attemptId } });
     if (result.kind === "LocalFailure") throw new ResourceActionFailure(result.line);
     if (result.kind === "Accepted") say("refresh started.");
+  }, { tracked: false }),
+  RetrySourceRefresh: ({ pending }, { command, ctx }) =>
+    command("RefreshSource", () => ctx.admissions.retry(pending), { tracked: false }),
+  ReloadSourceRefresh: (_, { command, ctx }) => command("RefreshSource", async () => {
+    if (ctx.remedy !== "Reload") throw new ResourceActionFailure({ fact: staleBuild() });
+    const signal = ctx.sessionSignal();
+    await waitForOverlayCloseTraversal();
+    if (signal.aborted) return;
+    if (updateRemedy() !== "Reload") throw new ResourceActionFailure({ fact: staleBuild() });
+    window.location.reload();
   }, { tracked: false }),
   RetrySource: recover,
   RepairSource: recover,
@@ -217,10 +133,7 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
   ResetProgress: ({ thing: { summary } }, { command, ctx, id, title }) => command("ResetProgress",
     () => ctx.consumption.resetProgress(id, summary.media_kind === "podcast_episode" ? { title, playable: summary.can_play } : null),
     { remote: true }),
-  RemoveFromAll: (_, { command, ctx, id, title, focus }) => command("RemoveFeedEntry",
-    () => ctx.overlays.open({ kind: "RemoveFeedEntry", mediaId: id, title }, focus),
-    { tracked: false, remote: true }),
-  RemoveFromNexus: ({ thing: { summary } }, { command, ctx, id, ref, focus }) => command("RemoveMedia", async acknowledge => {
+  RemoveFromNexus: ({ thing: { summary } }, { command, ctx, id, ref }) => command("RemoveMedia", async acknowledge => {
     try {
       await deleteMedia(id, summary.verbs.acquisition_revision);
     } catch (error) {
@@ -232,7 +145,7 @@ const handlers: { [V in MediaVerb]: (choice: MediaChoice<V>, runtime: Runtime) =
     if (!ctx.isActive()) return;
     ctx.mediaContinuations.forgetDeletedMedia(id);
     settleDeletedResourcePanes({ workspace: ctx.workspace(), deletedRef: ref, fallbackHref: "/libraries" });
-  }, { rawWrite: true, remote: true, afterRemoval: focus.returnFocusFallback }),
+  }, { rawWrite: true, remote: true }),
 };
 
 export function performMedia<V extends MediaVerb>(
@@ -240,5 +153,5 @@ export function performMedia<V extends MediaVerb>(
 ): ReturnType<Run> {
   const { media_id: id, title } = choice.thing.summary;
   const ref = `media:${id}` as const;
-  return handlers[choice.verb](choice, { ctx, id, ref, title, ...menuCommands(ctx, run, origin, { ref, title }, true) });
+  return handlers[choice.verb](choice, { ctx, id, ref, title, ...menuCommands(ctx, run, origin, ref, true) });
 }

@@ -1,10 +1,13 @@
 """Browser discovery: resources with evidence, or individual passage occurrences."""
 
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import Field
 
 from nexus.schemas.closed import Closed
+from nexus.schemas.library import LibraryOut
+from nexus.schemas.media_summary import MediaSummaryOut
 from nexus.schemas.resource_items import ExcerptOut, ResourceItemOut
 from nexus.schemas.search_types import SearchPageInfo
 
@@ -26,8 +29,33 @@ class SearchMatchOut(Closed):
     ranges: list[SearchMatchRangeOut]
 
 
+class SearchMediaActionOwnerOut(Closed):
+    kind: Literal["Media"]
+    summary: MediaSummaryOut
+
+
+class SearchLibraryActionOwnerOut(Closed):
+    kind: Literal["Library"]
+    library: LibraryOut
+
+
+class SearchMessageActionOwnerOut(Closed):
+    kind: Literal["Message"]
+    run_id: UUID
+    user_message_id: UUID
+    can_retry: bool
+    can_delete: bool
+
+
+SearchActionOwnerOut = Annotated[
+    SearchMediaActionOwnerOut | SearchLibraryActionOwnerOut | SearchMessageActionOwnerOut,
+    Field(discriminator="kind"),
+]
+
+
 class SearchOccurrenceOut(Closed):
     item: ResourceItemOut
+    action_owner: SearchActionOwnerOut | None
     match: SearchMatchOut | None
     match_method: MatchMethod
     matched_field: Literal["quote", "annotation"] | None
@@ -36,6 +64,7 @@ class SearchOccurrenceOut(Closed):
 class SearchResourceOut(Closed):
     section: Literal["primary", "saved", "inside"]
     item: ResourceItemOut
+    action_owner: SearchActionOwnerOut | None
     name_match: NameMatch | None
     match: SearchMatchOut | None
     match_method: MatchMethod | None

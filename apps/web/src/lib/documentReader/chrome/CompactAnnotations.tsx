@@ -48,12 +48,6 @@ type Open =
 /** A commit that didn't land: too large to save, or held unsaved until a retry lands. */
 type Issue = { readonly kind: "TooLarge" } | { readonly kind: "Unsaved"; readonly retry: () => void };
 
-/** What the reader view takes from the annotation layer; stable while nothing changes. */
-export interface ReaderAnnotationProps {
-  readonly decorations: Decorations | undefined;
-  readonly onSelection: (notice: SelectionNotice) => void;
-  readonly onMarks: (event: MarkEvent) => void;
-}
 export interface CompactReaderQuestion {
   readonly identity: string;
   readonly anchor: MarkAnchor | null;
@@ -277,7 +271,7 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
   const list = doc === null ? null : <>
     {showPlaced && state.annotations.length ? <ResourceOutlineList scope={`capture-highlights:${mediaId}`} ariaLabel="your highlights">
       {state.annotations.map(entry => entry.display ? <PreparedResourcesContext key={entry.ref} value={entry.display.resources}>
-        <ResourceOutlineRow resource={entry.display.projection} incoming={null} occurrenceKey={`capture-highlight:${entry.ref}`} occurrenceLabel="highlight" />
+        <ResourceOutlineRow resource={entry.display.projection} occurrenceKey={`capture-highlight:${entry.ref}`} occurrenceLabel="highlight" />
       </PreparedResourcesContext> : null)}
     </ResourceOutlineList> : null}
     {!showPlaced && unplaced.length ? <section aria-label="unplaced highlights">
@@ -311,19 +305,4 @@ export function useCompactAnnotations(reader: Reader, mediaId: string, source: S
     else setOpen({ kind: "choose", marks: event.marks });
   }, [guard, draft.owner, setNoteBody]);
   return {decorations, onSelection, onMarks, panel, list};
-}
-
-/** The annotation layer beside a reader that never waits on it: it renders its own list and
- * dialogs inside the account provider and reports the reader's props while mounted. */
-export function CompactAnnotationLayer({ reader, mediaId, source, available, report }: {
-  readonly reader: Reader;
-  readonly mediaId: string;
-  readonly source: SourceLabel;
-  readonly available: boolean;
-  readonly report: (props: ReaderAnnotationProps | null) => void;
-}) {
-  const { decorations, onSelection, onMarks, list, panel } = useCompactAnnotations(reader, mediaId, source, available);
-  useEffect(() => { report({ decorations, onSelection, onMarks }); }, [decorations, onMarks, onSelection, report]);
-  useEffect(() => () => report(null), [report]);
-  return <>{list}{panel}</>;
 }

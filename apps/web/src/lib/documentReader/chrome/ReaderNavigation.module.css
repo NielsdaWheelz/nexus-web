@@ -25,13 +25,9 @@
   min-block-size: var(--pane-control-row-min-height);
 }
 
-.section {
+.sectionTrigger {
   flex: 1 1 0;
   min-inline-size: 0;
-}
-
-.sectionTrigger {
-  inline-size: 100%;
   padding-inline: var(--space-2);
   text-align: start;
 }

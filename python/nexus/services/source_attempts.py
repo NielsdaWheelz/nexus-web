@@ -296,15 +296,21 @@ def source_refresh_authorized(facts: SourceRecoveryFacts) -> bool:
     return facts.is_creator or facts.can_acquire_linked_article
 
 
+def source_refresh_applicable(facts: SourceRecoveryFacts) -> bool:
+    """A published epub's reader identities are never replaced (I9)."""
+    return not (
+        facts.source_type in st.EPUB_SOURCE_TYPES and facts.processing_status == "ready_for_reading"
+    )
+
+
 def source_refreshable(facts: SourceRecoveryFacts) -> bool:
-    """Refresh re-acquires a settled source; the capability and the admission both ask this.
-    A ready epub is published, and its reader identities are never replaced (I9)."""
+    """Refresh re-acquires a settled source; the read and admission both ask this."""
     return (
         source_refresh_authorized(facts)
         and facts.attempt_status in (st.SUCCEEDED, st.FAILED)
         and facts.processing_status in ("ready_for_reading", "failed")
         and not (facts.can_acquire_linked_article and facts.content_extent == "complete")
-        and not (facts.source_type in st.EPUB_SOURCE_TYPES and facts.processing_status != "failed")
+        and source_refresh_applicable(facts)
         and not (
             facts.native_article_id is not None
             and (

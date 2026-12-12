@@ -916,6 +916,8 @@ export function useNexusController() {
     rootScroll,
     /** Held keys retain their band while fresh rows land after them. */
     list,
+    navigationToken,
+    revalidateResource: find.revalidateResource,
     groups: counted,
     continuations: continuationRows,
     selectedKey: key,
@@ -952,18 +954,6 @@ export function useNexusController() {
     paneFocusRevision: paneFocus.revision,
     reorder,
     setQuery,
-    destinationHref(row: NexusRow): string | null {
-      if (row.action.kind !== "Available") return null;
-      const target = row.action.target;
-      if (target.kind === "InternalHref") return target.href;
-      if (held === null && (target.kind === "Ask" || target.kind === "CreateTitledPage")) return learnedHref(target);
-      if (target.kind === "Resource") return target.activation.kind === "route" ? target.activation.href : null;
-      if (target.kind === "OpenDailyPage") {
-        const date = dailyDateFor(target.date, calendarTimeZone);
-        return date === null ? null : `/daily/${date}`;
-      }
-      return null;
-    },
     submit,
     selectRow,
     retry: find.retry,

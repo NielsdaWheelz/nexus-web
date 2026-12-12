@@ -1,24 +1,32 @@
 "use client";
 
-import { Fragment, useId, useLayoutEffect, useRef, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import Artwork from "@/components/ui/Artwork";
 import { readMobileCssLength } from "@/lib/mobileShell/viewport";
 import { verbDefinition, type Ask } from "@/lib/menus/catalog";
-import type { HostState, Target } from "@/lib/menus/machine";
+import type { ActivationTarget, Target } from "@/lib/menus/machine";
 import type { MenuHead } from "@/lib/menus/subject";
 import type { Menu as MenuModel, Row } from "@/lib/menus/verbs";
 import { cx } from "@/lib/ui/cx";
 import { isPointerClick } from "@/lib/ui/dragGesture";
-import { nextRovingIndexForKey } from "@/lib/ui/rovingIndex";
+import { useOverlayContainer } from "@/lib/ui/overlay";
+import { hasMenuChord, isActivationKey, isComposingKey, nextRovingIndexForKey, nextRovingMatch } from "@/lib/ui/rovingIndex";
+import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import styles from "./Menu.module.css";
 
-const targetSelector = "button[data-menu-kind][data-menu-row]:not([inert] *)";
+export const liveRow = "[data-menu-kind][data-menu-row]:not([inert] *)";
 
-export function menuTarget(node: EventTarget | null): Target | null {
-  const button = node instanceof Element ? node.closest<HTMLButtonElement>(targetSelector) : null;
-  if (!button) return null;
-  return { kind: button.dataset.menuKind as Target["kind"], row: Number(button.dataset.menuRow) };
+export function menuControl(node: EventTarget | null): HTMLElement | null {
+  return node instanceof Element ? node.closest<HTMLElement>(liveRow) : null;
+}
+
+export function menuTarget(control: HTMLElement | null, event?: TargetActivationEvent): ActivationTarget | null {
+  if (!control) return null;
+  const activation = event && control.hasAttribute("aria-keyshortcuts")
+    ? workspaceTargetActivationIntent(event, "activate") : { kind: "Open", intent: "default" } as const;
+  return activation.kind === "Open" ? { kind: control.dataset.menuKind as Target["kind"],
+    row: Number(control.dataset.menuRow), fork: activation.intent === "new_pane" ? true : undefined } : null;
 }
 
 export function MenuSheetHeader({ head }: { readonly head: MenuHead }) {
@@ -31,115 +39,151 @@ export function MenuSheetHeader({ head }: { readonly head: MenuHead }) {
   </div>;
 }
 
-function LiveLine({ row, id }: { readonly row: Extract<Row, { kind: "Line" }>; readonly id: string }) {
-  const line = useSyncExternalStore(row.subscribe, row.read, row.read);
-  return <p id={id} className={styles.live}>{line}</p>;
-}
-
 type RowSurface = Pick<ButtonHTMLAttributes<HTMLButtonElement>, "role" | "tabIndex">;
+type ButtonRow = Row | { readonly kind: "Keep" | "Destroy"; readonly word: string };
+const beside = (row: ButtonRow) => row.kind === "Act" && row.choice.kind === "Go" && row.choice.beside;
 
-function MenuRow({ target, word, reason, description, lit, surface }: {
-  readonly target: Target; readonly word: string; readonly reason?: string; readonly description?: string;
-  readonly lit: number | null; readonly surface: RowSurface;
+function MenuRow({ row, index, description, surface }: {
+  readonly row: ButtonRow; readonly index: number; readonly description?: string;
+  readonly surface: RowSurface;
 }) {
-  const reasonId = useId();
-  return <button type="button" {...surface}
-    className={styles.row} aria-label={word} aria-disabled={target.kind === "Blocked"}
-    aria-describedby={reason !== undefined ? reasonId : description}
-    data-menu-row={target.row} data-menu-kind={target.kind} data-lit={lit === target.row}>
-    <span className={styles.word} dir="auto">{word}</span>
-    {reason !== undefined && <span className={styles.reason} id={reasonId}>{reason}</span>}
-  </button>;
+  const blocked = row.kind === "Blocked";
+  const link = beside(row);
+  const checked = row.kind === "Act" && row.choice.kind === "Here" ? row.choice.checked : undefined;
+  const toggle = checked === undefined ? undefined : surface.role === "menuitem"
+    ? { role: "menuitemcheckbox" as const, "aria-checked": checked }
+    : { "aria-pressed": checked };
+  const props = {
+    ...surface, ...toggle, className: styles.row, "aria-label": row.word, "aria-disabled": blocked,
+    "aria-describedby": description, "aria-haspopup": "verb" in row ? verbDefinition(row.verb).popup : undefined,
+    "aria-current": "current" in row ? row.current : undefined, "aria-keyshortcuts": link ? "Shift+Enter" : undefined,
+    "data-menu-row": index, "data-menu-kind": row.kind,
+  };
+  const body = <>
+    <span className={styles.word} dir="auto">{row.word}</span>
+    {blocked && <span className={styles.reason} id={description}>{row.reason}</span>}
+  </>;
+  return link && link.href ? <a {...props} href={link.href} data-workspace-rich-target="true">{body}</a>
+    : <button type="button" {...props}>{body}</button>;
 }
 
-type Turn = { readonly ask: Ask; readonly rect: DOMRectReadOnly };
+function StatusLine({ line }: { readonly line: NonNullable<MenuModel["line"]> }) {
+  return <div className={styles.status} role="status">{useSyncExternalStore(line.subscribe, line.read, line.read)}</div>;
+}
 
-function TurnedFace({ turn, sheet, lit, id, surface }: {
-  readonly turn: Turn; readonly sheet: boolean; readonly lit: number | null; readonly id: string; readonly surface: RowSurface;
+export type Turn = {
+  readonly ask: Ask;
+  readonly anchor: HTMLElement;
+  readonly rect: DOMRectReadOnly;
+  cancelContact(): void;
+};
+
+function TurnedFace({ turn, sheet, id, surface, faceRef }: {
+  readonly turn: Turn; readonly sheet: boolean; readonly id: string; readonly surface: RowSurface;
+  readonly faceRef: RefObject<HTMLDivElement | null>;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const { ask, rect } = turn;
+  const { ask } = turn;
   useLayoutEffect(() => {
-    const panel = ref.current!;
+    const panel = faceRef.current!;
     const keep = panel.querySelector<HTMLButtonElement>('[data-menu-kind="Keep"]')!;
     const copy = panel.firstElementChild as HTMLElement;
     const viewport = window.visualViewport;
-    const top = (viewport?.offsetTop ?? 0) + 8 + readMobileCssLength("var(--viewport-safe-top)");
-    const bottom = (viewport ? viewport.offsetTop + viewport.height : innerHeight) - 8
-      - readMobileCssLength("var(--viewport-safe-bottom)");
-    const panelTop = () => rect.top + panel.getBoundingClientRect().top - keep.getBoundingClientRect().top;
-    const frame = panel.getBoundingClientRect();
-    const initial = keep.getBoundingClientRect();
-    panel.style.left = `${frame.left + rect.left - initial.left}px`;
-    panel.style.width = `${frame.width + rect.width - initial.width}px`;
-    copy.style.maxHeight = "";
-    for (const order of ["above", "split", "below"]) {
-      panel.dataset.order = order;
-      const y = panelTop();
-      if (y >= top && y + panel.offsetHeight <= bottom) {
-        panel.style.top = `${y}px`;
-        return;
+    const place = (rect: DOMRectReadOnly) => {
+      const top = (viewport?.offsetTop ?? 0) + 8 + readMobileCssLength("var(--viewport-safe-top)");
+      const bottom = (viewport ? viewport.offsetTop + viewport.height : innerHeight) - 8
+        - readMobileCssLength("var(--viewport-safe-bottom)");
+      const panelTop = () => rect.top + panel.getBoundingClientRect().top - keep.getBoundingClientRect().top;
+      const style = getComputedStyle(panel);
+      const left = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
+      const right = parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth);
+      panel.style.setProperty("--keep-height", `${rect.height}px`);
+      panel.style.left = `${rect.left - left}px`;
+      panel.style.width = `${rect.width + left + right}px`;
+      copy.style.maxHeight = "";
+      for (const order of ["above", "split", "below"]) {
+        panel.dataset.order = order;
+        const y = panelTop();
+        if (y >= top && y + panel.offsetHeight <= bottom) {
+          panel.style.top = `${y}px`;
+          return;
+        }
       }
-    }
-    const above = rect.top - top;
-    const below = bottom - rect.bottom;
-    panel.dataset.order = above > below ? "above" : "below";
-    copy.style.maxHeight = `${Math.max(0, copy.offsetHeight + Math.max(above, below) - panel.offsetHeight + rect.height)}px`;
-    panel.style.top = `${panelTop()}px`;
-  }, [rect]);
-  return <div ref={ref} role={sheet ? "group" : "menu"} data-menu-face="Turned"
+      const above = rect.top - top;
+      const below = bottom - rect.bottom;
+      panel.dataset.order = above > below ? "above" : "below";
+      copy.style.maxHeight = `${Math.max(0, copy.offsetHeight + Math.max(above, below) - panel.offsetHeight + rect.height)}px`;
+      panel.style.top = `${panelTop()}px`;
+    };
+    place(turn.rect);
+    if (!sheet) return;
+    const lifetime = new AbortController();
+    const options = { signal: lifetime.signal };
+    let frame = 0;
+    const resize = () => {
+      turn.cancelContact();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        // A shorter viewport can leave the original row below its scrollport.
+        turn.anchor.scrollIntoView({ block: "nearest", inline: "nearest" });
+        place(turn.anchor.getBoundingClientRect());
+      });
+    };
+    window.addEventListener("resize", resize, options);
+    viewport?.addEventListener("resize", resize, options);
+    viewport?.addEventListener("scroll", resize, options);
+    return () => { lifetime.abort(); cancelAnimationFrame(frame); };
+  }, [turn, sheet, faceRef]);
+  return <div ref={faceRef} role={sheet ? "group" : "menu"} data-menu-face="Turned"
     aria-labelledby={`${id}-question`} aria-describedby={`${id}-consequence`}
-    className={cx(styles.panel, styles.turned, sheet && styles.turnedSheet)}
-    style={{ left: `calc(${rect.left}px - var(--menu-inset) - var(--stroke-hairline))`,
-      width: `calc(${rect.width}px + 2 * (var(--menu-inset) + var(--stroke-hairline)))`,
-      "--keep-height": `${rect.height}px` } as CSSProperties}>
+    className={cx(styles.panel, styles.turned, sheet && styles.turnedSheet)}>
     <div className={styles.copy}>
       <p id={`${id}-question`} className={styles.question}>{ask.question}</p>
       <p id={`${id}-consequence`} className={styles.consequence}>{ask.consequence}</p>
     </div>
-    <MenuRow target={{ kind: "Destroy", row: 1 }} word={ask.act} lit={lit} surface={surface} />
+    <MenuRow row={{ kind: "Destroy", word: ask.act }} index={1} surface={surface} />
     <div className={styles.gap} />
-    <MenuRow target={{ kind: "Keep", row: 0 }} word="keep" lit={lit} surface={surface}
+    <MenuRow row={{ kind: "Keep", word: "keep" }} index={0} surface={surface}
       description={`${id}-question ${id}-consequence`} />
   </div>;
 }
 
-export default function Menu({ menu, state, sheet, turn, onLight, onActivate, rootRef }: {
-  readonly menu: MenuModel; readonly state: Pick<Extract<HostState, { kind: "Open" }>, "face" | "lit">;
-  readonly sheet: boolean; readonly turn: Turn | null; readonly rootRef: RefObject<HTMLDivElement | null>;
-  readonly onLight: (row: number | null) => void; readonly onActivate: (target: Target, repeat: boolean) => void;
+export default function Menu({ menu, sheet, turn, onActivate, faceRef }: {
+  readonly menu: MenuModel;
+  readonly sheet: boolean; readonly turn: Turn | null;
+  readonly onActivate: (target: ActivationTarget) => void;
+  readonly faceRef: RefObject<HTMLDivElement | null>;
 }) {
   const id = useId();
-  const typeahead = useRef({ word: "", until: 0, face: "" });
-  const retiring = state.face.kind === "Turned";
-  const lineIds = menu.rows.flatMap((row, j) => row.kind === "Line" ? [`${id}-line-${j}`] : []).join(" ");
-  let previousSlot = "";
+  const room = useOverlayContainer();
+  const typeahead = useRef({ word: "", until: 0, turned: false });
+  const retiring = turn !== null;
+  const shortcut = !sheet && menu.rows.some(beside) ? `${id}-beside` : undefined;
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229
-      || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.defaultPrevented || isComposingKey(event.nativeEvent) || hasMenuChord(event)) return;
     const { key } = event;
-    if (key === "Enter" || key === " ") {
+    if (isActivationKey(key)) {
       event.stopPropagation();
-      if (event.repeat) event.preventDefault();
+      if (event.repeat) { event.preventDefault(); return; }
+      const control = menuControl(event.target);
+      const target = key === "Enter" ? menuTarget(control, event) : control instanceof HTMLAnchorElement ? menuTarget(control) : null;
+      if (target && (target.fork || key === " ")) { event.preventDefault(); onActivate(target); }
       return;
     }
-    const face = (event.target as Element).closest("[data-menu-face]") ?? event.currentTarget;
-    const rows = [...face.querySelectorAll<HTMLButtonElement>(targetSelector)].sort((a, b) => a.offsetTop - b.offsetTop);
+    const face = (event.target as Element).closest<HTMLElement>("[data-menu-face]") ?? event.currentTarget;
+    const rows = [...face.querySelectorAll<HTMLElement>(liveRow)];
+    if (face.dataset.order === "below") rows.reverse();
     const current = rows.findIndex(row => row === event.target);
-    let index = nextRovingIndexForKey({ key, currentIndex: current === -1 && key === "ArrowUp" ? 0 : current,
+    let index = nextRovingIndexForKey({ key, currentIndex: current,
       itemCount: rows.length, orientation: "vertical", wrap: true, pageSize: 5 });
     if (index === null && key.length === 1) {
       const char = key.toLocaleLowerCase();
       const last = typeahead.current;
-      const prefix = last.face === state.face.kind && event.timeStamp < last.until && last.word !== char ? last.word : "";
+      const prefix = last.turned === retiring && event.timeStamp < last.until && last.word !== char ? last.word : "";
       const word = prefix + char;
       const from = Math.max(0, current + Number(prefix.length === 0));
-      const matches = (row: HTMLButtonElement) => row.getAttribute("aria-label")?.toLocaleLowerCase().startsWith(word);
-      index = [...rows.slice(from), ...rows.slice(0, from)].findIndex(matches);
-      if (index >= 0) {
-        index = (index + from) % rows.length;
-        typeahead.current = { word, until: event.timeStamp + 1000, face: state.face.kind };
-      }
+      index = nextRovingMatch(rows, from, word, row => row.getAttribute("aria-label"));
+      if (index >= 0)
+        typeahead.current = { word, until: event.timeStamp + 1000, turned: retiring };
     }
     if (index === null) return;
     event.preventDefault();
@@ -147,39 +191,42 @@ export default function Menu({ menu, state, sheet, turn, onLight, onActivate, ro
     const row = rows[index];
     if (row) {
       row.scrollIntoView({ block: "nearest", inline: "nearest" });
-      onLight(Number(row.dataset.menuRow));
+      row.focus({ preventScroll: true });
     }
   }
   const surface: RowSurface = sheet ? { tabIndex: 0 } : { role: "menuitem", tabIndex: -1 };
-  const turned = turn && <TurnedFace turn={turn} sheet={sheet} lit={state.lit} id={id} surface={surface} />;
-  const room = sheet && turn ? rootRef.current?.closest("[data-modal-backdrop]") : null;
-  return <div ref={rootRef} tabIndex={-1} className={styles.root}
-    onKeyDown={keyDown}
-    onContextMenu={event => event.preventDefault()}
-    onFocus={event => { const target = menuTarget(event.target); if (target) onLight(target.row); }}
+  let previousSlot = menu.rows[0].slot;
+  const rows = menu.rows.flatMap((row, index) => {
+    const { slot } = row;
+    const separate = previousSlot !== slot;
+    previousSlot = slot;
+    return [separate && <div key={`separator:${row.key}`} role="separator" className={styles.separator} />,
+      <MenuRow key={row.key} row={row} index={index} surface={surface}
+        description={row.kind === "Blocked" ? `${id}-reason-${index}` : undefined} />];
+  });
+  const turned = turn && <TurnedFace turn={turn} sheet={sheet} id={id} surface={surface} faceRef={faceRef} />;
+  return <div onKeyDown={keyDown}
+    onContextMenu={event => {
+      if (!(menuControl(event.target) instanceof HTMLAnchorElement)) event.preventDefault();
+    }}
     onClick={event => {
-      const target = menuTarget(event.target);
+      const control = menuControl(event.target);
+      if (!control) return;
+      event.stopPropagation();
+      const target = menuTarget(control, event);
       if (!target) return;
       event.preventDefault();
-      event.stopPropagation();
-      if (!isPointerClick(event.nativeEvent)) onActivate(target, false);
+      if (!isPointerClick(event.nativeEvent)) onActivate(target);
     }}>
-    <div className={cx(sheet ? styles.sheet : styles.panel, retiring && styles.retiring)}
-      role={sheet ? undefined : "menu"} aria-label={sheet ? undefined : menu.head.title}
-      aria-describedby={lineIds || undefined} data-menu-face="Verbs" tabIndex={-1}
+    <div ref={retiring ? undefined : faceRef} className={cx(sheet ? styles.sheet : styles.panel, retiring && styles.retiring)}
+      role={sheet ? undefined : "menu"} aria-label={sheet ? undefined : menu.head.title} aria-describedby={shortcut}
+      data-menu-face="Verbs" tabIndex={-1}
       inert={retiring} aria-hidden={retiring}>
-      <div className={styles.face}>{menu.rows.map((row, index) => {
-        if (row.kind === "Line") return <LiveLine key={row.key} row={row} id={`${id}-line-${index}`} />;
-        const slot = verbDefinition(row.verb).slot;
-        const separate = previousSlot !== "" && previousSlot !== slot;
-        previousSlot = slot;
-        return <Fragment key={row.key}>
-          {separate && <div role="separator" className={styles.separator} />}
-          <MenuRow target={{ kind: row.kind, row: index }} word={row.word}
-            reason={row.kind === "Blocked" ? row.reason : undefined} lit={retiring ? null : state.lit} surface={surface} />
-        </Fragment>;
-      })}</div>
+      <div className={styles.face}>
+        {shortcut && <p id={shortcut} className={styles.shortcut}>shift+enter or shift-click to open beside</p>}
+        {menu.line && <StatusLine line={menu.line} />}{rows}
+      </div>
     </div>
-    {room && turned ? createPortal(turned, room) : turned}
+    {sheet && room ? createPortal(turned, room) : turned}
   </div>;
 }

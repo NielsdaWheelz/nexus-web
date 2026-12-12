@@ -28,30 +28,27 @@ export interface StateChange { readonly mediaId: string; readonly revision: numb
 /** An account-level write whose outcome is unknown, for the account to hold. `occurrence` is its
  * identity, for a presenter that keys on one. */
 export interface HeldWrite { readonly key: string; readonly occurrence: object; readonly attempt: number; readonly line: Line; readonly resend: CommandVerb }
-interface Entry {
+type Entry = {
   readonly key: string;
   readonly target: CollectionTarget;
   readonly title: string;
-  readonly scopeLabel: string;
   readonly desiredState: Request["desired_state"];
   readonly mediaIds: readonly string[];
-  readonly kind: "Apply" | "Undo";
   readonly body: string;
-  readonly receipt: Receipt | null;
   readonly observed: Map<string, number>;
   unregister(): void;
   phase: "Sending" | "Unconfirmed";
   /** Attempts that left its outcome unconfirmed; past zero it holds until it lands or is forgotten. */
   unconfirmed: number;
-}
+} & ({ readonly kind: "Apply" } | { readonly kind: "Undo"; readonly receipt: Receipt });
 interface Inverse {
   readonly key: string;
   readonly title: string;
-  readonly scopeLabel: string;
   readonly target: CollectionTarget;
   readonly receipt: Receipt;
 }
-const inverseLabel = (target: CollectionTarget, state: Request["desired_state"], count: number, scope: string) => `Undo mark ${verb(target, state)} · ${count} item${count === 1 ? "" : "s"} · ${scope}`;
+const undoSubject = (target: CollectionTarget): ConsumptionUndo["subject"] =>
+  target.kind === "Feed" ? `feed:${target.feed_id}` : `library:${target.library_id}`;
 const targetKey = (target: CollectionTarget) => JSON.stringify(target);
 const verb = (target: CollectionTarget, state: Request["desired_state"]) => target.kind === "Feed" && target.feed_kind === "podcast"
   ? state === "finished" ? "played" : "unplayed"
@@ -79,12 +76,10 @@ export function createCollectionCommands({ accountId, guard, outcome, fail, supe
       resend: { label: "retry", commandKey: entry.key, busy: entry.phase === "Sending",
         run: () => entry.kind === "Undo" ? commands.undo(entry.key) : commands.retry(entry.key) },
     }]), undoItems: [
-      ...[...inverses.values()].map(inverse => ({ commandKey: inverse.key, target: inverse.target, title: inverse.title,
-        actionLabel: inverseLabel(inverse.target, inverse.receipt.applied_status, inverse.receipt.items.length, inverse.scopeLabel),
-        scopeLabel: inverse.scopeLabel, changedCount: inverse.receipt.items.length, phase: "Available" as const })),
-      ...[...entries.values()].filter(entry => entry.kind === "Undo").map(entry => ({ commandKey: entry.key, target: entry.target,
-        title: entry.title, actionLabel: inverseLabel(entry.target, entry.desiredState, entry.mediaIds.length, entry.scopeLabel),
-        scopeLabel: entry.scopeLabel, changedCount: entry.mediaIds.length, phase: entry.phase })),
+      ...[...inverses.values()].map(inverse => ({ commandKey: inverse.key, subject: undoSubject(inverse.target),
+        appliedState: inverse.receipt.applied_status, phase: "Available" as const })),
+      ...[...entries.values()].filter(entry => entry.kind === "Undo").map(entry => ({ commandKey: entry.key,
+        subject: undoSubject(entry.target), appliedState: entry.desiredState, phase: entry.phase })),
     ] };
     for (const listener of listeners) listener();
   };
@@ -115,13 +110,13 @@ export function createCollectionCommands({ accountId, guard, outcome, fail, supe
   };
   function retainUndo(entry: Entry, receipt: Receipt) {
     const key = entry.kind === "Apply" ? `${entry.key}:undo` : entry.key;
-    inverses.set(key, { key, title: entry.title, scopeLabel: entry.scopeLabel, target: entry.target, receipt });
+    inverses.set(key, { key, title: entry.title, target: entry.target, receipt });
     emit();
   }
   function undo(inverse: Inverse) {
     if (lifetime === null || inverses.get(inverse.key) !== inverse || !remoteReady()) return;
     inverses.delete(inverse.key);
-    admit({ key: inverse.key, target: inverse.target, title: inverse.title, scopeLabel: inverse.scopeLabel,
+    admit({ key: inverse.key, target: inverse.target, title: inverse.title,
       desiredState: inverse.receipt.applied_status, mediaIds: inverse.receipt.items.map(item => item.media_id),
       kind: "Undo", receipt: inverse.receipt, observed: new Map(), body: JSON.stringify(inverse.receipt),
       unregister: () => {}, phase: "Sending", unconfirmed: 0 });
@@ -144,7 +139,6 @@ export function createCollectionCommands({ accountId, guard, outcome, fail, supe
       retire(entry);
       publishChange("Consumption", "Feeds");
       if (entry.kind === "Undo") {
-        if (entry.receipt === null) throw new Error("collection undo lost its acknowledged receipt");
         supersede(entry.receipt.items.map(item => ({ mediaId: item.media_id, revision: item.applied_override_revision + 1 })));
         return;
       }
@@ -169,8 +163,8 @@ export function createCollectionCommands({ accountId, guard, outcome, fail, supe
       } else {
         retire(entry);
         // A retained undo was never sent: its inverse stays offered, and this line can retry it.
-        const retained = !(isApiError(error) && error.sent) && entry.kind === "Undo" && entry.receipt !== null && !entry.receipt.items.some(item => (entry.observed.get(item.media_id) ?? 0) > item.applied_override_revision);
-        if (retained && entry.receipt !== null) retainUndo(entry, entry.receipt);
+        const retained = !(isApiError(error) && error.sent) && entry.kind === "Undo" && !entry.receipt.items.some(item => (entry.observed.get(item.media_id) ?? 0) > item.applied_override_revision);
+        if (retained) retainUndo(entry, entry.receipt);
         const verbs: Verbs | undefined = retained ? [{ label: "retry", commandKey: entry.key, run: () => commands.undo(entry.key) }] : undefined;
         const fact = commandFact(entry);
         if (error instanceof ProgressPreparationError) outcome.say({ fact: PROGRESS_PREPARATION_FACT }, verbs);
@@ -181,13 +175,13 @@ export function createCollectionCommands({ accountId, guard, outcome, fail, supe
   }
   const commands = {
     undo(key: string) { const inverse = inverses.get(key); if (inverse !== undefined) undo(inverse); else { const entry = entries.get(key); if (entry?.kind === "Undo" && entry.phase === "Unconfirmed" && lifetime !== null && remoteReady()) void send(entry, lifetime); } },
-    submitCollection(input: { title: string; scopeLabel: string; request: Request }): "Started" | "Pending" | "OwnerGone" | "Unavailable" {
+    submitCollection(input: { title: string; request: Request }): "Started" | "Pending" | "OwnerGone" | "Unavailable" {
       if (lifetime === null || lifetime.signal.aborted) return "OwnerGone";
       if (!remoteReady()) return "Unavailable";
       if ([...entries.values()].some(entry => targetKey(entry.target) === targetKey(input.request.target))) return "Pending";
       admit({ key: `collection-state:${accountId}:${crypto.randomUUID()}`, target: input.request.target,
-        title: input.title, scopeLabel: input.scopeLabel, desiredState: input.request.desired_state,
-        body: JSON.stringify(input.request), mediaIds: input.request.items.map(item => item.media_id), kind: "Apply", receipt: null, observed: new Map(),
+        title: input.title, desiredState: input.request.desired_state,
+        body: JSON.stringify(input.request), mediaIds: input.request.items.map(item => item.media_id), kind: "Apply", observed: new Map(),
         unregister: () => {}, phase: "Sending", unconfirmed: 0 });
       return "Started";
     },

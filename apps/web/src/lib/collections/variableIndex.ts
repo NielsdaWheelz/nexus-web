@@ -248,5 +248,5 @@ export function useVariableIndex({scope, ids: incoming, list, estimate, pinned, 
     ready: !windowed || ranked?.returnOrder !== undefined || slots.length > 0});
   const viewport = origin !== null && index.range !== null && index.scrollRect !== null
     ? {first: index.range.startIndex, height: index.scrollRect.height} : null;
-  return {slots, height, windowed, count, viewport, measure: windowed ? index.measureElement : undefined};
+  return {slots, height, windowed, count, viewport, demand, measure: windowed ? index.measureElement : undefined};
 }

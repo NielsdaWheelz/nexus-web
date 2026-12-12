@@ -1,6 +1,7 @@
 "use client";
 
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import Button from "@/components/ui/Button";
 import NoteImage, {noteImageCanvas, noteImageMount} from "./NoteImage";
 import {useAuthoredAccountId} from "@/lib/authored/provider";
@@ -52,7 +53,10 @@ import {isCompletedMarkEnter, type CompositionMark} from "./compositionMark";
 import {useAuthoredQuery} from "@/lib/notes/hooks";
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
 import {authoredItem} from "@/lib/notes/presentation";
-import {hasAuthoredContent} from "@/lib/resourceGraph/resourceRef";
+import { hasAuthoredContent, parseResourceRef } from "@/lib/resourceGraph/resourceRef";
+import { directLinkSource } from "@/lib/resourceGraph/links";
+import { useMediaSummaryIds } from "@/lib/media/MediaSummaryProvider";
+import { useAuthoredThing } from "@/lib/menus/useAuthoredThing";
 import {embedDisplayLabel, highlightSourceHref, localResourceHref} from "@/lib/resources/localResource";
 import ResourceLink from "@/components/resources/ResourceLink";
 import {
@@ -1384,20 +1388,14 @@ function NoteEditorContent(props: NoteEditorProps) {
       transformPasted: (slice, current) => latest.current.projection || current.state.selection.$from.parent.attrs.presentation === "code"
         ? slice : (oneBlock(slice, schema) ?? slice),
       handleTextInput(current, _from, _to, text) {
-        const field = editingField(current.state), body = field?.node;
+        const field = editingField(current.state);
         if (field?.kind === "reference" && !current.composing && referenceRef.current.getState() === null)
           return beginTokenQuery(current, field, text);
-        if (
-          text !== "@" ||
-          current.composing ||
-          literalSuppressed.current?.row_id === field?.row_id ||
-          !field || !referenceFor(field) ||
-          referenceRef.current.getState() !== null ||
-          field?.kind !== "body" ||
-          body?.type !== schema.nodes.body ||
-          body.content.size !== 0
-        )
-          return false;
+        if (field?.kind !== "body" || text !== "@" || current.composing ||
+          literalSuppressed.current?.row_id === field.row_id || !referenceFor(field) ||
+          referenceRef.current.getState() !== null || field.node.type !== schema.nodes.body ||
+          field.node.content.size !== 0) return false;
+        const body = field.node;
         latest.current.history?.boundary();
         current.updateState(EditorState.create({doc:current.state.doc,selection:current.state.selection,plugins:current.state.plugins}));
         referenceRef.current.begin(bodyFromNode(body), field.row_id, referenceFor(field));
@@ -2543,20 +2541,39 @@ function EmbeddedLabel(props: {resourceRef: string; label: string | null}
   const {resourceRef, label} = props;
   const runtime = usePaneRuntime();
   const {held, read, resource, readingRef} = useEmbeddedResource(resourceRef);
-  if (props.kind === "mention") {
-    const href = resource ? localResourceHref(resource, {activationRef: readingRef, activationField: props.field}) : null;
-    const text = embedDisplayLabel(resourceRef, props.field, label);
-    if (href === null) return text;
-    const activate = (event: TargetActivationEvent) => activateTargetLink({event, runtime, target: {href, labelHint: text}});
-    return <a href={href} data-workspace-rich-target="true" onClick={activate} onKeyDown={activate}>{text}</a>;
-  }
-  return <>
-    {label === null && resource?.kind === "highlight" && resource.authored_by_viewer && resource.body_pm_json?.content?.some(node => node.type === "image")
-      ? <><a href={`/highlights/${resourceRef.split(":")[1]}#annotation`}>annotation</a><NoteBodyPreview body={{body_pm_json: resource.body_pm_json, body_text: resource.body_text!}}/></> :
-    <a href={`/highlights/${resourceRef.split(":")[1]}#annotation`}>{label !== null ? label : resource?.kind === "highlight" && resource.authored_by_viewer && resource.body_pm_json !== null
-      ? <NoteBodyPreview body={{body_pm_json: resource.body_pm_json, body_text: resource.body_text!}}/>
-      : held || read.data ? "annotation unavailable" : "annotation"}</a>}
-  </>;
+  const ref = parseResourceRef(resourceRef);
+  const mediaId = ref?.scheme === "media" ? ref.id : null;
+  const summaries = useMediaSummaryIds(mediaId === null ? [] : [mediaId]);
+  const summary = mediaId === null ? null : summaries.resolve(mediaId);
+  const authored = useAuthoredThing(resource ?? null);
+  const field = props.kind === "annotation" ? "annotation" : props.field;
+  const text = embedDisplayLabel(resourceRef, field, label);
+  const href = props.kind === "annotation" ? (ref?.scheme === "highlight" ? `/highlights/${ref.id}#annotation` : null)
+    : resource ? localResourceHref(resource, {activationRef: readingRef, activationField: field})
+    : summary ? `/media/${summary.media_id}` : null;
+  const link = directLinkSource(resourceRef, text);
+  const open = href !== null && runtime ? { originPaneId: runtime.paneId, target: { href, labelHint: text } } : null;
+  const offered = open !== null || link !== null || summary !== null || authored.owned;
+  const {thing, more} = useThingMenu(() => offered ? {
+    head: { title: text }, open, link, here: [],
+    thing: summary ? { kind: "Media", summary, href: `/media/${summary.media_id}`, playbackSource: null, knownDescriptor: null } : authored.thing(),
+    revalidate: mediaId === null ? authored.revalidate : summaries.retry,
+  } : null, { touch: "Select" });
+  if (href === null) return offered
+    ? <span {...thing} tabIndex={0} aria-haspopup={more["aria-haspopup"]}>{text}</span> : text;
+  const activate = (event: TargetActivationEvent) => activateTargetLink({event, runtime, target: {href, labelHint: text}});
+  const annotation = props.kind === "annotation" && label === null && resource?.kind === "highlight"
+    && resource.authored_by_viewer && resource.body_pm_json !== null && resource.body_text !== null
+    ? { body_pm_json: resource.body_pm_json, body_text: resource.body_text } : null;
+  const preview = annotation && <NoteBodyPreview body={annotation}/>;
+  const standAlone = annotation?.body_pm_json?.content?.some(node => node.type === "image");
+  return <><a {...(offered ? thing : {})} href={href} data-workspace-rich-target="true"
+    aria-haspopup={offered ? more["aria-haspopup"] : undefined} onClick={activate} onKeyDown={event => {
+      if (offered) thing.onKeyDown?.(event);
+      if (!event.defaultPrevented) activate(event);
+    }}>{props.kind === "mention" || label !== null ? text
+      : standAlone ? "annotation" : preview ?? (held || read.data ? "annotation unavailable" : "annotation")}</a>
+    {standAlone ? preview : null}</>;
 }
 function EmbeddedWholeResource({resourceRef, scope, branch, atomic, inRow, onRevealRoot, beforeCollapse}: {
   resourceRef: string; scope: string; branch: OutlineBranch; atomic: boolean; inRow: boolean; onRevealRoot(): void; beforeCollapse?(): Promise<boolean>;
@@ -2592,7 +2609,7 @@ function EmbeddedWholeResource({resourceRef, scope, branch, atomic, inRow, onRev
     {!owned && !item && read.error !== null ? <AuthoredReadFailure {...read} noun="this item"/> : null}
     {owned || item ? atomic ? <ResourceLink item={owned ? authoredItem(owned, readingRef, localResourceHref(owned, {activationRef: readingRef})) : item!}/> : (
       <ResourceOutlineList scope={scope} ariaLabel="Embedded resource" branch={branch} onRevealRoot={onRevealRoot}>
-        <ResourceOutlineRow beforeCollapse={beforeCollapse} editable={false} inRow={inRow} incoming={null} defaultOpen={false} readingRef={readingRef}
+        <ResourceOutlineRow beforeCollapse={beforeCollapse} editable={false} inRow={inRow} defaultOpen={false} readingRef={readingRef}
           {...owned ? {resource: owned} : {item: item!}} occurrenceKey={scope}/>
       </ResourceOutlineList>
      ) : failure !== null ? <Failed error={failure} noun="embedded items" retry={{busy: loading, run: () => setAttempt(value => value + 1)}}/>

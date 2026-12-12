@@ -28,7 +28,7 @@ const COMMAND_IDS = Object.keys(NEXUS_COMMANDS) as NexusCommandId[];
 /** The first three phone slots keep their places when the field acquires words. */
 export const TEXT_ACTIONS = [
   { place: "today", command: "Nexus.Quick.Note", caption: "note", label: "note to today", icon: Icon.Today, add: true, holds: true },
-  { place: "librarian", command: "Nexus.Quick.Chat", caption: "ask", label: "ask the librarian", icon: Icon.Chat, add: false, holds: true },
+  { place: "librarian", command: "Nexus.Quick.Chat", caption: "ask", label: NEXUS_COMMANDS["Nexus.Quick.Chat"].label, icon: Icon.Chat, add: false, holds: true },
   { place: "notes", command: "Nexus.Quick.Page", caption: "page", label: "new page", icon: Icon.Page, add: true, holds: false },
 ] as const;
 const PLACES: readonly DestinationId[] = [...TEXT_ACTIONS.map(action => action.place), "lectern", "libraries", "podcasts", "browse", "feeds", "atlas", "oracle"];
@@ -266,7 +266,8 @@ export function syncRows(input: Reference & {
   for (const id of COMMAND_IDS) {
     const command = NEXUS_COMMANDS[id];
     const action = command.action("");
-    const tier = tierOf(action.kind === "Available" ? learnedHref(action.target) : null, command.label, command.keywords);
+    const searchLabel = TEXT_ACTIONS.find(action => action.command === id)?.caption ?? command.label;
+    const tier = tierOf(action.kind === "Available" ? learnedHref(action.target) : null, searchLabel, command.keywords);
     if (tier) rows.push(commandRow(id, tier, "", usage));
   }
   if (plain) for (const item of input.recent) {
@@ -306,10 +307,11 @@ export function arrivalRows(input: Reference & {
     .map(match => ranked(localRow(match, panes, "Lexical", usage)));
   const remote = (results: readonly Schema<"SearchResourceOut">[], stream: NexusStream): NexusRow[] => results.map(result => ranked({
     ...resourceRow(result.item, panes, stream, content(result.match_method), usage),
-    match: result.match, matchMethod: result.match_method, matchingPassage: result.matching_passage,
+    actionOwner: result.action_owner, match: result.match, matchMethod: result.match_method, matchingPassage: result.matching_passage,
   }));
   const passages = (preview?.passages ?? []).map(passage => ranked({
-    ...resourceRow(passage.item, panes, "Passages", content(passage.match_method), usage), class: "Passage", match: passage.match, matchMethod: passage.match_method,
+    ...resourceRow(passage.item, panes, "Passages", content(passage.match_method), usage), class: "Passage",
+    actionOwner: passage.action_owner, match: passage.match, matchMethod: passage.match_method,
   }));
   // Local authored rows own their refs; otherwise the earlier stream does.
   const owners = new Map<string, NexusRow>();
@@ -328,7 +330,10 @@ export function arrivalRows(input: Reference & {
     const owner = ref ? owners.get(`Resource:${ref}`) : undefined;
     if (!owner || !admittedKeys.includes(owner.key) || owner.localMatch || owner.matchingPassage || !passage.item || !passage.matchMethod) continue;
     if (passage.rank.tier === "Latched" && owner.rank.tier !== "Latched") continue;
-    owners.set(owner.key, { ...owner, matchingPassage: { item: passage.item, match: passage.match ?? null, match_method: passage.matchMethod, matched_field: passage.item.activation.field === "annotation" ? "annotation" : null } });
+    owners.set(owner.key, { ...owner, matchingPassage: {
+      item: passage.item, action_owner: passage.actionOwner ?? null, match: passage.match ?? null,
+      match_method: passage.matchMethod, matched_field: passage.item.activation.field === "annotation" ? "annotation" : null,
+    } });
     owners.delete(passage.key);
   }
   const tailRoom = PASSAGE_CAP - input.shown.filter(row => row.class === "Passage").length;

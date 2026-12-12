@@ -15,7 +15,7 @@ import { useOutcome } from "@/components/feedback/Feedback";
 import { Ruling } from "@/components/feedback/Ruling";
 import { useShell } from "@/components/feedback/stage";
 import DestinationChooser, { DestinationTrigger, setDestination } from "@/components/libraries/DestinationChooser";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import switchboard from "@/components/switchboard/Switchboard.module.css";
 import Button from "@/components/ui/Button";
 import collection from "@/components/ui/Collection.module.css";
@@ -32,15 +32,17 @@ import { extractLinks } from "@/lib/extractLinks";
 import { fetchRecentImports, type ImportItem } from "@/lib/imports/api";
 import { attentionPhrase, importLine } from "@/lib/imports/copy";
 import { useImports } from "@/lib/imports/ImportsProvider";
-import { ADMIT_LIMIT, useImportCreation, useImportIntake, type IntakeLine } from "@/lib/imports/intake";
-import { colophon, linkPointer, lineView, pointer, type LineVerb } from "@/lib/imports/lineView";
+import { ADMIT_LIMIT, useImportCreation, useImportIntake, type IntakeDismissal, type IntakeLine } from "@/lib/imports/intake";
+import { colophon, linkPointer, lineView, pointer, type LineVerb, type LineView } from "@/lib/imports/lineView";
 import { encodeImportsUrl } from "@/lib/imports/query";
 import { mediaKindLabel } from "@/lib/media/kind";
+import { useMediaSummaries } from "@/lib/media/MediaSummaryProvider";
+import type { HereRow } from "@/lib/menus/subject";
 import type { NexusPage } from "@/lib/nexus/model";
 import { flattenedPaste } from "@/lib/nexus/query";
 import { getPaneRouteIcon } from "@/lib/panes/paneRouteModel";
 import { useRenderEnvironment, useTouchCapable } from "@/lib/renderEnvironment/provider";
-import { assumeCanonicalResourceRef } from "@/lib/sharing/targets";
+import { directLinkSource } from "@/lib/resourceGraph/links";
 import { revealCollectionItem } from "@/lib/ui/collection";
 import { nextRovingIndexForKey } from "@/lib/ui/rovingIndex";
 import { workspaceTargetActivationIntent } from "@/lib/ui/targetActivation";
@@ -220,7 +222,7 @@ export default function ImportPage({ controller, page, mobile, scrollRef: import
     controller.openTarget({ kind: "InternalHref", ...target }, { disposition: { kind: disposition } });
   function press(line: IntakeLine, verb: ButtonVerb) {
     switch (verb.kind) {
-      case "Retry": return intake.retry(line.id);
+      case "Retry": return intake.retry(line);
       case "RetryWithout": return intake.retryWithout(line.id);
       case "ChooseAgain":
         again.current = line.id;
@@ -381,12 +383,14 @@ export default function ImportPage({ controller, page, mobile, scrollRef: import
             }
             const selected = row.key === active;
             const tabIndex = selected || mobile ? 0 : -1;
-            const cell = (name: string, content: ReactNode) => <div role="row" key={row.key} aria-selected={selected}
+            const group = (content: ReactNode) => <div role="row" key={row.key} aria-selected={selected}
               data-active={selected || undefined} className={`${collection.row} ${row.kind === "Line" ? styles.line : styles.row}`}
               {...(row.kind === "Line" && row.fall !== null ? { "data-fall": "", style: { animationDelay: `calc(${row.fall} * var(--duration-instant) * 0.4)` } } : {})}>
-              <div role="gridcell" id={cellId(row.key)} aria-label={name} className={styles.cell}
-                onClick={event => click(row, event)}>{content}</div>
+              {content}
             </div>;
+            const cell = (name: string, content: ReactNode) => group(
+              <div role="gridcell" id={cellId(row.key)} aria-label={name} className={styles.cell}
+                onClick={event => click(row, event)}>{content}</div>);
             switch (row.kind) {
               case "Commit": {
                 const [only, ...more] = row.links;
@@ -394,18 +398,9 @@ export default function ImportPage({ controller, page, mobile, scrollRef: import
                   ? cell(`import ${linkPointer(only!)}`, <><Icon.Upload size={20} aria-hidden="true" className={styles.glyph} /><span className={styles.label}>import <span className={styles.mono}>{linkPointer(only!)}</span></span></>)
                   : cell(`import ${row.links.length} links`, <><Icon.Upload size={20} aria-hidden="true" className={styles.glyph} /><span className={styles.label}>import {row.links.length} links</span></>);
               }
-              case "Line": {
-                const view = viewOf(row.line);
-                return cell(lineName(view), <ImportLine line={row.line} view={view} tabbable={selected || mobile}
-                  onVerb={verb => press(row.line, verb)}
-                  onDismiss={() => view.dismiss === "Stop" ? intake.stop(row.line.id) : intake.remove(row.line.id)}>
-                  {view.menu === null ? null : <ContextualActionMenu title={view.one.text} subjectKey={`import-line:${row.line.id}`}
-                    sections={[]} navigation={null} resourceRef={assumeCanonicalResourceRef(`media:${view.menu}`)}
-                    label={`more actions for ${view.one.text}`} align="end" triggerAttributes={{ tabIndex }}
-                    returnFocusTo={() => inputRef.current}
-                    renderTrigger={trigger => <OverflowMenuButton {...trigger} className={styles.menu} />} />}
-                </ImportLine>);
-              }
+              case "Line": return group(<IntakeCell line={row.line} view={viewOf(row.line)} tabIndex={tabIndex}
+                dismissal={intake.dismissal(row.line)} returnFocus={() => inputRef.current} onOpen={open}
+                onClick={event => click(row, event)} onVerb={verb => press(row.line, verb)} />);
               case "Email": return cell("email import", <Button ref={emailRef} tabIndex={tabIndex}
                 className={styles.emailTrigger} aria-expanded={emailExpanded} aria-controls={EMAIL_ID}
                 onClick={() => run(row, "Follow")}>email import</Button>);
@@ -447,6 +442,53 @@ export default function ImportPage({ controller, page, mobile, scrollRef: import
         }} />
     </section>
   );
+}
+
+function IntakeCell({ line, view, tabIndex, dismissal, returnFocus, onClick, onOpen, onVerb }: {
+  readonly line: IntakeLine;
+  readonly view: LineView;
+  readonly tabIndex: number;
+  readonly dismissal: IntakeDismissal | null;
+  readonly returnFocus: () => HTMLElement | null;
+  readonly onClick: (event: MouseEvent<HTMLDivElement>) => void;
+  readonly onOpen: (target: WorkspaceTarget, disposition: Disposition) => void;
+  readonly onVerb: (verb: ButtonVerb) => void;
+}) {
+  const { stage } = line;
+  const truth = stage.kind === "Accepted" ? stage.truth : null;
+  const seed = truth?.kind === "Readable" || truth?.kind === "Failed" ? truth.summary : null;
+  const media = useMediaSummaries(seed ? [seed] : []);
+  const summary = seed && media.resolve(seed);
+  const { verb } = view;
+  const target = verb?.kind === "Open" || verb?.kind === "SeeWhy" || verb?.kind === "AllImports" ? verb.target : null;
+  const title = view.one.text;
+  const { thing, more } = useThingMenu(() => {
+    const here: HereRow[] = [];
+    if (target) here.push(
+      { kind: "Available", verb: "Open", run: () => onOpen(target, "Follow") },
+      { kind: "Available", verb: "OpenBeside", run: () => onOpen(target, "Fork") },
+    );
+    if (stage.kind === "Refused" && line.source.kind === "File" && verb?.kind === "Retry") {
+      here.push({ kind: "Available", verb: "RetryUpload", run: () => onVerb(verb) });
+    }
+    if (dismissal) here.push({ kind: "Available", verb: dismissal.kind, run: dismissal.run });
+    return {
+      head: { title },
+      thing: summary ? { kind: "Media", summary, href: `/media/${summary.media_id}`, playbackSource: null, knownDescriptor: null }
+        : { kind: "Ref" },
+      open: null,
+      link: summary ? directLinkSource(`media:${summary.media_id}`, title) : null,
+      here, revalidate: media.retry,
+    };
+  }, { returnFocus });
+  const hasMenu = !!(target || dismissal || summary);
+  return <div {...(hasMenu ? thing : {})} role="gridcell" id={cellId(lineKey(line))} aria-label={lineName(view)}
+    className={styles.cell} onClick={onClick}>
+    <ImportLine line={line} view={view} tabbable={tabIndex === 0} onVerb={onVerb}>
+      {hasMenu ? <OverflowMenuButton {...more} data-row-focusable="" tabIndex={tabIndex}
+        aria-label={`more actions for ${title}`} className={styles.menu} /> : null}
+    </ImportLine>
+  </div>;
 }
 
 /** Where a shelf row leads: the work once it reads, else its import in all imports. */

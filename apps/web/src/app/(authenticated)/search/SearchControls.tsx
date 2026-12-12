@@ -113,7 +113,7 @@ export function useSearchCollation({ query, commit, inputRef }: {
     words: {
       label: "search your nexus", value: draft, applied: query.text, input: inputRef,
       onChange: value => { caret.current = inputRef.current?.selectionStart ?? null; setDraft(value); },
-      onClear: clearText, standing: true, onSubmit: null, rows: null, notice: null, verbs: [],
+      onClear: clearText, standing: true, onSubmit: null, rows: null, notice: null,
       field: {
         onCompositionStart: () => setComposing(true), onCompositionEnd: () => setComposing(false),
         "aria-keyshortcuts": "Enter Escape",

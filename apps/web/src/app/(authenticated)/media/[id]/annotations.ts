@@ -465,6 +465,9 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
         linkReads++;
       };
     },
+    revalidateEvidence() {
+      if (remote.status === "ready") void readRemote();
+    },
     refresh() {
       local.retry();
       void readLinks();

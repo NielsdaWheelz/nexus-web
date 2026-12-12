@@ -91,7 +91,7 @@ export interface AnnotationVerbs {
   chooseMark(id: string): void;
   closeMenu(): void;
   recolour(color: HighlightColor | null): void;
-  remove(id: string): void;
+  remove(id: string): Promise<void> | undefined;
   closeNoteEdit(): void;
 }
 
@@ -298,7 +298,7 @@ export function useAnnotationVerbs(input: {
     if (!annotation || !writing) return;
     showNotice(null);
     const remove = () => deleteResource(writing, {ref: annotation.ref}).then(() => {setFocused(current => current === id ? null : current); highlightDeleted(id);});
-    void remove().catch(error => fail(error, "couldn’t delete the highlight.", remove));
+    return remove().catch(error => { fail(error, "couldn’t delete the highlight.", remove); });
   }, [fail, highlightDeleted, store, writing, showNotice]);
 
   // Resource actions target this visit; no other mounted reader may consume them.
@@ -324,7 +324,8 @@ export function useAnnotationVerbs(input: {
       case "EditHighlightBounds":
         return editBounds(id);
       case "DeleteHighlight":
-        return remove(id);
+        void remove(id);
+        return;
     }
   }, [annotate, claim, delivery, editBounds, marks, openEvidence, remove, retireSelection, setSelectionIssue, showBounds, store, showNotice]);
 

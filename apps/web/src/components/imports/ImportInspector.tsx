@@ -6,7 +6,6 @@ import { Ruling } from "@/components/feedback/Ruling";
 import MetadataResearchActions from "@/components/media/MetadataResearchActions";
 import MetadataResearchResult from "@/components/media/MetadataResearchResult";
 import ButtonLink from "@/components/ui/ButtonLink";
-import Button from "@/components/ui/Button";
 import ResourceList from "@/components/ui/ResourceList";
 import { useBusyActionIds } from "@/lib/actions/ResourceActionsProvider";
 import type { ApiError } from "@/lib/api/client";
@@ -28,7 +27,7 @@ import { definePaneVisitDataKey, PaneRefreshAnchor } from "@/lib/workspace/paneR
 import { useVariableIndex } from "@/lib/collections/variableIndex";
 import { INDEX_WINDOW_THRESHOLD } from "@/lib/collections/measuredIndexWindow";
 import { assertNever } from "@/lib/assertNever";
-import { ImportCommandControl, ImportObligationActions, useDismissAction } from "./ImportActions";
+import { ImportCommandControl, ImportObligationActions, ImportRemovalMenu, useDismissAction } from "./ImportActions";
 import styles from "./ImportInspector.module.css";
 
 const RECORD = definePaneVisitDataKey<Visit<ImportHistory>>("Imports.Record");
@@ -56,7 +55,7 @@ export default function ImportInspector({ importRef }: { readonly importRef: str
   if (detail.status === "failed") return <Failed error={detail.error} noun="import details" retry={{ run: detail.refetch, busy: detail.retrying }} />;
   return <>
     {detail.error === null ? null : <Failed error={detail.error} noun="updated import details" retry={{ run: detail.refetch, busy: detail.refreshing }} />}
-    <Detail key={importRef} detail={detail.data} />
+    <Detail key={importRef} detail={detail.data} revalidate={() => detail.revalidate({ passive: true })} />
   </>;
 }
 
@@ -87,7 +86,7 @@ function obligationFact(item: ImportItem, key: "source" | "search", at: (value: 
   }
 }
 
-function Detail({ detail }: { readonly detail: ImportDetail }) {
+function Detail({ detail, revalidate }: { readonly detail: ImportDetail; readonly revalidate: () => void }) {
   const display = useRenderEnvironment();
   const runtime = requirePaneRuntime(usePaneRuntime(), "ImportInspector");
   const { item, source_issues: issues, related_imports: related, pending_captures: captures, original_source: original, email_source: email } = detail;
@@ -113,14 +112,14 @@ function Detail({ detail }: { readonly detail: ImportDetail }) {
         {restriction === null ? null : <p>{restriction}</p>}
         {slot.recovery?.kind === "RetryUpload" && item.original_filename !== null ? <p>choose the original file: {item.original_filename}</p> : null}
         <div className={styles.actions}>
-          <ImportObligationActions item={item} obligation={key} />
-          {dismiss === null ? null : <ImportCommandControl action={dismiss} label="dismiss" />}
+          <ImportObligationActions item={item} obligation={key} revalidate={revalidate} />
+          {dismiss === null ? null : <ImportCommandControl action={dismiss} revalidate={revalidate} />}
         </div>
       </section>;
     })}
-    {metadataUnsettled ? <MetadataSection item={item} standing /> : null}
+    {metadataUnsettled ? <MetadataSection item={item} standing revalidate={revalidate} /> : null}
     {captures.length === 0 ? null : <section className={styles.section}><h3>pending captures</h3>
-      {captures.map(capture => <PendingCapture key={capture.session_id} capture={capture} />)}
+      {captures.map(capture => <PendingCapture key={capture.session_id} capture={capture} revalidate={revalidate} />)}
     </section>}
     {related.map(relation => {
       const sibling = relation.item;
@@ -136,7 +135,7 @@ function Detail({ detail }: { readonly detail: ImportDetail }) {
       </section>;
     })}
     {issues.length === 0 ? null : <section className={styles.section}><h3>source quality</h3><SourceIssuesNotice issues={issues} /></section>}
-    {metadataUnsettled ? null : <MetadataSection item={item} standing={false} />}
+    {metadataUnsettled ? null : <MetadataSection item={item} standing={false} revalidate={revalidate} />}
     <section className={styles.section}><h3>record</h3><Record importRef={item.ref} /></section>
     <section className={styles.section}><h3>particulars</h3>
       {email === null ? null : <div className={styles.email}><h4>received by email</h4>
@@ -157,7 +156,7 @@ function Detail({ detail }: { readonly detail: ImportDetail }) {
   </div>;
 }
 
-function MetadataSection({ item, standing }: { readonly item: ImportItem; readonly standing: boolean }) {
+function MetadataSection({ item, standing, revalidate }: { readonly item: ImportItem; readonly standing: boolean; readonly revalidate: () => void }) {
   const display = useRenderEnvironment();
   const dismiss = useDismissAction(item);
   const metadata = item.obligations.metadata;
@@ -189,12 +188,12 @@ function MetadataSection({ item, standing }: { readonly item: ImportItem; readon
     {unfinished !== null && unfinished.job_id !== operation?.job_id ? <p>{metadataOperationSummary(unfinished, at)} · <Moment value={unfinished.created_at} /></p> : null}
     {metadata.retry.status === "blocked" && !(metadata.retry.reason === "active" && unfinished !== null) ? <p>{metadataRetryBlockedCopy(metadata.retry)}</p> : null}
     <div className={styles.actions}><MetadataResearchActions mediaId={item.media_id} title={item.title} view={metadata} />
-      {!standing || dismiss === null ? null : <ImportCommandControl action={dismiss} label="dismiss" />}
+      {!standing || dismiss === null ? null : <ImportCommandControl action={dismiss} revalidate={revalidate} />}
     </div>
   </section>;
 }
 
-function PendingCapture({ capture }: { readonly capture: Schema<"PendingCapture"> }) {
+function PendingCapture({ capture, revalidate }: { readonly capture: Schema<"PendingCapture">; readonly revalidate: () => void }) {
   const commands = useImportCommands();
   const busy = useBusyActionIds(`upload:${capture.session_id}`).has("RemoveUpload");
   let label: string;
@@ -205,7 +204,8 @@ function PendingCapture({ capture }: { readonly capture: Schema<"PendingCapture"
     default: return assertNever(capture.state);
   }
   return <div><p>{label} · <Moment value={capture.accepted_at} /></p>
-    <Button aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => { if (!busy) commands.discardCapture(capture.session_id); }}>discard capture</Button>
+    <ImportRemovalMenu title="capture" action={{ verb: "DiscardCapture", reason: busy ? "removing." : undefined,
+      run: () => commands.discardCapture(capture.session_id, revalidate) }} revalidate={revalidate} />
   </div>;
 }
 

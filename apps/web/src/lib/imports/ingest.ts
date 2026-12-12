@@ -127,7 +127,7 @@ export interface UploadAttempt {
   expired: boolean;
 }
 
-export function createUploadAttempt(id = crypto.randomUUID()): UploadAttempt {
+export function createUploadAttempt(id: string = crypto.randomUUID()): UploadAttempt {
   return { id, guard: null, session: null, confirmation: null, confirmation_unsettled: false, bytes_uploaded: false, review_required: false, expired: false };
 }
 

@@ -10,10 +10,7 @@ import Tooltip from "@/components/ui/Tooltip";
 import { useImportIntake } from "@/lib/imports/intake";
 import { requestNexusOpen } from "@/lib/nexus/events";
 import { sectionDestinationIdForHref } from "@/lib/panes/paneRouteModel";
-import {
-  activateTargetLink,
-  type AppNavActivationResult,
-} from "@/lib/panes/targetLinkActivation";
+import { activateTargetLink } from "@/lib/panes/targetLinkActivation";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
 import { NAV_COLLAPSED_COOKIE } from "@/lib/renderEnvironment/types";
 import { playerStatus } from "@/lib/player/barModel";
@@ -24,13 +21,9 @@ import { cx } from "@/lib/ui/cx";
 import type { TargetActivationEvent } from "@/lib/ui/targetActivation";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { useLatestWorkspace, useWorkspaceStore } from "@/lib/workspace/store";
-import type { WorkspaceTargetActivationResult } from "@/lib/workspace/targetActivation";
+import type { WorkspaceTarget, WorkspaceTargetDisposition } from "@/lib/workspace/targetActivation";
 import AccountMenu from "./AccountMenu";
-import {
-  isAccountDestinationId,
-  NAV_RAIL,
-  type NavItem,
-} from "./navModel";
+import { isAccountDestinationId, NAV_RAIL } from "./navModel";
 import styles from "./AppNav.module.css";
 
 export default function AppNav() {
@@ -49,7 +42,7 @@ export default function AppNav() {
 
 function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const { unsettled } = useImportIntake();
-  const { state, activateWorkspaceTarget } = useWorkspaceStore();
+  const { state } = useWorkspaceStore();
   const latestWorkspace = useLatestWorkspace();
   const [indicator, setIndicator] = useState<{ top: number; height: number } | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -66,35 +59,22 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
     setIndicator(item ? { top: item.offsetTop, height: item.offsetHeight } : null);
   }, [section, collapsed]);
 
-  // An ordinary rail link survives navigation and keeps focus. A menu item
-  // yields to a changed destination; an unchanged one returns to its trigger.
-  function navigate(
-    event: TargetActivationEvent,
-    item: NavItem,
-    fromMenu = false,
-  ): AppNavActivationResult {
-    let result = null as WorkspaceTargetActivationResult | null;
-    const handled = activateTargetLink({
-      event,
-      target: { href: item.href },
-      runtime: {
-        activateTarget: ({ target, disposition }) => {
-          return result = activateWorkspaceTarget({
-            originPaneId: state.active_primary_pane_id,
-            target,
-            disposition,
-          });
-        },
-      },
-    });
-    if (handled === "unhandled" || handled === "consumed" || result?.kind === "Cancelled") return handled === "unhandled" ? handled : "consumed";
-    if (result?.kind === "Unchanged" || (!fromMenu && handled === "handled-default")) {
-      const workspace = latestWorkspace();
-      const focus = workspace.pendingPaneFocus;
-      if (focus && focus.paneId === result?.paneId) workspace.claimPaneFocus(focus);
-      return "handled-source-focus";
+  function openTarget(target: WorkspaceTarget, disposition: WorkspaceTargetDisposition, keepSourceFocus: boolean) {
+    const workspace = latestWorkspace();
+    const result = workspace.activateWorkspaceTarget({ originPaneId: workspace.state.active_primary_pane_id, target, disposition });
+    if (result.kind !== "Cancelled" && (result.kind === "Unchanged" || keepSourceFocus)) {
+      const settled = latestWorkspace();
+      const focus = settled.pendingPaneFocus;
+      if (focus?.paneId === result.paneId) settled.claimPaneFocus(focus);
     }
-    return "handled-destination-focus";
+    return result;
+  }
+
+  function navigate(event: TargetActivationEvent, href: string) {
+    activateTargetLink({
+      event, target: { href },
+      runtime: { activateTarget: ({ target, disposition }) => openTarget(target, disposition, disposition.kind === "Follow") },
+    });
   }
 
   const home = NAV_RAIL[0];
@@ -105,8 +85,8 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
           href={home.href}
           className={styles.brandLink}
           aria-label="Nexus — Home"
-          onClick={(event) => navigate(event, home)}
-          onKeyDown={(event) => navigate(event, home)}
+          onClick={(event) => navigate(event, home.href)}
+          onKeyDown={(event) => navigate(event, home.href)}
         >
           <AsterismMark className={styles.brandMark} />
           <span className={styles.brandText}>Nexus</span>
@@ -172,8 +152,8 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
                       className={cx(buttonClassName({}), styles.item)}
                       aria-label={item.label}
                       aria-current={active ? "page" : undefined}
-                      onClick={(event) => navigate(event, item)}
-                      onKeyDown={(event) => navigate(event, item)}
+                      onClick={(event) => navigate(event, item.href)}
+                      onKeyDown={(event) => navigate(event, item.href)}
                     >
                       <Glyph className={styles.icon} size={20} aria-hidden="true" />
                       <span className={styles.label}>{item.label}</span>
@@ -209,18 +189,17 @@ function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         />
         <AccountMenu
           activeId={accountActive ? section : null}
-          placement="above"
-          align="start"
-          onNavigate={(event, item) => navigate(event, item, true)}
+          onNavigate={(target, disposition) => openTarget(target, disposition, false)}
           renderTrigger={(trigger, accountMark) => (
             <Tooltip text="account" placement="right" openDelayMs={0}
-              disabled={!collapsed || trigger["aria-expanded"]} triggerRef={trigger.ref}
+              disabled={!collapsed}
               renderTrigger={help => (
                 <button
                   {...trigger}
                   {...help}
                   type="button"
                   className={cx(buttonClassName({}), styles.item)}
+                  onPointerDown={event => { help.onPointerDown(event); trigger.onPointerDown?.(event); }}
                   aria-describedby={cx(help["aria-describedby"], trigger["aria-describedby"]) || undefined}
                   aria-current={accountActive ? "page" : undefined}
                 >

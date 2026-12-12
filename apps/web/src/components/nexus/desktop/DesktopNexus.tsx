@@ -4,11 +4,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import AsterismMark from "@/components/AsterismMark";
 import { ExcerptDialog } from "@/components/resources/ExcerptDisclosure";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
 import Input from "@/components/ui/Input";
 import ModalFrame from "@/components/ui/ModalFrame";
 import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
-import type { ContextualActionsInput } from "@/lib/actions/useContextualActions";
 import type { NexusCommandId, NexusRow } from "@/lib/nexus/model";
 import { ARRIVAL_ONSET_MS, PASSAGE_CAP, RULING_DELAY_MS, STAR_GRACE_MS, STAR_ONSET_MS } from "@/lib/nexus/policy";
 import { TEXT_ACTIONS } from "@/lib/nexus/rows";
@@ -19,8 +17,9 @@ import { formatShortcut, SHORTCUTS, shortcutAriaKeys, usesMeta } from "@/lib/sho
 import { revealCollectionItem } from "@/lib/ui/collection";
 import { isTopmostInteractionOwner } from "@/lib/ui/overlay";
 import { workspaceTargetActivationIntent } from "@/lib/ui/targetActivation";
+import { isMenuKey } from "@/lib/ui/usePress";
 import { HeldSlip } from "../HeldSlip";
-import { NexusNotices, nexusRowAlias, nexusRowName, nexusRowVerbs, typedSideHead } from "../NexusRow";
+import { NexusNotices, hasNexusMenu, nexusRowAlias, nexusRowName, typedSideHead, useNexusMenu } from "../NexusRow";
 import NexusPages from "../NexusPages";
 import type { NexusController } from "../useNexusController";
 import HeadwordRow from "./HeadwordRow";
@@ -50,7 +49,6 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
   const legendRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const composing = useRef(false);
-  const caret = useRef<{ start: number; end: number; direction: "forward" | "backward" | "none" } | null>(null);
   const [excerpt, setExcerpt] = useState<ResourceItem | null>(null);
   const [inputFocused, setInputFocused] = useState(false);
   const [legendWord, setLegendWord] = useState<NexusCommandId | "today" | null>(null);
@@ -73,10 +71,11 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
   const firstDown = block[0] ?? apparatus[0] ?? (lookup || withdrawn ? catchword : null);
   const held = new Set(controller.list.held);
   const listed = new Set(controller.list.rows.map(row => row.key));
-  const verbs = active ? nexusRowVerbs(active, active.state === "Current", controller, setExcerpt) : null;
-  const occurrence = verbs?.menu?.sections?.[0]?.actions ?? [];
-  const menu: ContextualActionsInput | null = verbs?.menu && (verbs.menu.resourceRef !== undefined || occurrence.length > 0)
-    ? { ...verbs.menu, sections: [{ id: "Occurrence", actions: [...verbs.pair, ...occurrence] }] } : null;
+  const menuRows = rows.filter(hasNexusMenu);
+  const menu = active !== null && menuRows.includes(active);
+  const { thing, more, openByKey } = useNexusMenu(controller, menuRows, {
+    returnFocus: () => inputRef.current, showExcerpt: setExcerpt,
+  });
   const pointerPress = useRef<{ key: string; x: number; y: number; moved: boolean } | null>(null);
   const pointerRest = useRef<{ x: number; y: number } | "Travelled" | null>(null);
 
@@ -125,11 +124,6 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
     if (document.activeElement === inputRef.current) controller.selectRow(key);
   }
 
-  function openMenu() {
-    const input = inputRef.current;
-    caret.current = input ? { start: input.selectionStart ?? 0, end: input.selectionEnd ?? 0, direction: input.selectionDirection ?? "none" } : null;
-    triggerRef.current?.click();
-  }
   const { submitRow } = controller;
   const shortcutWord = chord === "Nexus.Ask" ? "Nexus.Quick.Chat" : chord === "Nexus.Keep" || chord === "Nexus.KeepOpen" ? "Nexus.Quick.Note" : null;
   const command = shortcutWord ?? legendWord;
@@ -147,7 +141,7 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
   if (command !== null && reason === null) {
     const legendVerbs: Record<NexusCommandId | "today", string> = {
       "Nexus.Quick.Note": argument || controller.held ? "note to today" : "open today at a new line",
-      "Nexus.Quick.Chat": "ask the librarian",
+      "Nexus.Quick.Chat": NEXUS_COMMANDS["Nexus.Quick.Chat"].label,
       "Nexus.Quick.Import": "open import", today: "open today",
       "Nexus.Quick.Page": argument ? "new page with this title" : "new page",
       "Nexus.Quick.Library": argument ? "new library with this name" : "new library", "Nexus.Quick.Browse": "browse…",
@@ -167,6 +161,7 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
     return <div key={row.key} role="row" aria-selected={selected} className={styles.line} data-active={selected || undefined}
       data-band={listed.has(row.key) && !held.has(row.key) ? "arriving" : undefined}>
       <div id={candidateId(row.key)} role="gridcell" aria-label={nexusRowName(row, row.state === "Current", null)} className={styles.cell}
+        data-nexus-control={row.key} {...(menuRows.includes(row) ? thing : {})}
         onPointerMove={event => movePointer(row.key, event)}>
         <div className={styles.primary} aria-disabled={row.action.kind === "Unavailable" || undefined}
           onPointerDown={event => {
@@ -190,23 +185,8 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
         </div>
         <span className={styles.locator}>
           {locator}
-          {selected && menu ? <ContextualActionMenu {...menu} label={`options for ${row.label}`} triggerAttributes={{ tabIndex: -1 }}
-            renderTrigger={props => <OverflowMenuButton {...props} onClickCapture={() => controller.selectRow(row.key)}
-              onKeyDown={event => {
-                const arrow = !event.defaultPrevented && (event.key === "ArrowUp" || event.key === "ArrowDown");
-                props.onKeyDown(event);
-                if (arrow && event.defaultPrevented) controller.selectRow(row.key);
-              }} />}
-            triggerRef={node => { triggerRef.current = node; }} returnFocusTo={() => inputRef.current}
-            onOpenChange={open => {
-              const input = inputRef.current;
-              if (open) {
-                caret.current = input ? { start: input.selectionStart ?? 0, end: input.selectionEnd ?? 0, direction: input.selectionDirection ?? "none" } : null;
-                return;
-              }
-              const saved = caret.current;
-              if (input && saved) input.setSelectionRange(saved.start, saved.end, saved.direction);
-            }} /> : null}
+          {selected && menu ? <OverflowMenuButton {...more} ref={triggerRef} tabIndex={-1}
+            aria-label={`options for ${row.label}`} data-nexus-control={row.key} /> : null}
         </span>
       </div>
     </div>;
@@ -261,9 +241,14 @@ export default function DesktopNexus({ controller }: { controller: NexusControll
               } else if (event.key === "Tab") {
                 if (controller.held !== null && (event.shiftKey || plain && !menu)) return;
                 event.preventDefault();
-                if (plain && menu) openMenu();
+                if (plain && menu) triggerRef.current?.click();
               }
-              else if (plain && event.key === "ArrowRight" && atEnd && menu) { event.preventDefault(); openMenu(); }
+              else if (isMenuKey(event) && active && menu) {
+                event.preventDefault();
+                const result = document.getElementById(candidateId(active.key));
+                if (result && !event.repeat) openByKey(result);
+              }
+              else if (plain && event.key === "ArrowRight" && atEnd && menu) { event.preventDefault(); triggerRef.current?.click(); }
               else if (plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                 event.preventDefault();
                 if (event.key === "ArrowUp" && index <= 0) { legendRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); return; }

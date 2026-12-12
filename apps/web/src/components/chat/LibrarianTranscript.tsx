@@ -60,7 +60,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   history: ServerValue<Timeline>;
   adopted: readonly Turn[];
   retryBlocked: string | null;
-  onRetry(runId: string, question: string): void;
+  onRetry(runId: string, question: string): Promise<void>;
   scrollport: HTMLDivElement;
   actionSlot: HTMLDivElement | null;
   reveal: LibrarianReveal | null;
@@ -84,6 +84,8 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   }, []);
   const transcript = useRef<HTMLDivElement>(null);
   const timeline = history.status === "ready" ? history.data : null;
+  const { revalidate } = history;
+  const revalidateMenu = useCallback(() => revalidate({ passive: true }), [revalidate]);
   const order = useMemo(() => {
     const canonical = timeline?.order ?? EMPTY_ORDER;
     const accepted = new Set(canonical.map(key => key.run_id));
@@ -323,7 +325,8 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
                   day={newDay ? { label, full: formats.full(date) } : null}
                   imprint={newDay || (previous !== null && imprintOf(previous) !== imprint) ? imprint : ""}
                   retry={retryLabel(turn, view.shown, formats)} retried={next?.retry_of_run_id === turn.run_id}
-                  time={formats.time(date)} refresh={history.revalidate} onInspect={scroll.handle.inspectDisclosure}
+                  time={formats.time(date)} refresh={history.revalidate} revalidateMenu={revalidateMenu}
+                  onInspect={scroll.handle.inspectDisclosure}
                   onRetry={() => onRetry(turn.run_id, turn.user_message.content)} retryBlocked={retryBlocked} inlineAttachments={references.inlineAttachments}
                   citationPassages={references.passagesByMessage.get(turn.assistant_message.id) ?? EMPTY_CITATION_PASSAGES}
                   onReadTurn={bodies.adopt} onRevealReferences={references.reveal} />

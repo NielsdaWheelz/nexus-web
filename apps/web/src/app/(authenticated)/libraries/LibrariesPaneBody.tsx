@@ -113,7 +113,7 @@ function Libraries() {
     query: invalid ? undefined : { kind: "Collation", collation: {
       words: { label: "filter libraries", value: filter, applied: filter,
         onChange: text => setFilter(truncatePaneSearchQuery(text)), onClear: () => setFilter(""),
-        standing: false, onSubmit: null, rows: { status: rowStatus, announce: list.status === "ready" && failure === null }, notice: null, verbs: [] },
+        standing: false, onSubmit: null, rows: { status: rowStatus, announce: list.status === "ready" && failure === null }, notice: null },
       dimensions: [], order: null, reset: null,
     } },
     refresh: { kind: "Refreshable", sourceKey: "Libraries.Index", execute },

@@ -42,8 +42,8 @@ import {
   type OrderRevision,
   type PendingMove,
 } from "@/lib/collections/order";
-import { admissionRefusal, isApiError } from "@/lib/api/client";
-import type { Schema } from "@/lib/api/wire";
+import { admissionRefusal, apiFetch, isApiError, isSameSystemApiDefect, requestWithDeadline, type ApiError } from "@/lib/api/client";
+import type { ApiJson, Schema } from "@/lib/api/wire";
 import { catalogLine } from "@/lib/catalog/copy";
 import type { HeldWrite } from "@/lib/consumption/collectionCommands";
 import { refuseLibrary } from "@/lib/libraries/errors";
@@ -151,6 +151,23 @@ const floorOf = (lane: Lane, read: OrderRevision | null) =>
     ? null
     : newer(newer(read, lane.lastAck), lane.acked?.revision ?? null);
 
+async function settleFencedEnsure(request: Request, refusal: ApiError, signal: AbortSignal) {
+  // Removal also fences the lectern. Only the exact media read can establish absence.
+  let reason: unknown = refusal;
+  try {
+    await requestWithDeadline({ signal, timeoutMs: 5_000, request: signal =>
+      apiFetch<ApiJson<"/media/{media_id}", "get">>(`/api/media/${request.mediaId}`, { signal }),
+    });
+  } catch (observed) {
+    if (!isApiError(observed) || isSameSystemApiDefect(observed) ||
+        observed.status === 404 && (observed.code === "E_NOT_FOUND" || observed.code === "E_MEDIA_NOT_FOUND"))
+      reason = observed;
+    // justify-ignore-error: the established write refusal survives an inconclusive read.
+  }
+  if (signal.aborted) request.settle("Superseded");
+  else request.reject(reason);
+}
+
 export function LecternProvider({ children }: { readonly children: ReactNode }) {
   const [defect, fail] = useState<{ error: unknown } | null>(null);
   const stamped = usePaneFreeServerValue({
@@ -239,11 +256,14 @@ export function LecternProvider({ children }: { readonly children: ReactNode }) 
         request.unconfirmed += 1;
         request.settle("Unconfirmed");
         break;
-      case "Refused":
-        if (result.error.code === "E_RESOURCE_CONFLICT") rereadAfterRefusal();
+      case "Refused": {
+        const fenced = result.error.code === "E_RESOURCE_CONFLICT";
+        if (fenced) rereadAfterRefusal();
         lane.requests.delete(request.mediaId);
-        request.reject(result.error);
+        if (fenced && intent.kind === "Ensure") void settleFencedEnsure(request, result.error, signal);
+        else request.reject(result.error);
         break;
+      }
       case "Defect":
         lane.requests.delete(request.mediaId);
         request.reject(result.error);

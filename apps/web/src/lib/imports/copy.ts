@@ -620,15 +620,9 @@ export function attentionPhrase(count: number): string {
   return count === 1 ? "1 needs attention" : `${count} need attention`;
 }
 
-/** The complete description of a positive Imports attention observation. `_refreshFailed`
- * stays until the account menu stops passing it (L7): a failed refresh says nothing. */
+/** The complete description of a positive Imports attention observation. */
 export function importAttentionDescription(count: number): string {
   return `imports: ${attentionPhrase(count)}`;
-}
-
-/** A count as the badge and mode navigation print it; the exact count is spoken. */
-export function countText(count: number): string {
-  return count > 99 ? "99+" : String(count);
 }
 
 /** A modeled ApiError, or the defect rethrown for the screen boundary. */

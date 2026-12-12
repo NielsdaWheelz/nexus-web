@@ -611,8 +611,9 @@ def _obligation(
         waiting = "AwaitingUploadConfirmation" if active else None
         status = "Queued" if active else None
     else:
-        offer = facts.source_offer if key == "source" else facts.search_offer
-        restriction = facts.source_restriction if key == "source" else facts.search_restriction
+        recovery = facts.source if key == "source" else facts.search
+        offer = None if isinstance(recovery, str) else recovery
+        restriction = recovery if isinstance(recovery, str) else None
         waiting = _waiting(row, job) if active else None
         status = (
             None if not active else "Processing" if row[f"{job}_status"] == "running" else "Queued"

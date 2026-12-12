@@ -2,17 +2,17 @@
 
 // Exact source positions paint in two passive lanes. Full-width spatial bands
 // expose every destination through the reader's shared links and action menu.
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
-import ActionMenu from "@/components/ui/ActionMenu";
+import { useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import Tooltip from "@/components/ui/Tooltip";
 import type { Schema } from "@/lib/api/wire";
 import { compareStableString } from "@/lib/display/format";
-import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
+import { placeMenu } from "@/lib/menus/verbs";
 import { useActionFocusRecovery } from "@/lib/ui/useActionFocusRecovery";
 import { useReaderState, type Reader, type ReaderState } from "../DocumentReader";
 import type { ReaderDestination } from "../location";
-import { sourceTarget, type HighlightColor, type Structure } from "../model";
-import { activateReaderDestination, ReaderLink } from "../navigation";
+import type { HighlightColor, ReaderDocument, Structure } from "../model";
+import { readerMenuTarget, ReaderLink } from "../navigation";
 import styles from "./chrome.module.css";
 
 export const MAP_RAIL_WIDTH_PX = 32;
@@ -148,31 +148,12 @@ function ReadyMap({ reader, evidence, ready }: MapRailProps & {
         const start = percent(first.position);
         const end = percent(region.ticks.at(-1)!.position);
         const location = start === end ? `near ${start}%` : `from ${start}% to ${end}%`;
-        const names = new Map<string, number>();
-        for (const tick of region.ticks) names.set(tick.name, (names.get(tick.name) ?? 0) + 1);
-        const seen = new Map<string, number>();
-        const options: ActionDescriptor[] = region.ticks.map(tick => {
-          const ordinal = (seen.get(tick.name) ?? 0) + 1;
-          seen.set(tick.name, ordinal);
-          const label = names.get(tick.name)! > 1 ? `${tick.name} (${ordinal} of ${names.get(tick.name)})` : tick.name;
-          const portable = sourceTarget(doc, tick.target);
-          if (portable === null) throw new Error("map destination is outside its reading body");
-          const destination = { source_identity: doc.identity, target: portable };
-          // Meaning changes retire an open invocation even when this host has no href.
-          const id = JSON.stringify([tick.id, destination, height]);
-          const href = reader.navigation?.href(destination);
-          const activate = local(tick);
-          return href ? { kind: "link", id, label, icon: null, href,
-            onActivate: event => activateReaderDestination(reader, destination, event, activate) }
-            : { kind: "command", id, label, icon: null,
-              onSelect: ({ openIntent }) => reader.navigation ? reader.navigation.activate(destination, openIntent, activate) : activate() };
-        });
         return <div key={`${doc.identity}:${region.index}`} className={styles.regionBand} style={{ top: region.top, height: region.height }}>
           {region.ticks.length === 1 ? <Tooltip text={`${first.name}. ${legend}`} disabled={first.kind === "SourceReference"} renderTrigger={help => (
             <ReaderLink {...help} reader={reader} target={first.target} onDefault={local(first)} className={styles.region}
               aria-label={first.name} aria-describedby={[legendId, help["aria-describedby"]].filter(Boolean).join(" ")} />
-          )} /> : <ClusterRegion options={options} label={`choose from ${region.ticks.length} destinations ${location}`}
-            title={`destinations ${location}`} subjectKey={`map:${doc.identity}:${region.index}`} legend={legend} legendId={legendId} returnRoot={returnRoot} />}
+          )} /> : <ClusterRegion reader={reader} doc={doc} ticks={region.ticks} local={local} location={location}
+            legend={legend} legendId={legendId} returnRoot={returnRoot} />}
         </div>;
       })}
       {ticks.map(tick => {
@@ -205,29 +186,37 @@ function MapPosition({ reader, structure, height }: {
   </>;
 }
 
-function ClusterRegion({ options, label, title, subjectKey, legend, legendId, returnRoot }: {
-  readonly options: readonly ActionDescriptor[];
-  readonly label: string;
-  readonly title: string;
-  readonly subjectKey: string;
+function ClusterRegion({ reader, doc, ticks, local, location, legend, legendId, returnRoot }: {
+  readonly reader: Reader;
+  readonly doc: ReaderDocument;
+  readonly ticks: readonly Tick[];
+  readonly local: (tick: Tick) => () => void;
+  readonly location: string;
   readonly legend: string;
   readonly legendId: string;
   readonly returnRoot: () => HTMLElement | null;
 }): ReactElement {
-  const trigger = useRef<HTMLButtonElement | null>(null);
-  const setTrigger = useCallback((node: HTMLButtonElement | null) => { trigger.current = node; }, []);
-  return <ActionMenu className={styles.mapMenu} label={label} source={{ kind: "Immediate", subjectKey, title,
-    content: { sections: [{ id: "Destinations", label: null, options }] } }}
-    triggerRef={setTrigger}
-    returnFocusTo={() => {
-      const root = returnRoot();
-      const element = trigger.current?.isConnected && trigger.current.getClientRects().length ? trigger.current : root;
-      return root && element ? { element, preventScroll: true } : null;
-    }}
-    renderTrigger={props => <Tooltip text={`${label}. ${legend}`} disabled={props["aria-expanded"]} triggerRef={props.ref}
-      renderTrigger={help => <button {...props} {...help} className={styles.region} data-cluster="true"
-        aria-describedby={[legendId, props["aria-describedby"], help["aria-describedby"]].filter(Boolean).join(" ")} />} />}
-  />;
+  const { more } = useThingMenu(() => {
+    const names = new Map<string, number>();
+    for (const tick of ticks) names.set(tick.name, (names.get(tick.name) ?? 0) + 1);
+    const seen = new Map<string, number>();
+    return placeMenu({ title: `destinations ${location}` }, ticks.map(tick => {
+      const ordinal = (seen.get(tick.name) ?? 0) + 1;
+      seen.set(tick.name, ordinal);
+      const count = names.get(tick.name)!;
+      const word = count > 1 ? `${tick.name} (${ordinal} of ${count})` : tick.name;
+      return { verb: "Open", key: tick.id, word, ...readerMenuTarget(reader, doc, tick.target, local(tick)) };
+    }));
+  }, { returnFocus: () => {
+    const element = returnRoot();
+    return element ? { element, preventScroll: true } : null;
+  } });
+  const label = `choose from ${ticks.length} destinations ${location}`;
+  return <Tooltip text={`${label}. ${legend}`} renderTrigger={help => (
+    <button {...help} {...more} type="button" className={styles.region} data-cluster="true" aria-label={label}
+      onPointerDown={event => { help.onPointerDown(event); more.onPointerDown?.(event); }}
+      aria-describedby={[legendId, help["aria-describedby"]].filter(Boolean).join(" ")} />
+  )} />;
 }
 
 /** The phone's passive position: the visible band along the bottom edge. */

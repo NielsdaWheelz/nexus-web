@@ -10,6 +10,7 @@ import Dialog from "@/components/ui/Dialog";
 import Input from "@/components/ui/Input";
 import {apiFetch, isApiError, isSameSystemApiDefect} from "@/lib/api/client";
 import type {ApiJson} from "@/lib/api/wire";
+import {useAuthoredAvailability} from "@/lib/authored/provider";
 import {dailyPage} from "@/lib/notes/api";
 import {useWritingRuntime} from "@/lib/notes/hooks";
 import {isAuthoredStorageFailure, LocalCommitError} from "@/lib/notes/runtime";
@@ -47,10 +48,16 @@ export default function ItemLink({source, open, onClose, returnFocusTo, returnFo
   source: ItemLinkSource; open: boolean; onClose(): void;
   returnFocusTo: ReturnFocusTarget; returnFocusFallback: ReturnFocusTarget;
 }) {
+  const availability = useAuthoredAvailability();
+  const admitted = open && availability.kind === "ready";
+  const preparing = availability.kind === "opening" || availability.kind === "preparing";
+  useEffect(() => {
+    if (open && preparing) window.dispatchEvent(new Event("nexus:authored-needed"));
+  }, [open, preparing]);
   const writing = useWritingRuntime();
   const passage = source.passage !== undefined || source.target?.kind === "passage";
   const needsIdentity = passage || source.journalDate !== undefined;
-  const identity = usePaneFreeServerValue({key: needsIdentity ? `link-source:${source.ref}:${source.passage?.revision ?? ""}` : null,
+  const identity = usePaneFreeServerValue({key: admitted && needsIdentity ? `link-source:${source.ref}:${source.passage?.revision ?? ""}` : null,
     stale: "", load: async signal => {
       try {
         if (source.journalDate) {
@@ -71,7 +78,7 @@ export default function ItemLink({source, open, onClose, returnFocusTo, returnFo
         throw error;
       }
     }});
-  const resolved = needsIdentity ? identity.status === "ready" && identity.data.kind === "ready" ? identity.data : null
+  const resolved = !admitted ? null : needsIdentity ? identity.status === "ready" && identity.data.kind === "ready" ? identity.data : null
     : {ref: source.ref, remote: source.ref, captureBytes: 0};
   const field = useRef<HTMLInputElement>(null);
   const [raw, setRaw] = useState("");
@@ -89,7 +96,7 @@ export default function ItemLink({source, open, onClose, returnFocusTo, returnFo
     return () => {current = false;};
   }, [frozen, onClose]);
   async function accept(selected: LinkTargetResult) {
-    if (running.current || !open) return;
+    if (running.current || resolved === null) return;
     running.current = true;
     setBusy(true);
     try {
@@ -112,7 +119,7 @@ export default function ItemLink({source, open, onClose, returnFocusTo, returnFo
     }
   }
   const query = useReferenceQuery({raw: "@"+raw, source: resolved?.ref ?? null, sourceCaptureBytes: resolved?.captureBytes, remoteSource: resolved?.remote ?? null,
-    excludeRef: source.ref, label: source.label, enabled: open && resolved !== null, open, context: raw, active, setActive,
+    excludeRef: source.ref, label: source.label, enabled: resolved !== null, open: resolved !== null, context: raw, active, setActive,
     disabled: frozen || busy ? "saving this link." : null, choose: selected => {void accept(selected);}});
   const error = failure?.error;
   const line = refusalLine(error);
@@ -124,8 +131,9 @@ export default function ItemLink({source, open, onClose, returnFocusTo, returnFo
     <Input ref={field} {...query.bindings.inputProps} aria-label={`link from ${source.label}`} placeholder="search" value={raw}
       readOnly={busy || frozen !== null} onChange={event => {setRaw(event.target.value); setFailure(null);}}
       onKeyDown={event => {if (query.bindings.handleKey(event.nativeEvent, event.nativeEvent.isComposing)) event.preventDefault();}} />
-    {resolved ? <ReferencePicker input={query} returnFocus={() => field.current} />
-      : identity.status === "loading" ? <Ruling />
+    {availability.kind === "unavailable" ? <Fact line={{fact: "couldn’t open your notes.", reason: availability.reason}} speak />
+      : resolved ? <ReferencePicker input={query} returnFocus={() => field.current} />
+      : preparing || identity.status === "loading" ? <Ruling />
       : identity.status === "failed" ? <Failed error={identity.error} noun="this passage" retry={{run: identity.refetch, busy: identity.retrying}} />
       : identity.data.kind === "refused" && identity.data.line ? <Fact line={identity.data.line} speak />
       : <Fact line={{fact: "couldn’t open this passage on this device."}} verbs={[{label: "retry", commandKey: "RetryLinkSource", run: identity.refetch}]} />}

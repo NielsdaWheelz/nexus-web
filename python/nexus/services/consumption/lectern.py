@@ -339,17 +339,6 @@ def delete_media_in_txn(db: Session, *, media_id: UUID, locked_viewer_ids: list[
             _advance_revision(db, viewer_id)
 
 
-def item_ids_for_media(db: Session, *, viewer_id: UUID, media_ids: list[UUID]) -> dict[UUID, UUID]:
-    rows = db.execute(
-        text("""
-            SELECT media_id, id FROM consumption_queue_items
-            WHERE user_id = :viewer_id AND media_id = ANY(:media_ids)
-        """),
-        {"viewer_id": viewer_id, "media_ids": media_ids},
-    )
-    return {row.media_id: row.id for row in rows}
-
-
 def find_item_for_media(db: Session, *, viewer_id: UUID, media_id: UUID) -> tuple[UUID, str] | None:
     """The viewer's ``(item_id, media title)``, visible or hidden."""
     row = db.execute(

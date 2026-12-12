@@ -1,18 +1,19 @@
 "use client";
 
 // The thumb index reads down: a page above a fixed legend and field. A tap follows;
-// a held target opens beside. Open panes own their separate hold-and-drag gesture.
+// a held result or place opens its menu. Open panes own their separate hold-and-drag gesture.
 import * as Icon from "@/lib/ui/icons";
 import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from "react";
 import AccountMenu from "@/components/appnav/AccountMenu";
 import { isAccountDestinationId } from "@/components/appnav/navModel";
 import AsterismMark from "@/components/AsterismMark";
 import { HeldSlip } from "@/components/nexus/HeldSlip";
-import { NexusNotices, NexusRowBody, nexusRowAlias, nexusRowName, typedSideHead, windowed } from "@/components/nexus/NexusRow";
+import { NexusNotices, NexusRowBody, hasNexusMenu, nexusRowAlias, nexusRowName, typedSideHead, useNexusMenu, windowed } from "@/components/nexus/NexusRow";
 import NexusPages from "@/components/nexus/NexusPages";
 import { NexusPaneDrag, NexusPaneSortable, paneCandidateName, paneRowName, paneDragStyle } from "@/components/nexus/NexusPaneList";
 import type { NexusController } from "@/components/nexus/useNexusController";
 import { PlayerGlyph } from "@/components/player/PlayerGlyph";
+import { ExcerptDialog } from "@/components/resources/ExcerptDisclosure";
 import { ExcerptText } from "@/components/resources/ResourceBody";
 import Button from "@/components/ui/Button";
 import { Legend, LegendSign } from "@/components/ui/Legend";
@@ -26,7 +27,9 @@ import { placeRows, rowName, searchContinuation, TEXT_ACTIONS } from "@/lib/nexu
 import { sectionDestinationIdForHref } from "@/lib/panes/paneRouteModel";
 import { playerStatus } from "@/lib/player/barModel";
 import { usePlayerSession } from "@/lib/player/playerRuntime";
+import type { ResourceItem } from "@/lib/resources/items";
 import { cx } from "@/lib/ui/cx";
+import { isPointerClick } from "@/lib/ui/dragGesture";
 import { isTopmostInteractionOwner } from "@/lib/ui/overlay";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import { usePress } from "@/lib/ui/usePress";
@@ -76,7 +79,9 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
   }, []);
   const taskPointerId = useRef<number | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [excerpt, setExcerpt] = useState<{ item: ResourceItem; opener: HTMLElement | null } | null>(null);
   if (!controller.open && expanded) setExpanded(false);
+  if (!controller.open && excerpt !== null) setExcerpt(null);
   const typed = controller.rootMode === "Typed";
   const holding = typed || controller.held !== null;
   const { hold, tap } = usePress({
@@ -145,20 +150,25 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
   const earlier = controller.groups.filter(group => group.id === "Recent" || group.id === "Closed").flatMap(group => group.rows);
   const closedCount = earlier.filter(row => row.action.kind === "Available" && row.action.target.kind === "RestorePane").length;
   const openRows = controller.groups.find(group => group.id === "Open")?.rows ?? [];
+  const menuRows = [
+    ...(passagesShown ? results : names),
+    ...(!typed && expanded ? earlier : []),
+    ...(catchword ? [catchword] : []),
+    ...(holding ? [] : PLACES),
+  ].filter(row => hasNexusMenu(row) || row.action.kind === "Available" && row.action.target.kind === "InternalHref");
+  const { thing: menuGesture, more } = useNexusMenu(controller, menuRows, {
+    showExcerpt: (item, opener) => setExcerpt({ item, opener }),
+  });
   const activate = (row: NexusRow, event: TargetActivationEvent) => {
     const activation = targetActivation(event);
     if (!activation) return;
     controller.selectRow(row.key);
     controller.activate(row.action, activation, row);
   };
-  const beside = (row: NexusRow) => {
-    controller.selectRow(row.key);
-    controller.activate(row.action, { disposition: { kind: "Fork" } }, row);
-  };
   // Admit only gestures begun inside this task; the opening pointer-up is not a row click.
   const admitClick = (event: MouseEvent<HTMLDivElement>) => {
     const pointerId = "pointerId" in event.nativeEvent && typeof event.nativeEvent.pointerId === "number" ? event.nativeEvent.pointerId : null;
-    const admitted = event.detail === 0 || (pointerId !== null && taskPointerId.current === pointerId);
+    const admitted = !isPointerClick(event.nativeEvent) || (pointerId !== null && taskPointerId.current === pointerId);
     taskPointerId.current = null;
     if (admitted) return;
     event.preventDefault(); event.stopPropagation();
@@ -173,7 +183,8 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
     const name = rowName([pane ? paneCandidateName(controller, item) : nexusRowName(item, here, alias), marked ? "closed. activate to keep it open" : restores ? "closed" : null]);
     const selected = item.key === controller.selectedKey;
     const trailing = [sideHead, marked || restores ? "closed" : here ? "here" : null].filter(Boolean).join(" · ");
-    const gesture = hold(() => beside(item));
+    const menu = menuRows.includes(item);
+    const gesture = menu ? menuGesture : undefined;
     const excerpt = item.class === "Passage" && item.match ? windowed(item.match) : null;
     return <NexusPaneSortable key={item.key} controller={controller} row={item}>{drag => <div
       ref={drag.setNodeRef} style={paneDragStyle(drag)}
@@ -183,17 +194,18 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
       data-band={listed.has(item.key) ? held.has(item.key) ? "held" : "arriving" : undefined}>
       <div id={candidateId(item.key)} role="gridcell" aria-label={name} className={nexus.cell}>
         <button type="button" ref={drag.setActivatorNodeRef}
-          onPointerDown={pane ? drag.begin : gesture.onPointerDown}
+          onPointerDown={pane ? drag.begin : gesture?.onPointerDown}
           onPointerUp={event => { delete event.currentTarget.dataset.dragPointer; }}
           onPointerCancel={event => { delete event.currentTarget.dataset.dragPointer; }}
           onMouseDown={event => { if (drag.enabled && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && isTopmostInteractionOwner("Nexus")) drag.listeners?.onMouseDown?.(event); }}
           onTouchStart={event => { if (drag.enabled && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && isTopmostInteractionOwner("Nexus")) drag.listeners?.onTouchStart?.(event); }}
-          onContextMenu={pane ? event => event.preventDefault() : gesture.onContextMenu}
+          onContextMenu={pane ? event => event.preventDefault() : gesture?.onContextMenu}
           className={cx(nexus.primary, styles.primary)} data-nexus-control={item.key}
+          aria-haspopup={menu ? more["aria-haspopup"] : undefined}
           aria-labelledby={candidateId(item.key)} aria-current={here ? "page" : undefined}
           aria-disabled={item.action.kind === "Unavailable" || undefined}
           onClick={event => activate(item, event)}
-          onKeyDown={event => { if (!pane) gesture.onKeyDown(event); activate(item, event); }}>
+          onKeyDown={event => { if (!pane) gesture?.onKeyDown?.(event); activate(item, event); }}>
           {item.class === "Passage" ? <span className={styles.passage}>
             <span className={styles.excerpt}>{item.action.kind === "Unavailable" ? item.action.reason : excerpt ? <ExcerptText excerpt={excerpt.excerpt} match={excerpt} /> : item.label}</span>
             <span className={styles.work}>{rowPrimaryText(item)}</span>
@@ -219,11 +231,10 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
     const activation = targetActivation(event);
     if (activation) controller.runLegend("Nexus.Quick.Import", activation);
   };
-  const importHold = hold(() => controller.runLegend("Nexus.Quick.Import", { disposition: { kind: "Fork" } }));
+  const importHold = hold(() => controller.runLegend("Nexus.Quick.Import", { disposition: { kind: "Follow" } }));
   const openResults = (activation: NexusTargetActivation | null) => {
     if (catchword && activation) controller.activate(catchword.action, activation, catchword);
   };
-  const catchwordHold = hold(() => openResults({ disposition: { kind: "Fork" } }));
   const bands: { label: string; sideHead: string; rows: NexusRow[] }[] = [];
   for (const item of names) {
     const sideHead = lookup ? "" : typedSideHead(item, controller.list.first);
@@ -233,11 +244,14 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
     else bands.push({ label, sideHead, rows: [item] });
   }
   const head = (text: string) => <div role="row" className={styles.sideHead} aria-hidden="true"><div role="gridcell">{text}</div></div>;
+  const catchwordMenu = catchword !== null && menuRows.includes(catchword);
   const legendEnd = catchword ? <LegendSign className={styles.catchword} data-nexus-control={catchword.key}
     aria-label={search ? "all search results" : "search results for this literal text"} data-active={controller.selectedKey === catchword.key || undefined}
-    aria-disabled={catchword.action.kind === "Unavailable" || undefined} caption="results" glyph={<Icon.Search size="1.25rem" />}
-    {...catchwordHold} onPointerDown={event => { event.preventDefault(); catchwordHold.onPointerDown(event); }}
-    onClick={event => openResults(targetActivation(event))} onKeyDown={event => { catchwordHold.onKeyDown(event); openResults(targetActivation(event)); }}
+    aria-disabled={catchword.action.kind === "Unavailable" || undefined} aria-haspopup={catchwordMenu ? more["aria-haspopup"] : undefined}
+    caption="results" glyph={<Icon.Search size="1.25rem" />} {...(catchwordMenu ? menuGesture : {})}
+    onPointerDown={event => { if (catchwordMenu) menuGesture.onPointerDown?.(event); event.preventDefault(); }}
+    onClick={event => openResults(targetActivation(event))}
+    onKeyDown={event => { if (catchwordMenu) menuGesture.onKeyDown?.(event); openResults(targetActivation(event)); }}
   /> : <NowPlayingSign onClick={controller.nowPlaying} />;
   const root = <>
     <h2 ref={headingRef} className="sr-only" tabIndex={-1} data-switchboard-heading>Nexus</h2>
@@ -295,10 +309,10 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
           })}
         />;
       }) : <>{PLACES.map((place, index) => {
-        const gesture = hold(() => beside(place));
         return <LegendSign key={place.key} paired={index < TEXT_ACTIONS.length}
           data-nexus-control={place.key} aria-label={place.label} glyph={<place.icon size="1.25rem" aria-hidden="true" />}
-          {...gesture} onClick={event => activate(place, event)} onKeyDown={event => { gesture.onKeyDown(event); activate(place, event); }} />;
+          aria-haspopup={more["aria-haspopup"]} {...menuGesture}
+          onClick={event => activate(place, event)} onKeyDown={event => { menuGesture.onKeyDown?.(event); activate(place, event); }} />;
       })}
       <LegendSign className={styles.importSign} data-nexus-control="QuickAction:Nexus.Quick.Import"
         aria-label={controller.importing > 0 ? `import, ${controller.importing} importing` : "import"}
@@ -306,16 +320,9 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
         {...importHold} onClick={activateImport} onKeyDown={event => { importHold.onKeyDown(event); activateImport(event); }}>
         {controller.importing > 0 ? <span className={styles.importCount}>{controller.importing}</span> : null}
       </LegendSign>
-      <AccountMenu activeId={accountId} placement="above" align="end"
+      <AccountMenu activeId={accountId}
         renderTrigger={(trigger, mark) => <LegendSign {...trigger} glyph={mark} aria-current={accountId === null ? undefined : "page"} />}
-        onNavigate={(event, destination) => {
-          const activation = workspaceTargetActivationIntent(event);
-          if (activation.kind === "Unowned") return "unhandled";
-          event.preventDefault();
-          if (activation.kind === "Consume") return "consumed";
-          if (!controller.openTarget({ kind: "InternalHref", href: destination.href, labelHint: destination.label }, activation.intent === "new_pane" ? { disposition: { kind: "Fork" } } : undefined)) return "consumed";
-          return "handled-destination-focus";
-        }} />
+        onNavigate={(target, disposition) => { controller.openTarget({ kind: "InternalHref", ...target }, { disposition }); }} />
       </>}
     </Legend>
     <div className={styles.field}>
@@ -359,6 +366,8 @@ export default function SwitchboardTask({ controller }: { controller: NexusContr
       onPointerDownCapture={event => { taskPointerId.current = event.pointerId; }}
       onPointerCancelCapture={event => { if (taskPointerId.current === event.pointerId) taskPointerId.current = null; }} onClickCapture={admitClick}>
       {controller.page.kind === "Root" ? root : <NexusPages scrollRef={importBody} controller={controller} mobile />}
+      {excerpt !== null ? <ExcerptDialog item={excerpt.item} onClose={() => setExcerpt(null)}
+        returnFocusTo={() => excerpt.opener?.isConnected ? excerpt.opener : headingRef.current} /> : null}
     </div>
   </MobileSheet>;
 }

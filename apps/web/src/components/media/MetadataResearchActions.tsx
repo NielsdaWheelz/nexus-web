@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useId, useSyncExternalStore } from "react";
 import { useOutcome, useResendFeedback } from "@/components/feedback/Feedback";
 import { useTransportVerbs } from "@/components/feedback/stage";
 import { Fact, Failed, VerbControl } from "@/components/feedback/Fact";
 import { sentence } from "@/components/feedback/stage";
+import type { VerbId } from "@/lib/menus/catalog";
+import { deviceFor } from "@/lib/menus/device";
 import Button from "@/components/ui/Button";
-import { BLOCKED_COPY } from "@/lib/actions/catalog";
+import { BLOCKED_COPY } from "@/lib/actions/command";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
-import { useResourceActions } from "@/lib/actions/useResourceActions";
 import { admissionTransport, TRANSPORT_LINES } from "@/lib/api/failure";
 import type { Schema } from "@/lib/api/wire";
 import {
@@ -16,9 +17,11 @@ import {
   metadataOperationName,
 } from "@/lib/media/mediaMetadataCopy";
 import { useMediaAdmissions } from "@/lib/media/admissions";
+import { useMediaSummaryIds } from "@/lib/media/MediaSummaryProvider";
+import { runChoice } from "@/lib/menus/perform";
+import { verbs } from "@/lib/menus/verbs";
 import { useRemoteAdmission } from "@/lib/native/admissionHooks";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
-import { prepareActionSelect } from "@/lib/ui/actionDescriptor";
 import { getModalForTarget } from "@/lib/ui/overlay";
 
 /** Repair focus only when the control owning it actually left the document. */
@@ -50,37 +53,13 @@ export default function MetadataResearchActions({
 }) {
   const { ctx, run } = useActionRuntime();
   const reasonId = useId();
-  const transportVerbs = useTransportVerbs();
   const admissions = useMediaAdmissions();
-  const pending = admissions.pending("MetadataResearch", mediaId);
+  const pending = admissions.readPending()("MetadataResearch", mediaId);
   const feedback = useOutcome();
   const resendFeedback = useResendFeedback();
-  const heldBack = admissionTransport(useRemoteAdmission());
   const ref = `media:${mediaId}`;
   const { operation, retry } = view;
   const remedyNeeded = pending === null && retry.status === "blocked" && retry.reason === "source_context_missing";
-  const remedies = useResourceActions(remedyNeeded ? ref : null);
-  const { prepare, state } = remedies;
-  const remedyRequest = useRef<AbortController | null>(null);
-  const remedyFailure = state?.kind === "Failed" ? { error: state.error } : state?.kind === "Loading" ? state.failure : null;
-  useEffect(() => {
-    if (!remedyNeeded) return;
-    const controller = new AbortController();
-    remedyRequest.current = controller;
-    prepare(controller.signal);
-    return () => {
-      if (remedyRequest.current === controller) remedyRequest.current = null;
-      controller.abort();
-    };
-  }, [prepare, remedyNeeded]);
-  const sourceRemedy = state?.kind === "Ready" ? state.options.find(
-    (action) =>
-      action.kind === "command" &&
-      !action.disabled &&
-      (action.id === "RefreshSource" ||
-        action.id === "RetrySource" ||
-        action.id === "RepairSource"),
-  ) : undefined;
   const research = (
     trigger: HTMLButtonElement,
     retry: Schema<"MetadataRetryAllowed">,
@@ -90,10 +69,7 @@ export default function MetadataResearchActions({
     run({
       ref,
       id: "RetryMetadata",
-      label: metadataResearchLabel(null, retry.purpose),
       feedbackLabel: metadataResearchLabel(null, retry.purpose).toLowerCase(),
-      title: "",
-      confirmation: null,
       tracked: false,
       execute: () => landing(trigger, async () => {
         const result = await admissions.admit({ kind: "MetadataResearch", mediaId, title, purpose: retry.purpose,
@@ -108,8 +84,8 @@ export default function MetadataResearchActions({
   };
   const pendingFeedback = pending === null ? null : resendFeedback({ line: { fact: metadataOperationName(retry.purpose) },
     resend: { label: "retry", commandKey: `RetryMetadata:${pending.key}`, busy: pending.kind === "sending",
-      run: () => run({ ref, id: "RetryMetadata", label: "retry", feedbackLabel: "retry", title: "", confirmation: null, tracked: false,
-        execute: () => admissions.retry(pending.key) }) } });
+      run: () => run({ ref, id: "RetryMetadata", feedbackLabel: "retry", tracked: false,
+        execute: () => admissions.retry(pending) }) } });
   return (
     <>
       <span id={reasonId} className="sr-only">{pendingFeedback !== null ? sentence(pendingFeedback.line) : ctx.online ? metadataOperationName(retry.purpose) : BLOCKED_COPY.RequiresOnline}</span>
@@ -126,29 +102,31 @@ export default function MetadataResearchActions({
           {metadataResearchLabel(operation, retry.purpose)}
         </Button>
       ) : null}
-      {remedyNeeded && remedyFailure ? remedyFailure.error
-        ? <Failed error={remedyFailure.error} noun="source actions" retry={{ busy: state?.kind === "Loading", run: () => {
-          const request = remedyRequest.current;
-          if (request !== null && !request.signal.aborted) prepare(request.signal);
-        } }} />
-        // no request went out: admission says why, once a reason is true.
-        : <Fact line={heldBack === null ? { fact: "couldn’t load source actions." } : TRANSPORT_LINES[heldBack].read("source actions")}
-          verbs={heldBack === null ? undefined : transportVerbs(heldBack) ?? undefined} /> : null}
-      {remedyNeeded && sourceRemedy?.kind === "command" ? (
-        <Button
-          data-metadata-action=""
-          onClick={(event) => {
-            const detail = prepareActionSelect(event, event.currentTarget);
-            if (detail) sourceRemedy.onSelect(detail);
-          }}
-          onKeyDown={(event) => {
-            const detail = prepareActionSelect(event, event.currentTarget);
-            if (detail) sourceRemedy.onSelect(detail);
-          }}
-        >
-          {sourceRemedy.label}
-        </Button>
-      ) : null}
+      {remedyNeeded ? <SourceRemedy mediaId={mediaId} /> : null}
     </>
   );
+}
+
+const sourceRemedies: readonly VerbId[] = ["RefreshSource", "RetrySourceRefresh", "ReloadSourceRefresh", "RetrySource", "RepairSource"];
+
+function SourceRemedy({ mediaId }: { readonly mediaId: string }) {
+  const summaries = useMediaSummaryIds([mediaId]);
+  const runtime = useActionRuntime();
+  const activity = useSyncExternalStore(runtime.busy.subscribe, runtime.busy.keys, runtime.busy.keys);
+  const heldBack = admissionTransport(useRemoteAdmission());
+  const transportVerbs = useTransportVerbs();
+  const summary = summaries.resolve(mediaId);
+  if (summaries.error) return <Failed error={summaries.error} noun="source actions"
+    retry={{ busy: summaries.retrying, run: summaries.retry }} />;
+  if (summary === null) return heldBack === null ? null
+    : <Fact line={TRANSPORT_LINES[heldBack].read("source actions")} verbs={transportVerbs(heldBack) ?? undefined} />;
+  const thing = { kind: "Media", summary, href: `/media/${mediaId}`, playbackSource: null, knownDescriptor: null } as const;
+  const menu = verbs({ head: { title: summary.title }, thing, here: [], open: null, link: null, revalidate: summaries.retry },
+    deviceFor(runtime, activity));
+  const remedy = menu?.rows.find(row => row.kind === "Act" && sourceRemedies.includes(row.verb));
+  if (remedy?.kind !== "Act") return null;
+  return <Button data-metadata-action="" onClick={({ currentTarget: opener }) => {
+    void runChoice(remedy, { opener, paneId: opener.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? null,
+      returnFocus: () => opener, menuRect: null, word: remedy.word }, runtime.ctx, runtime.run, summaries.retry);
+  }}>{remedy.word}</Button>;
 }

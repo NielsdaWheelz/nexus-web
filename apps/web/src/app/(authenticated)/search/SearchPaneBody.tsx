@@ -2,6 +2,7 @@
 import { excerptTextParts } from "@nexus/authored/excerpt";
 import { authoredItem } from "@/lib/notes/presentation";
 import { AuthoredContinuationCursorError } from "@/lib/notes/hooks";
+import { useWorkHistory, WorkHistoryContext } from "@/lib/notes/work";
 import ExcerptDisclosure from "@/components/resources/ExcerptDisclosure";
 import ResourceBody from "@/components/resources/ResourceBody";
 
@@ -12,12 +13,14 @@ import ResourceBody from "@/components/resources/ResourceBody";
 // offline, including scope membership and clipped evidence. Unavailable local scope
 // inputs stay explicit; only readable peers retain their remote search owner.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type SyntheticEvent } from "react";
-import { feedActionFacts, type FeedActionSubject } from "@/lib/actions/inlineActions";
+import { feedActionFacts, type FeedActionSubject } from "@/lib/feeds/actionFacts";
 import { useFeedActionFacts } from "@/lib/feeds/useFeedActionFacts";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import ResourceList from "@/components/ui/ResourceList";
 import ResourceIndexRow from "@/components/resources/ResourceIndexRow";
+import { useThingMenu } from "@/components/menus/useThingMenu";
+import OverflowMenuButton from "@/components/ui/OverflowMenuButton";
 import { ResourceIndexTitle } from "@/components/resources/ResourceType";
 import type { Verbs } from "@/components/feedback/stage";
 import { ExcerptText } from "@/components/resources/ResourceBody";
@@ -35,6 +38,7 @@ import type { ApiError } from "@/lib/api/client";
 import { useServerList, type ListSnapshot } from "@/lib/api/useServerList";
 import type { ApiJson, Schema } from "@/lib/api/wire";
 import { useMediaQueryRevision } from "@/lib/media/MediaSummaryProvider";
+import { useAuthoredThing } from "@/lib/menus/useAuthoredThing";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
 import { usePaneIsActive, usePaneIsPresented, usePaneRouter, usePaneRuntime, usePaneSearchParams } from "@/lib/panes/paneRuntime";
 import { PASSAGE_KINDS } from "@/lib/search/kinds";
@@ -44,6 +48,7 @@ import { searchHref, searchQueryFromParams, searchQueryToParams } from "@/lib/se
 import { searchPrefixTimeoutMs } from "@/lib/search/policy";
 import { definePaneVisitDataKey, PaneRefreshAnchor, usePaneForwardTravel, usePaneReturnReady, usePaneScrollMotion, usePaneVisitData } from "@/lib/workspace/paneReturnMemento";
 import { localSearchApplies, useLocalSearch, type LocalMatch } from "@/lib/search/localSearch";
+import { itemLinkSource } from "@/lib/resourceGraph/links";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 import { resourceType, resourceTypeName } from "@/lib/resources/type";
 import { useSearchCollation } from "./SearchControls";
@@ -104,8 +109,12 @@ function SearchPaneBody({ query, accountId }: { query: SearchQuery; accountId: s
   const inputRef = useRef<HTMLInputElement>(null);
   const commit = useCallback((next: SearchQuery) => router.replace(searchHref(next)), [router]);
   const collation = useSearchCollation({ query, commit, inputRef });
-  return <SearchResults key={`${accountId}:${searchQueryToParams(query)}`} query={query} accountId={accountId}
-    shown={shown} inputRef={inputRef} commit={commit} collation={collation} />;
+  const { history, error } = useWorkHistory();
+  if (error !== null) throw error;
+  return <WorkHistoryContext value={history}>
+    <SearchResults key={`${accountId}:${searchQueryToParams(query)}`} query={query} accountId={accountId}
+      shown={shown} inputRef={inputRef} commit={commit} collation={collation} />
+  </WorkHistoryContext>;
 }
 
 function InvalidSearch() {
@@ -436,7 +445,9 @@ function SearchResults({ query, accountId, shown, inputRef, commit, collation }:
     const id = `search:${row.item.ref}`;
     return holdingWithdrawal
       ? <li key={id} data-collection-row-id={id} style={heldDiscoverySlotStyle(slotHeights.get(id) ?? null)} aria-hidden="true" />
-      : <SearchResult key={id} row={row} selection={visit.selection} podcastSubject={stale ? undefined : podcastFor(row)} afterRemoval={afterRemoval(group, index)} />;
+      : <SearchResult key={id} row={row} selection={visit.selection} podcastSubject={stale ? undefined : podcastFor(row)}
+          revalidateFeeds={() => actionFacts.revalidate({ passive: true })}
+          revalidateSearch={() => selected.revalidate({ passive: true })} afterRemoval={afterRemoval(group, index)} />;
   };
   return <PaneRefreshAnchor identity={visit.adopted?.key ?? key} value={refreshValue} ready={enabled && !stale}>
     <div ref={root} data-pane-return-scope="Search.Results" onPointerDownCapture={select} onFocusCapture={select} onKeyDownCapture={event => {
@@ -497,6 +508,14 @@ function LocalResults({ local, rows, boundary }: {
 
 function LocalResult({ match, runtime }: { match: LocalMatch; runtime: ReturnType<typeof usePaneRuntime> }) {
   const { href, label, excerpt, resource } = match;
+  const item = authoredItem(resource, match.readingRef, href);
+  const authored = useAuthoredThing(resource);
+  const open = href && runtime ? { originPaneId: runtime.paneId, target: { href, labelHint: label } } : null;
+  const link = itemLinkSource(item, match.readingRef);
+  const hasMenu = authored.owned || open !== null || link !== null;
+  const { thing, more } = useThingMenu(() => hasMenu ? {
+    head: { title: label }, thing: authored.thing(), open, link, here: [], revalidate: authored.revalidate,
+  } : null, { returnFocus: () => findPaneLandmarkFocusTarget(runtime?.paneId) });
   const parsed = parseResourceRef(resource.ref);
   // justify-defect: local result identity is an authored canonical resource ref.
   if (parsed === null) throw new Error(`Invalid canonical local search ref: ${resource.ref}`);
@@ -508,13 +527,19 @@ function LocalResult({ match, runtime }: { match: LocalMatch; runtime: ReturnTyp
     {titleProvidesType ? typeLabel : label}
   </ResourceIndexTitle>;
   const activate = (event: Parameters<typeof activateTargetLink>[0]["event"]) => href ? activateTargetLink({ event, runtime, target: { href, labelHint: label } }) : undefined;
-  return <li className={styles.localResult} data-resource-ref={resource.ref} data-collection-row-id={resource.ref}>
-    {href ? <a className={styles.localTitle} dir="auto" href={href} aria-label={titleProvidesType ? typeLabel : `${typeLabel}: ${label}`}
-      data-workspace-rich-target="true" data-row-focusable onClick={activate} onKeyDown={activate}>{title}</a>
-      : <span className={styles.localTitle} dir="auto">{title}</span>}
-    {parsed.scheme === "note_block" ? <span className={styles.localKind}> · {typeLabel}</span> : null}
-    {resource.excerpt !== null ? <ResourceBody body={authoredItem(resource, match.readingRef, href).preview.body} /> : null}
-    <ExcerptDisclosure item={authoredItem(resource, match.readingRef, href)} />
+  return <li {...(hasMenu ? thing : {})} className={styles.localResult} data-resource-ref={resource.ref} data-collection-row-id={resource.ref}>
+    <div className={styles.localHeadline}>
+      <div className={styles.localName}>
+        {href ? <a className={styles.localTitle} dir="auto" href={href} aria-label={titleProvidesType ? typeLabel : `${typeLabel}: ${label}`}
+          data-workspace-rich-target="true" data-row-focusable onClick={activate} onKeyDown={activate}>{title}</a>
+          : <span className={styles.localTitle} dir="auto">{title}</span>}
+        {parsed.scheme === "note_block" ? <span className={styles.localKind}> · {typeLabel}</span> : null}
+      </div>
+      {hasMenu ? <OverflowMenuButton {...more} data-row-actions-control="" data-row-focusable={!href || undefined}
+        aria-label={`more actions for ${label}`} /> : null}
+    </div>
+    {resource.excerpt !== null ? <ResourceBody body={item.preview.body} /> : null}
+    <ExcerptDisclosure item={item} />
     {excerpt ? <p className={styles.evidence}>
       {match.matchedField === "annotation" ? <span>annotation: </span> : null}
       {excerpt.before ? "…" : null}
@@ -527,7 +552,10 @@ function LocalResult({ match, runtime }: { match: LocalMatch; runtime: ReturnTyp
 }
 
 /** A matching passage owns the single evidence slot and its exact destination. */
-function SearchResult({ row, selection, podcastSubject, afterRemoval }: { row: Row; selection: Selection | null; podcastSubject?: FeedActionSubject; afterRemoval?: () => HTMLElement | null }) {
+function SearchResult({ row, selection, podcastSubject, revalidateFeeds, revalidateSearch, afterRemoval }: {
+  row: Row; selection: Selection | null; podcastSubject?: FeedActionSubject;
+  revalidateFeeds: () => void; revalidateSearch: () => void; afterRemoval?: () => HTMLElement | null;
+}) {
   const runtime = usePaneRuntime();
   const evidence = ("matching_passage" in row ? row.matching_passage : null) ?? row;
   const { match } = evidence;
@@ -552,7 +580,9 @@ function SearchResult({ row, selection, podcastSubject, afterRemoval }: { row: R
   const href = item.activation.href;
   const displayItem = row.item.ref === selection?.ref ? { ...row.item, activation: selection.activation } : row.item;
   return <ResourceIndexRow
-    item={displayItem} podcastSubject={podcastSubject} afterRemoval={afterRemoval} occurrenceKey={`search:${row.item.ref}`} match={row.match} matchMethod={row.match_method}
+    item={displayItem} podcastSubject={podcastSubject} actionOwner={row.action_owner}
+    revalidateFeeds={revalidateFeeds} revalidateSearch={revalidateSearch}
+    afterRemoval={afterRemoval} occurrenceKey={`search:${row.item.ref}`} match={row.match} matchMethod={row.match_method}
     occurrenceLabel={evidence !== row ? ["matching passage", item.preview.source?.location_label].filter(Boolean).join(" · ") : undefined}
     excerpt={<>
       {body.kind === "passage" ? <>

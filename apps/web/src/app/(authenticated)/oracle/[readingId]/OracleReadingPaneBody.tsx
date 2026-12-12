@@ -10,6 +10,7 @@ import ReaderCitation from "@/components/ui/ReaderCitation";
 import { useResourceDraft } from "@/lib/resourceGraph/useResourceDraft";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { usePaneChrome } from "@/lib/panes/paneChrome";
+import { directLinkSource } from "@/lib/resourceGraph/links";
 import { openAsyncResult } from "@/lib/panes/openResult";
 import type { OpenIntent } from "@/lib/ui/targetActivation";
 import { UNKNOWN_OUTCOME_REASON } from "@/lib/api/failure";
@@ -167,11 +168,13 @@ export default function OracleReadingPaneBody() {
   });
 
   usePaneReturnReady(reading !== null || detail.status === "failed");
+  const menuReading = detail.status === "ready" && detail.error?.status !== 403 && detail.error?.status !== 404 ? reading : null;
+  const menuRef = menuReading ? canonicalResourceRef({ scheme: "oracle_reading", id: menuReading.id }) : null;
   usePaneChrome({
-    resourceRef:
-      reading === null
-        ? undefined
-        : canonicalResourceRef({ scheme: "oracle_reading", id: readingId }),
+    resourceRef: menuRef ?? undefined,
+    headerMenu: { thing: menuReading ? { kind: "OracleReading", id: menuReading.id } : { kind: "Ref" },
+      link: directLinkSource(menuRef, menuReading?.question_text ?? "reading"), here: [],
+      revalidate: () => detail.revalidate({ passive: true }) },
   });
   const reload = () => detail.refetch();
   const retryReading = async (intent: OpenIntent) => {
@@ -285,6 +288,7 @@ export default function OracleReadingPaneBody() {
                       <span className={styles.citation}>
                         <ReaderCitation
                           {...passage.citation}
+                          revalidate={() => detail.revalidate({ passive: true })}
                         />
                       </span>
                     )}

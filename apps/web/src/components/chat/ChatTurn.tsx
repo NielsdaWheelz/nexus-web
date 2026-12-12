@@ -8,16 +8,17 @@ import * as Icon from "@/lib/ui/icons";
 import { Fact, Failed } from "@/components/feedback/Fact";
 import { useOutcome } from "@/components/feedback/Feedback";
 import { useActiveRegion, type Verbs } from "@/components/feedback/stage";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import { isRefusal } from "@/lib/api/client";
 import Button from "@/components/ui/Button";
 import { MarkdownMessage, TextPreview } from "./MarkdownMessage";
 import type { Schema } from "@/lib/api/wire";
 import { sourceEntries, type SourceEntry } from "@/lib/chat/sources";
+import { waitForOverlayCloseTraversal } from "@/lib/ui/overlay";
 import { suppressSelectionActivation } from "@/lib/ui/targetActivation";
 import { useLiveReferenceLink } from "./LiveReference";
 import type { CitationPassages } from "@/lib/chat/markdownPassages";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
-import {directLinkSource} from "@/lib/resourceGraph/links";
+import { directLinkSource } from "@/lib/resourceGraph/links";
 import { useFailedReadRepair } from "@/lib/api/serverState";
 import { cancelTurn, chooseTurnPermission, readTurn, reconcileTurn, startFreshTurn } from "@/lib/chat/commands";
 import { openRunTail } from "@/lib/chat/stream";
@@ -25,7 +26,7 @@ import { emptyLive, foldLive, type Live } from "@/lib/chat/runTail";
 import { liveText, turnFace, type Stop, type TurnNotice } from "@/lib/chat/turnFace";
 import { readFailureOf, type Turn } from "@/lib/chat/wire";
 import { truncateText } from "@/lib/display/format";
-import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
+import type { HereControl } from "@/lib/menus/subject";
 import { canonicalResourceRef } from "@/lib/sharing/targets";
 import AssistantTrust from "./AssistantTrust";
 import MessageDetails from "./MessageDetails";
@@ -35,7 +36,7 @@ import inspection from "./messageInspection.module.css";
 
 /** Tailing paints one pending turn. A terminal read alone adopts its final text,
  * citations, trust trail and capabilities; stream loss never implies failure. */
-export default function ChatTurn({ turn, retried, passage, refresh, onInspect, onRetry, retryBlocked, day, imprint, retry, time, inlineAttachments, citationPassages, onReadTurn, onRevealReferences }: {
+export default function ChatTurn({ turn, retried, passage, refresh, revalidateMenu, onInspect, onRetry, retryBlocked, day, imprint, retry, time, inlineAttachments, citationPassages, onReadTurn, onRevealReferences }: {
   turn: Turn;
   passage: { messageId: string; start: number; end: number } | null;
   day: { label: string; full: string } | null;
@@ -47,7 +48,8 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
   inlineAttachments: boolean;
   citationPassages: CitationPassages;
   refresh(): void;
-  onRetry(): void;
+  revalidateMenu(): void;
+  onRetry(): Promise<void>;
   onReadTurn(turn: Turn): void;
   onInspect(trigger: HTMLElement): void;
   onRevealReferences(messageId: string, trigger: HTMLElement, keyboard: boolean): void;
@@ -173,9 +175,6 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
   const { text, actions } = face;
   const longQuestion = saved.user_message.content.length > 280 || /\r?\n[ \t]*\r?\n/.test(saved.user_message.content);
   const Question = longQuestion ? "p" : "h2";
-  // A terminal index read can land in the same batch as a failed tail read.
-  if (pending && defect) throw defect.error;
-  if (copyDefect) throw copyDefect.error;
   const copy = async (answer: boolean) => {
     try {
       if (answer) await copyAnswer.copy(text);
@@ -196,26 +195,42 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
       }]);
     }
   };
-  const turnActions: ActionDescriptor[] = [];
-  if (pending ? liveText(text).trim() : text) turnActions.push({ kind: "command", id: "CopyAnswer", icon: null, label: "copy answer", onSelect: () => void copy(true) });
-  turnActions.push({ kind: "command", id: "CopyQuestion", icon: null, label: "copy question", onSelect: () => void copy(false) });
-  if (referenceMessage) turnActions.push({
-    kind: "command", id: "References", icon: null, label: "references", restoreFocusOnClose: false,
-    onSelect: ({ triggerEl }) => { if (triggerEl) onRevealReferences(referenceMessage, triggerEl, true); },
-  });
-  if (message.trust_trail) turnActions.push({
-    kind: "command", id: "HowMade", icon: null, label: "how it was made", state: { kind: "toggle", pressed: details },
-    onSelect: ({ triggerEl }) => {
-      if (triggerEl) onInspect(triggerEl);
-      setDetails(open => !open);
-    },
-  });
-  if ((face.kind === "Cut" || face.kind === "Failed") && face.retry) turnActions.push({
-    kind: "command", id: "Retry", icon: null, label: "retry", disabled: retryBlocked !== null,
-    disabledReason: retryBlocked ?? undefined, onSelect: onRetry,
-  });
   const ref = canonicalResourceRef({ scheme: "message", id: message.id });
-  return <article className={styles.leaf}>
+  const { thing, more } = useThingMenu(() => {
+    const here: HereControl[] = [];
+    if (pending ? liveText(text).trim() : text) here.push({ kind: "Available", verb: "CopyAnswer", run: () => copy(true) });
+    here.push({ kind: "Available", verb: "CopyQuestion", run: () => copy(false) });
+    if (referenceMessage !== null) here.push({ kind: "Available", verb: "TurnReferences", run: () => {
+      if (trigger.current) onRevealReferences(referenceMessage, trigger.current, true);
+    } });
+    if (message.trust_trail) here.push({ kind: "Available", verb: "TurnDetails", checked: details, run: () => {
+      if (trigger.current) onInspect(trigger.current);
+      setDetails(!details);
+    } });
+    return {
+      head: { title: truncateText(question.content, 120) || "librarian turn" },
+      thing: {
+        kind: "Message", ref,
+        turn: { run_id: saved.run_id, user_message_id: question.id, can_retry: saved.can_retry, can_delete: saved.can_delete },
+        retry: (face.kind === "Cut" || face.kind === "Failed") && face.retry
+          ? retryBlocked === null
+            ? { kind: "Available", verb: "RetryTurnHere", async run() {
+              await waitForOverlayCloseTraversal();
+              await onRetry();
+            } }
+            : { kind: "Blocked", verb: "RetryTurnHere", reason: retryBlocked }
+          : null,
+      },
+      open: null,
+      link: pending ? null : directLinkSource(ref, truncateText(text, 120) || "librarian answer"),
+      here,
+      revalidate: revalidateMenu,
+    };
+  }, { touch: "Select" });
+  // A terminal index read can land in the same batch as a failed tail read.
+  if (pending && defect) throw defect.error;
+  if (copyDefect) throw copyDefect.error;
+  return <article {...thing} className={styles.leaf}>
     <div className={styles.message} data-message-id={saved.user_message.id} data-role="user" role="group" aria-label="your message">
       {day ? <div className={styles.day}>
         <time className={styles.dayTime} dateTime={saved.user_message.created_at} aria-label={day.full}>{day.label}</time>
@@ -228,12 +243,12 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
           ? <>{saved.user_message.content.slice(0, passage.start)}<mark className={inspection.literal} data-message-passage="true"
               data-message-source-start={passage.start} data-message-source-end={passage.end}>{saved.user_message.content.slice(passage.start, passage.end)}</mark>{saved.user_message.content.slice(passage.end)}</>
           : saved.user_message.content}</Question>
-        <ContextualActionMenu className={styles.time} label={time} title="turn actions" subjectKey={ref} resourceRef={ref}
-          linkSource={pending ? null : directLinkSource(ref, truncateText(text, 120) || "librarian answer")} navigation={null}
-          omitResourceActions={["RetryTurn"]} sections={[{ id: "Occurrence", actions: turnActions }]}
-          triggerRef={node => { trigger.current = node; }} renderTrigger={binding => <button {...binding} className={styles.timeButton}>
+        <div className={styles.time}>
+          <button {...more} ref={trigger} type="button" className={styles.timeButton} aria-label={time}
+            data-row-actions-control="" data-row-focusable="">
             <time dateTime={question.created_at}>{time}</time>
-          </button>} />
+          </button>
+        </div>
       </div>
       {copyAnswer.occurrence ? <Announcement text="copied" level="Polite" occurrence={copyAnswer.occurrence} /> : null}
       {copyQuestion.occurrence ? <Announcement text="copied" level="Polite" occurrence={copyQuestion.occurrence} /> : null}
@@ -248,7 +263,7 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
       {text || pending || face.kind === "Cut" ? <div className={face.kind === "Cut" ? `${styles.answer} ${styles.cut}` : styles.answer}
         data-message-content={text || pending ? "true" : undefined} aria-busy={pending || undefined}>
         {text || pending ? <MarkdownMessage content={text} citations={message.citations} live={pending} citationPreview={inlineAttachments}
-          citationPassages={citationPassages} passage={passage?.messageId === message.id ? passage : null} /> : null}
+          citationPassages={citationPassages} passage={passage?.messageId === message.id ? passage : null} revalidate={revalidateMenu} /> : null}
       </div> : null}
       {face.kind === "Pending" && face.ruling ? <div className={styles.pendingRuling} data-lines={face.ruling} aria-hidden="true" /> : null}
       {face.notices.map(drawNotice)}
@@ -259,19 +274,19 @@ export default function ChatTurn({ turn, retried, passage, refresh, onInspect, o
         </div> : null}
         <Announcement text={face.spoken} level={speak && face.notices.length === 0 ? "Polite" : "None"} />
       </> : <AssistantTrust messageId={message.id} actions={actions} undone={undone} onUndone={markUndone} />}
-      {face.kind === "Settled" && renderedCitations.length ? <SourceLine citations={renderedCitations} /> : null}
+      {face.kind === "Settled" && renderedCitations.length ? <SourceLine citations={renderedCitations} revalidate={revalidateMenu} /> : null}
     </div>
   </article>;
 }
 
-function SourceLine({ citations }: { citations: readonly Schema<"ChatCitationOut">[] }) {
+function SourceLine({ citations, revalidate }: { citations: readonly Schema<"ChatCitationOut">[]; revalidate: () => void }) {
   return <p className={styles.sources} data-leaf="sources">
     {sourceEntries(citations).map((entry, index) => {
       const n = <span className={styles.sourceOrdinal}>{entry.ordinal}</span>;
       return <Fragment key={entry.ordinal}>{index ? " " : null}<span className={styles.sourceEntry}>
         {entry.kind === "Gone" ? <>{n} {entry.status}</>
           : entry.kind === "Web" ? <a href={entry.url} onClick={suppressSelectionActivation}>{n} {entry.host}</a>
-          : <SourceDoor {...entry.door}>{n} {entry.ibid ? "ibid."
+          : <SourceDoor {...entry.door} revalidate={revalidate}>{n} {entry.ibid ? "ibid."
               : <>{entry.author ? <><span className={styles.sourceAuthor}>{entry.author}</span>, </> : null}<i>{entry.title}</i></>}
               {entry.place ? `, ${entry.place}` : null}</SourceDoor>}
       </span></Fragment>;
@@ -279,7 +294,9 @@ function SourceLine({ citations }: { citations: readonly Schema<"ChatCitationOut
   </p>;
 }
 
-function SourceDoor({ reference, item, children }: Extract<SourceEntry, { kind: "Work" }>["door"] & { children: React.ReactNode }) {
-  const link = useLiveReferenceLink({ reference, item });
+function SourceDoor({ reference, item, children, revalidate }: Extract<SourceEntry, { kind: "Work" }>["door"] & {
+  children: React.ReactNode; revalidate: () => void;
+}) {
+  const { link } = useLiveReferenceLink({ reference, item, revalidate });
   return link ? <a {...link}>{children}</a> : <>{children}</>;
 }

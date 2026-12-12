@@ -23,7 +23,7 @@ import {
   type PaneRefresh,
   type PaneRefreshProgress,
 } from "@/lib/panes/paneChrome";
-import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
+import type { HereControl } from "@/lib/menus/subject";
 import { TOUCH_DRAG_CLAIMED } from "@/lib/ui/dragGesture";
 import styles from "./PaneShell.module.css";
 
@@ -66,7 +66,7 @@ export function usePaneRefresh(input: {
   readonly pull: boolean;
   readonly scrollportRef: RefObject<HTMLDivElement | null>;
 }): {
-  readonly command: ActionDescriptor | null;
+  readonly command: HereControl | null;
   readonly indicator: ReactNode;
 } {
   const { refresh, pull, scrollportRef } = input;
@@ -96,7 +96,7 @@ export function usePaneRefresh(input: {
     const mine = () => execution.current === controller;
     execution.current = controller;
     setState({ kind: "Refreshing", progress: { kind: "Indeterminate" } });
-    current
+    return current
       .execute({
         signal: controller.signal,
         reportProgress: (progress) => {
@@ -222,21 +222,10 @@ export function usePaneRefresh(input: {
         : ARM_PX;
   const text = label(state);
   return {
-    command: refresh
-      ? {
-          kind: "command",
-          id: "Pane.Refresh",
-          label: "Refresh",
-          icon: <Icon.Again aria-hidden="true" />,
-          disabled: refresh.kind === "Resolving" || refreshing !== null,
-          disabledReason:
-            refresh.kind === "Resolving"
-              ? PANE_COMMAND_RESOLVING_REASON
-              : undefined,
-          waiting: refresh.kind === "Resolving" || undefined,
-          onSelect: start,
-        }
-      : null,
+    command: !refresh ? null
+      : refresh.kind === "Resolving" ? { kind: "Blocked", verb: "Refresh", reason: PANE_COMMAND_RESOLVING_REASON }
+      : refreshing ? { kind: "Blocked", verb: "Refresh", reason: "refreshing." }
+      : { kind: "Available", verb: "Refresh", run: start },
     indicator: (
       <>
       <div

@@ -5,10 +5,10 @@
  * passed `shown`, still stands, and a reread can answer the refusal: then it stays `Refused`,
  * its `refusal` the sender's to show, until the sender's `check` reviews it or the sender goes
  * (`release`). Sign-in, a stale build and a busy server are always the slip's, with their verb.
- * Unanswered, it stays `Unknown`, a held line in `feedback` until a replay settles it or `stop
- * tracking` forgets it, never undoing it. A replay sends the same body and ids; an import is
- * checked by reading its operation. Under a stale build neither can go out, so reload stands alone
- * where reload can work. Current admission recovery outranks a replay's domain refusal.
+ * Unanswered, it stays `Unknown`, a held line in `feedback` until it is settled or `stop tracking`
+ * forgets it. A check can observe the desired All placement or an import's result. A replay sends
+ * the same body and ids. Under a stale build reload stands alone where it can work. Current
+ * admission recovery outranks a replay's domain refusal.
  * So when `submit` resolves false, `pending(subject)` names
  * the outcome's one home: `Refused` is the sender's, `Unknown` is the held line's, and null was
  * said as a slip. Mount `feedback` once. Dismissal changes presentation only.
@@ -25,13 +25,13 @@ import { handleUnauthenticatedApiError } from "@/lib/auth/UnauthenticatedApiBoun
 import { isAbortError } from "@/lib/errors";
 import { admitFeed, changeFeedImport, getFeedImport, stopFeed, createOpmlImport, changeOpmlImport, removeFeedEntry } from "./api";
 import { feedRefusalReason } from "./paneState";
-import { setPlacement } from "@/lib/libraries/api";
+import { placements, setPlacement } from "@/lib/libraries/api";
 import { useWorkGuard, type WorkGuard } from "@/lib/unsavedWork";
 
 export type FeedCommand =
   | { kind: "OpmlCreate"; body: Schema<"OpmlImportCreateRequest"> }
   | { kind: "OpmlChange"; importId: string; action: "cancel" | "retry"; body: Schema<"OpmlImportMutationRequest"> }
-  | { kind: "EpisodeSave"; mediaId: string; libraryId: string; body: Schema<"PlaceItemRequest"> }
+  | { kind: "EpisodeSave"; mediaId: string; libraryId: string; body: Schema<"PlaceItemRequest"> & { included: true } }
   | { kind: "EntryRemove"; mediaId: string; body: Schema<"FeedEntryRemovalRequest"> }
   | { kind: "Admission"; libraryId: string; mode: "follow"; body: Schema<"FeedSubscriptionCreateRequest"> }
   | { kind: "Admission"; libraryId: string; mode: "current_items"; body: Schema<"FeedImportCreateRequest"> }
@@ -52,7 +52,7 @@ interface Entry {
   unregister: () => void;
   readonly onAccepted: (() => void) | null;
   phase: "Sending" | "Unknown" | "Refused";
-  /** Sent without an answer: only a confirmed replay or `stop tracking` settles it. */
+  /** Sent without an answer: a check can settle it, and `stop tracking` can forget it. */
   uncertain: boolean;
   /** The server refused a replay of the unanswered command on its merits, not for sign-in, a
    * stale build or load, so `retry` cannot help. */
@@ -126,12 +126,23 @@ function createOwner(accountId: string, guard: WorkGuard, defect: (input: { erro
     entry.phase = "Sending";
     emit();
     const command = entry.command;
+    let readingMembership = false;
     try {
       await requestWithDeadline({ signal: scope.signal, timeoutMs: 30_000, request: async signal => {
         switch (command.kind) {
           case "OpmlCreate": await createOpmlImport(entry.body, signal); break;
           case "OpmlChange": await changeOpmlImport(command.importId, command.action, entry.body, signal); break;
-          case "EpisodeSave": await setPlacement({ kind: "Media", id: command.mediaId }, command.libraryId, command.body, signal); break;
+          case "EpisodeSave": {
+            const target = { kind: "Media", id: command.mediaId } as const;
+            if (entry.uncertain) {
+              readingMembership = true;
+              const { all_membership: all } = await placements(target, signal);
+              readingMembership = false;
+              if (!current(entry, scope) || (all.library_id === command.libraryId && all.included)) break;
+            }
+            await setPlacement(target, command.libraryId, command.body, signal);
+            break;
+          }
           case "EntryRemove": await removeFeedEntry(command.mediaId, entry.body, signal); break;
           case "Admission": await admitFeed(command.libraryId, command.mode, entry.body, signal); break;
           case "Stop": await stopFeed(command.feedId, entry.body, signal); break;
@@ -146,7 +157,7 @@ function createOwner(accountId: string, guard: WorkGuard, defect: (input: { erro
       else if (entry.uncertain || outcomeUnknown(error)) {
         if (entry.uncertain) entry.attempt += 1;
         entry.uncertain = true;
-        entry.replayRefused ||= isRefusal(error) && transportOf(error) === "Refused";
+        entry.replayRefused ||= !readingMembership && isRefusal(error) && transportOf(error) === "Refused";
         entry.phase = "Unknown";
         handleUnauthenticatedApiError(error);
         if ((!isApiError(error) && !isAbortError(error)) || isSameSystemApiDefect(error)) defect({ error });
@@ -164,6 +175,20 @@ function createOwner(accountId: string, guard: WorkGuard, defect: (input: { erro
     return true;
   }
   const commands = {
+    /** One absolute save. Name the existing holding as an acknowledgement, and let the
+     * feed command lane keep any unanswered write with its original guard. */
+    async saveEpisodeInAll(mediaId: string, title: string, outcome: Outcome, signal: AbortSignal,
+      isActive: () => boolean, onAccepted?: () => void): Promise<boolean> {
+      const subject = `episode-save:${mediaId}`;
+      if (entries.has(subject)) return false;
+      const { all_membership: all, removal_revision } = await placements({ kind: "Media", id: mediaId }, signal);
+      if (!isActive()) return false;
+      if (all.included) { onAccepted?.(); return true; }
+      return commands.submit({ subject, title, outcome, onAccepted, command: {
+        kind: "EpisodeSave", mediaId, libraryId: all.library_id,
+        body: { included: true, expected_order_revision: all.order_revision, expected_removal_revision: removal_revision },
+      } });
+    },
     /** `title` is the subject's own, never a composite; `library` names a non-default destination
      * and is absent for the default one, which goes unnamed. `shown` is true while the sender
      * stands to show a refusal and review it, and the sender calls `release` when it goes. */
@@ -177,7 +202,7 @@ function createOwner(accountId: string, guard: WorkGuard, defect: (input: { erro
       entries.set(input.subject, entry); emit(); return send(entry);
     },
     pending(subject: string) { return entries.get(subject) ?? null; },
-    /** An unanswered command: a replay of its exact request, or an import's read of its operation. */
+    /** Check the outcome of a kept command, replaying the original request when appropriate. */
     async check(key: string) {
       const entry = snapshot.find(value => value.key === key), scope = lifetime;
       if (entry === undefined || entry.phase !== "Unknown" || scope === null) return;

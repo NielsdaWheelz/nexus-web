@@ -14,8 +14,7 @@ import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { useChangeStamp } from "@/lib/api/changes";
 import { usePaneFreeServerValue } from "@/lib/api/serverState";
 import { libraryDisplayName } from "@/lib/collections/presenters/library";
-import { getLibrary } from "@/lib/libraries/api";
-import { getDefaultFeedLibrary, getLibraryFeed, getLibraryFeeds, type FeedTarget } from "@/lib/feeds/api";
+import { readFeedAdmission, type FeedTarget } from "@/lib/feeds/api";
 
 import type { ReturnFocusTarget } from "@/lib/ui/overlay";
 import FeedImportProgress from "./FeedImportProgress";
@@ -70,14 +69,7 @@ function AcquisitionReview({ target, feedKind, title, mode, libraryId, onAccepte
   const [dispatched, setDispatched] = useState(false);
   const stamp = useChangeStamp("Feeds", "Entries", "Libraries");
   const source = usePaneFreeServerValue({ key: `podcast-admission:${JSON.stringify([libraryId, target, mode])}`, stale: stamp,
-    load: async signal => {
-      const id = libraryId ?? await getDefaultFeedLibrary(signal);
-      const [library, facts] = await Promise.all([
-        getLibrary(id, signal).then(read => read.data),
-        target.kind === "Canonical" ? getLibraryFeed(id, target.feed_id, signal) : getLibraryFeeds(id, signal).then(read => read.data),
-      ]);
-      return { id, library, facts };
-    },
+    load: signal => readFeedAdmission(libraryId, target, signal),
   });
   if (source.status !== "ready") return <>
     {source.status === "loading" ? <Ruling /> : <Failed error={source.error} noun="library details" retry={{ run: source.refetch }} />}
@@ -85,12 +77,13 @@ function AcquisitionReview({ target, feedKind, title, mode, libraryId, onAccepte
       <Button onClick={onClose}>cancel</Button>
     </div>
   </>;
-  const { id, library, facts } = source.data;
-  const destination = library.is_default ? "all" : libraryDisplayName(library);
+  const facts = source.data;
+  const { library_id: id, admission } = facts;
+  const destination = facts.is_default ? "all" : libraryDisplayName(facts);
   const subject = `admission:${JSON.stringify([libraryId, target.kind, target.kind === "Canonical" ? target.feed_id : target.target])}`;
   const pending = ctx.feeds.pending(subject);
-  const following = "subscription" in facts && facts.subscription !== null;
-  const operation = "operation" in facts ? facts.operation : null;
+  const following = admission.kind === "Canonical" && admission.subscribed;
+  const operation = admission.kind === "Canonical" ? admission.operation : null;
   const unfinished = operation !== null && (operation.state === "pending" || operation.state === "running" || operation.state === "failed");
   const blocked = !facts.can_add_content || unfinished || following;
   const submit = async () => {
@@ -98,7 +91,7 @@ function AcquisitionReview({ target, feedKind, title, mode, libraryId, onAccepte
     const guards = { target, expected_removal_revision: facts.removal_revision };
     setDispatched(true);
     setSending(true);
-    await ctx.feeds.submit({ subject, title, library: library.is_default ? null : destination, outcome, shown: () => live.current, onAccepted: () => {
+    await ctx.feeds.submit({ subject, title, library: facts.is_default ? null : destination, outcome, shown: () => live.current, onAccepted: () => {
       if (mode === "follow") onAccepted?.();
       if (live.current) onClose();
     }, command: mode === "follow"

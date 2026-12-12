@@ -3,6 +3,7 @@
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import Button from "@/components/ui/Button";
 import Tooltip from "@/components/ui/Tooltip";
+import { closePane } from "@/lib/actions/labels";
 import * as Icon from "@/lib/ui/icons";
 import styles from "./PaneSpine.module.css";
 
@@ -58,6 +59,6 @@ export default function PaneSpine({ paneId, name, spokenName, glyph, tabStop, on
       <span className={styles.name}>{name}</span>
     </button>} />
     <Button iconOnly icon={<Icon.Dismiss aria-hidden />} className={styles.close} tabIndex={-1}
-      aria-label={`Close ${name}`} tooltip={{ text: "close pane", placement: "right" }} onClick={onClose} />
+      aria-label={`Close ${name}`} tooltip={{ text: closePane, placement: "right" }} onClick={onClose} />
   </div>;
 }

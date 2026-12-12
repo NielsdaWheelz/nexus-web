@@ -237,8 +237,11 @@ function createAdmissions(accountId: string, guard: WorkGuard, stage: Stage) {
         publish();
       };
     },
-    pending: (kind: AdmissionIntent["kind"], id: string) =>
-      snapshot.find(entry => entry.intent.kind === kind && subjectId(entry.intent) === id) ?? null,
+    readPending() {
+      const observed = snapshot;
+      return (kind: AdmissionIntent["kind"], id: string) =>
+        observed.find(entry => entry.intent.kind === kind && subjectId(entry.intent) === id) ?? null;
+    },
     admit(original: AdmissionIntent): Promise<AdmissionResult> {
       const scope = lifetime;
       if (scope === null || !live(scope)) return Promise.resolve({ kind: "OwnerGone" });
@@ -261,10 +264,10 @@ function createAdmissions(accountId: string, guard: WorkGuard, stage: Stage) {
       entries.set(key, entry);
       return send(entry, true, scope);
     },
-    async retry(key: string): Promise<void> {
+    async retry(captured: AdmissionEntry): Promise<void> {
       const scope = lifetime;
-      const entry = entries.get(key);
-      if (scope === null || entry === undefined || entry.kind === "sending" || isStaleBuild(entry.error)) return;
+      const entry = entries.get(captured.key);
+      if (scope === null || entry !== captured || entry.kind === "sending" || isStaleBuild(entry.error)) return;
       await send(entry, false, scope);
     },
   };
@@ -293,7 +296,7 @@ function useOwner() {
 export function useMediaAdmissions() {
   const owner = useOwner();
   useSyncExternalStore(owner.subscribe, owner.getSnapshot, () => EMPTY);
-  return { admit: owner.admit, retry: owner.retry, pending: owner.pending };
+  return { admit: owner.admit, retry: owner.retry, readPending: owner.readPending };
 }
 
 /** Each unconfirmed attempt holds one slip until it is accepted or its guarded owner leaves, even after its
@@ -331,5 +334,5 @@ function AdmissionReport({ entry }: { entry: AdmissionEntry }) {
   return <Hold id={entry.key} attempt={entry.unconfirmed}
     {...resendFeedback({ line: { fact: unsure, reason: UNKNOWN_OUTCOME_REASON },
       resend: { label: "retry", commandKey: `retry ${entry.key}`, busy: entry.kind === "sending",
-        run: () => { void owner.retry(entry.key).catch(error => throwLater({ error })); } } })} />;
+        run: () => { void owner.retry(entry).catch(error => throwLater({ error })); } } })} />;
 }

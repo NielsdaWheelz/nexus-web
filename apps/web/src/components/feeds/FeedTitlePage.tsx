@@ -9,25 +9,26 @@ import { useFocusReturn } from "@/components/feedback/Fact";
 import Button from "@/components/ui/Button";
 import { Ledger, LedgerLine } from "@/components/ui/Ledger";
 import MediaImage from "@/components/ui/MediaImage";
-import ContextualActionMenu from "@/components/resources/ContextualActionMenu";
+import { useThingMenu } from "@/components/menus/useThingMenu";
 import { ContributorCreditList, ContributorRoleGroups } from "@/components/contributors/ContributorCredits";
-import type { FeedActionFocus, FeedActionSubject } from "@/lib/actions/inlineActions";
-import { useFeedActions } from "@/lib/actions/useFeedActions";
+import { admissionReason } from "@/lib/actions/command";
+import { installedApp } from "@/lib/native/admission";
+import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { libraryDisplayName } from "@/lib/collections/presenters/library";
 import { creditName, selectMediaAuthors } from "@/lib/contributors/credits";
 import type { FeedDetail } from "@/lib/feeds/api";
+import { feedLibraryRemoval } from "@/lib/feeds/libraryRemoval";
 import { compareLibraryNames } from "@/lib/libraries/views";
 import { usePaneTitleYield } from "@/lib/panes/paneChrome";
 import { usePaneRuntime } from "@/lib/panes/paneRuntime";
 import { formatPlaybackRate } from "@/lib/player/playbackRate";
-import type { ActionDescriptor } from "@/lib/ui/actionDescriptor";
 import { useActionFocusRecovery } from "@/lib/ui/useActionFocusRecovery";
 import { findPaneLandmarkFocusTarget } from "@/lib/workspace/paneDom";
 import styles from "./FeedTitlePage.module.css";
 
 type Destination = FeedDetail["destinations"][number];
 
-export default function FeedTitlePage({ feed, knownCount, destinations, playbackSettings, editPlayback, subject, removal, lines, detailsOpen, onDetails }: {
+export default function FeedTitlePage({ feed, knownCount, destinations, playbackSettings, editPlayback, subscription, removal, revalidate, lines, detailsOpen, onDetails }: {
   readonly feed: FeedDetail["feed"];
   readonly knownCount: number;
   readonly destinations: readonly Destination[];
@@ -35,9 +36,9 @@ export default function FeedTitlePage({ feed, knownCount, destinations, playback
   /** Null while the defaults can't be changed here: they read as last saved. */
   readonly editPlayback: (() => void) | null;
   /** Null offline or unadmitted: `not subscribed` then stands alone. */
-  readonly subject: FeedActionSubject | null;
-  /** The destination's removal, or null where none is offered. */
-  readonly removal: (destination: Destination, focus: FeedActionFocus) => ActionDescriptor | null;
+  readonly subscription: "Available" | "Checking" | "Failed" | null;
+  readonly removal: { readonly reason: string | undefined } | null;
+  readonly revalidate: () => void;
   /** Each null draws no line. */
   readonly lines: { readonly checks: ReactNode; readonly additions: ReactNode };
   readonly detailsOpen: boolean;
@@ -96,9 +97,10 @@ export default function FeedTitlePage({ feed, knownCount, destinations, playback
       </div></> : null}
     </div>
     <Ledger className={styles.lines}>
-      {ordered.length > 0 ? <SubscribedIn ordered={ordered} names={names} word={word} page={page} landmark={landmark} removal={removal} />
+      {ordered.length > 0 ? <SubscribedIn feed={feed} ordered={ordered} names={names} word={word} page={page}
+        landmark={landmark} removal={removal} revalidate={revalidate} />
         : <LedgerLine label="not subscribed">
-          {subject === null ? null : <SubscribeWord subject={subject} control={word}
+          {subscription === null ? null : <SubscribeWord feed={feed} state={subscription} control={word}
             returnFocus={() => (word.current?.isConnected ? word.current : null) ?? firstName()}
             recover={firstName} />}
         </LedgerLine>}
@@ -112,13 +114,15 @@ export default function FeedTitlePage({ feed, knownCount, destinations, playback
  * line owns where focus ends after a removal: a review closes either before or after the
  * removal's read lands, so a sole name may hold focus until this line withdraws, and the
  * withdrawal passes it to the word that replaced the line, else the pane landmark. */
-function SubscribedIn({ ordered, names, word, page, landmark, removal }: {
+function SubscribedIn({ feed, ordered, names, word, page, landmark, removal, revalidate }: {
+  readonly feed: FeedDetail["feed"];
   readonly ordered: readonly Destination[];
   readonly names: RefObject<HTMLSpanElement | null>;
   readonly word: RefObject<HTMLButtonElement | null>;
   readonly page: RefObject<HTMLElement | null>;
   readonly landmark: () => HTMLElement | null;
-  readonly removal: (destination: Destination, focus: FeedActionFocus) => ActionDescriptor | null;
+  readonly removal: { readonly reason: string | undefined } | null;
+  readonly revalidate: () => void;
 }) {
   const subscribe = () => word.current?.isConnected ? word.current : null;
   useFocusReturn(names, () => subscribe() ?? landmark());
@@ -129,21 +133,38 @@ function SubscribedIn({ ordered, names, word, page, landmark, removal }: {
   return <LedgerLine label="subscribed in"><span ref={names}>{ordered.map((destination, index) => {
     const label = libraryDisplayName(destination);
     const href = `/libraries/${destination.library_id}`;
-    const action = removal(destination, {
-      trigger: null,
-      returnFocus: () => link(destination.library_id) ?? page.current,
-      afterRemoval: () => ids.slice(index + 1).map(id => link(id)).find(node => node !== null)
-        ?? ids.slice(0, index).reverse().map(id => link(id)).find(node => node !== null)
-        ?? subscribe() ?? link(destination.library_id) ?? landmark(),
-    });
     return <Fragment key={destination.library_id}>
       {index > 0 ? " · " : null}
-      {action === null ? <a href={href} data-pane-label-hint={label}>{label}</a>
-        : <ContextualActionMenu navigation={null} title={label} subjectKey={`subscription:${destination.subscription_id}`}
-          sections={[{ id: "Occurrence", actions: [action] }]} label={`actions for ${label}`}
-          renderContextAnchor={context => <a {...context} className={styles.held} href={href} data-pane-label-hint={label}>{label}</a>} />}
+      {removal === null || destination.is_default ? <a href={href} data-pane-label-hint={label}>{label}</a>
+        : <SubscriptionLink feed={feed} destination={destination} label={label} href={href} reason={removal.reason}
+          revalidate={revalidate} returnFocus={() => link(destination.library_id) ?? page.current}
+          afterRemoval={() => ids.slice(index + 1).map(link).find(node => node !== null)
+            ?? ids.slice(0, index).reverse().map(link).find(node => node !== null)
+            ?? subscribe() ?? link(destination.library_id) ?? landmark()} />}
     </Fragment>;
   })}</span></LedgerLine>;
+}
+
+function SubscriptionLink({ feed, destination, label, href, reason, revalidate, returnFocus, afterRemoval }: {
+  readonly feed: FeedDetail["feed"];
+  readonly destination: Destination;
+  readonly label: string;
+  readonly href: string;
+  readonly reason: string | undefined;
+  readonly revalidate: () => void;
+  readonly returnFocus: () => HTMLElement | null;
+  readonly afterRemoval: () => HTMLElement | null;
+}) {
+  const { ctx } = useActionRuntime();
+  const pane = usePaneRuntime();
+  const { thing, more } = useThingMenu(() => ({
+    head: { title: label }, thing: { kind: "Ref" },
+    open: pane ? { originPaneId: pane.paneId, target: { href, labelHint: label } } : null, link: null, revalidate,
+    here: [feedLibraryRemoval(ctx.overlays.open, feed, { id: destination.library_id, name: label, canRemove: destination.can_add_content },
+      reason, afterRemoval)],
+  }), { returnFocus });
+  return <a {...thing} className={styles.held} href={href} aria-haspopup={more["aria-haspopup"]}
+    data-pane-label-hint={label}>{label}</a>;
 }
 
 /** The cover again, behind the page. Keyed by its source at the call site, so each source starts
@@ -156,20 +177,30 @@ function Wash({ url }: { readonly url: string }) {
 
 /** The subscription review, opened from the line that says the show is not followed. When the
  * word withdraws holding focus (a subscription landed, or the subject left), `recover` takes it. */
-function SubscribeWord({ subject, control, returnFocus, recover }: {
-  readonly subject: FeedActionSubject;
+function SubscribeWord({ feed, state, control, returnFocus, recover }: {
+  readonly feed: FeedDetail["feed"];
+  readonly state: "Available" | "Checking" | "Failed";
   readonly control: RefObject<HTMLButtonElement | null>;
   readonly returnFocus: () => HTMLElement | null;
   readonly recover: () => HTMLElement | null;
 }) {
-  const [action] = useFeedActions(subject);
+  const { ctx } = useActionRuntime();
+  const offline = installedApp && !ctx.online;
+  const waiting = !offline && state === "Checking";
+  const reason = offline ? admissionReason() : state === "Failed" ? "couldn’t check the subscription."
+    : waiting ? "checking the subscription." : undefined;
   const reasonId = useId();
   useActionFocusRecovery(control, recover);
   return <>
     <Button ref={control} className={styles.word} aria-haspopup="dialog"
-      aria-disabled={action.disabled || undefined} aria-describedby={action.disabledReason ? reasonId : undefined}
-      tooltip={action.disabledReason && !action.waiting ? { text: action.disabledReason } : undefined}
-      onClick={event => { if (!action.disabled) action.invoke({ trigger: event.currentTarget, returnFocus, afterRemoval: returnFocus }); }}>subscribe…</Button>
-    {action.disabledReason ? <span className="sr-only" id={reasonId}>{action.disabledReason}</span> : null}
+      aria-disabled={reason !== undefined || undefined} aria-describedby={reason ? reasonId : undefined}
+      tooltip={reason && !waiting ? { text: reason } : undefined}
+      onClick={event => {
+        if (reason !== undefined) return;
+        const opener = event.currentTarget;
+        ctx.overlays.open({ kind: "SubscribeFeed", target: { kind: "Canonical", feed_id: feed.id }, feedKind: feed.kind,
+          title: feed.title, libraryId: null }, { anchor: () => opener, returnFocusFallback: returnFocus });
+      }}>subscribe…</Button>
+    {reason ? <span className="sr-only" id={reasonId}>{reason}</span> : null}
   </>;
 }

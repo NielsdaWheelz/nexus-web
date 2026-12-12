@@ -284,6 +284,7 @@ export default function CollectionView<Row extends CollectionRowView>({
         ariaLabel={ariaLabel}
         busy={collectionBusy}
         renderItem={renderSortableRow}
+        title={item => item.title.text}
         window={window}
         listRef={listRef}
       />

@@ -6,7 +6,6 @@ import CollectionView, { type CollectionViewRowRenderProps } from "@/components/
 import IndexedMediaRow from "@/components/collections/IndexedMediaRow";
 import OpmlBatchRow from "@/components/feeds/OpmlBatchRow";
 import Button from "@/components/ui/Button";
-import { ACTION_CATALOG } from "@/lib/actions/catalog";
 import { useActionRuntime } from "@/lib/actions/ResourceActionsProvider";
 import { apiFetch } from "@/lib/api/client";
 import type { ApiJson, Schema } from "@/lib/api/wire";
@@ -22,7 +21,7 @@ import { usePaneIsPresented } from "@/lib/panes/paneRuntime";
 import { useRenderEnvironment } from "@/lib/renderEnvironment/provider";
 import { assumeCanonicalResourceRef } from "@/lib/sharing/targets";
 import { definePaneVisitDataKey, usePaneReturnReady, usePaneVisitData } from "@/lib/workspace/paneReturnMemento";
-import { importDetailsAction, importRecovery, recoveryCommand } from "./ImportActions";
+import { importDetails, importRecovery, recoveryCommand } from "./ImportActions";
 import ImportWorkRow from "./ImportWorkRow";
 import styles from "./Imports.module.css";
 
@@ -120,8 +119,7 @@ export default function Register({ selected, onSelect }: {
   const dismissAll = async () => {
     if (dismissing) return;
     setDismissing(true);
-    try { await run({ ref: "imports", id: "Dismiss", label: ACTION_CATALOG.Dismiss.label, feedbackLabel: "dismiss", title: "imports",
-      confirmation: null, tracked: true, execute: () => dismissImports(dismissible) }); }
+    try { await run({ ref: "imports", id: "Dismiss", feedbackLabel: "dismiss", tracked: true, execute: () => dismissImports(dismissible) }); }
     finally { setDismissing(false); }
   };
   const error = register.status === "loading" ? null : register.error;
@@ -157,7 +155,7 @@ export default function Register({ selected, onSelect }: {
         </span>}</>;
     }}
     renderRow={props => <RegisterRow {...props} entry={entries.get(props.row.id)!} group={groups.get(props.row.id)!}
-      animate={established.current} onSelect={onSelect} />}
+      animate={established.current} onSelect={onSelect} revalidate={() => register.revalidate({ passive: true })} />}
     footer={register.status === "ready" ? <>
       <p className={styles.colophon}>thirty days of arrivals. earlier ones are in all. {all.status === "ready" ? <a href={`/libraries/${all.data}`}>open all</a> : null}</p>
       {all.status === "failed" ? <Failed error={all.error} noun="all" retry={{ run: all.refetch, busy: all.retrying }} /> : null}
@@ -166,11 +164,12 @@ export default function Register({ selected, onSelect }: {
 }
 
 /** A row's transition outlives reads and a change from pointer to library presentation. */
-function RegisterRow({ entry, group, animate, onSelect, ...props }: CollectionViewRowRenderProps & {
+function RegisterRow({ entry, group, animate, onSelect, revalidate, ...props }: CollectionViewRowRenderProps & {
   readonly entry: Entry;
   readonly group: string;
   readonly animate: boolean;
   readonly onSelect: (ref: string, trigger: HTMLElement | null) => void;
+  readonly revalidate: () => void;
 }) {
   const readable = "ref" in entry && (!("obligations" in entry) || entry.can_read || entry.can_play);
   const [motion, setMotion] = useState({ group, readable, fall: animate, ink: false });
@@ -185,7 +184,8 @@ function RegisterRow({ entry, group, animate, onSelect, ...props }: CollectionVi
   };
   const className = `${motion.fall ? styles.fall : ""} ${motion.ink ? styles.ink : ""}`;
   return "ref" in entry ? !("obligations" in entry)
-    ? <IndexedMediaRow {...props} mediaId={entry.media_id} className={className} onAnimationEnd={onAnimationEnd} occurrenceActions={[importDetailsAction(entry, onSelect)]} />
-    : <ImportWorkRow item={entry} selected={props.row.selected} onSelect={onSelect} className={className} onAnimationEnd={onAnimationEnd} listPosition={props.listPosition} />
+    ? <IndexedMediaRow {...props} mediaId={entry.media_id} className={className} onAnimationEnd={onAnimationEnd}
+        occurrenceActions={[importDetails(entry.ref, onSelect)]} />
+    : <ImportWorkRow item={entry} selected={props.row.selected} onSelect={onSelect} revalidate={revalidate} className={className} onAnimationEnd={onAnimationEnd} listPosition={props.listPosition} />
     : <OpmlBatchRow batch={entry} selected={props.row.selected} onSelect={onSelect} className={className} onAnimationEnd={onAnimationEnd} listPosition={props.listPosition} />;
 }

@@ -1,20 +1,17 @@
 /** Local note gestures. Captures freeze their date/id/body and commit the page,
  * independent note and first relationship together. Retry uses LocalCommitError,
- * never a second create. Deletion observes only the addressed page's liveness. */
+ * never a second create. */
 import { bodyText, type NoteBody } from "@nexus/authored/body";
 import { isVisible } from "@nexus/authored/merge";
 import { dailyId } from "@nexus/authored/identity";
 import { createNoteIntent, type Intent } from "@nexus/authored/commands";
 import { createRandomId } from "@/lib/createRandomId";
 import { formatLocalDateInTimeZone, isLocalDate } from "@/lib/localDate";
-import { deleteResource, prepareLink, prepareNewNoteAppend } from "@/lib/resourceGraph/links";
+import { prepareLink, prepareNewNoteAppend } from "@/lib/resourceGraph/links";
 import type {OutlineHistory} from "./structure";
 import type { WritingRuntime } from "./runtime";
 import { PageWritingOrigin, selectStates } from "./runtime";
 export interface NotePageSummary { id: string; title: string }
-export async function deletePage(runtime: WritingRuntime, pageId: string): Promise<void> {
-  await deleteResource(runtime, { ref: `page:${pageId}` });
-}
 export async function dailyPage(runtime: WritingRuntime, local_date: string): Promise<{ ref: string; prelude: Intent[] }> {
   if (!isLocalDate(local_date)) throw new TypeError("A daily date must be YYYY-MM-DD");
   const store = await runtime.store;

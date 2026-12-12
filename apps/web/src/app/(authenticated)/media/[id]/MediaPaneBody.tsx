@@ -21,6 +21,7 @@ import { Fact, Failed } from "@/components/feedback/Fact";
 import { Ruling } from "@/components/feedback/Ruling";
 import type { Line, Retract } from "@/components/feedback/stage";
 import ReaderCitation from "@/components/ui/ReaderCitation";
+import { remoteArtwork } from "@/components/ui/Artwork";
 import { useCompanionPresentation } from "@/components/workspace/companionPresentation";
 import HostedContents from "./HostedContents";
 import { useShareController } from "@/lib/sharing/controller";
@@ -72,6 +73,7 @@ import type { LecternItem } from "@/lib/lectern/api";
 import { mediaDetailFromResponse, type MediaDetail } from "@/lib/media/mediaDetail";
 import { mediaSourceLine } from "@/lib/media/mediaErrorMessage";
 import { useMediaSummaries } from "@/lib/media/MediaSummaryProvider";
+import { directLinkSource } from "@/lib/resourceGraph/links";
 import { useMediaObservation, useMediaObservations } from "@/lib/media/mediaMetadataOperations";
 import { fetchAcceptedSource } from "@/lib/imports/ingest";
 import {
@@ -283,10 +285,14 @@ function UnavailableSavedMedia({ error }: { readonly error: { readonly code: str
 
 function SavedMedia({ summary, record }: { readonly summary: MediaSummary; readonly record: ServerValue<MediaDetail> }) {
   const speak = useActiveRegion();
+  const { media_id: id } = summary;
   usePaneChrome({
     displayTitle: summary.title,
-    resourceRef: canonicalResourceRef({ scheme: "media", id: summary.media_id }),
+    resourceRef: canonicalResourceRef({ scheme: "media", id }),
     header: { kind: "Resource", resource: { status: "Ready", byline: { kind: "Authors", authors: creditNamesForRole(summary.contributors, "author") } } },
+    headerMenu: { cover: remoteArtwork(summary.show?.image_url ?? null),
+      thing: { kind: "Media", summary, href: `/media/${id}`, playbackSource: null, knownDescriptor: null },
+      here: [], link: directLinkSource(`media:${id}`, summary.title), revalidate: () => record.revalidate({ passive: true }) },
   });
   usePaneReturnReady(true);
   const subject = { kind: "Stored" as const, summary };
@@ -616,8 +622,7 @@ function MediaPane({ record, lease, overlay }: {
     if (media.kind === "video") return setVideoAt(ms);
     if (media.kind !== "podcast_episode") return;
     run({
-      ref: `media:${id}`, id: "Playback", label: "play", feedbackLabel: "play", title: media.title,
-      confirmation: null, tracked: false,
+      ref: `media:${id}`, id: "Playback", feedbackLabel: "play", tracked: false,
       execute: () => playAudio({ mediaId: id, knownDescriptor: media.playerDescriptor, positionMs: ms, source: null, recapture: false }),
     });
   }, [id, media, playAudio, run]);
@@ -966,15 +971,14 @@ function MediaPane({ record, lease, overlay }: {
   const actions = useMemo<EvidenceActions>(
     () => ({
       verbs: { noteEdit, annotate, hover, closeNoteEdit, relocate },
-      sourceContext: media.kind !== "text_part",
       mediaLabel: media.title,
       mediaLanguage: media.language ?? undefined,
       show: showLemma,
-      refresh: store.refresh,
       wantNotes: store.wantNotes,
       pressNote: store.pressNote,
+      revalidate: store.revalidateEvidence,
     }),
-    [annotate, closeNoteEdit, hover, media.kind, media.language, media.title, noteEdit, relocate, showLemma, store],
+    [annotate, closeNoteEdit, hover, media.language, media.title, noteEdit, relocate, showLemma, store],
   );
   const evidence = useMemo(
     () => (
@@ -1022,7 +1026,7 @@ function MediaPane({ record, lease, overlay }: {
   const bounds = verbs.bounds;
   const boundsPrompt: Line | null = !bounds ? null : bounds.issue ?? (bounds.phase === "Submitting" ? null : { fact: bounds.scope.kind === "quote"
     ? "select text matching the original quote." : bounds.scope.kind === "page" ? "select the new passage on this page." : "select the new passage in this section." });
-  const { head, summary, sizeSheet } = useReaderChrome({
+  const { head, summary, settings } = useReaderChrome({
     media,
     // a refresh that finds the item gone retires its inspector; any other refresh failure says nothing.
     gone: record.error?.code === "E_MEDIA_NOT_FOUND",
@@ -1036,6 +1040,7 @@ function MediaPane({ record, lease, overlay }: {
     markerTarget,
     isMobile,
     paneActive,
+    reload: lease === null ? record.refetch : undefined,
   });
   useReaderActivity(id, reader, root, paneActive, isMobile);
 
@@ -1070,10 +1075,7 @@ function MediaPane({ record, lease, overlay }: {
   const openNext = (target: LecternItem, intent: OpenIntent) => run({
     ref: `media:${id}`,
     id: "Consumption",
-    label: "finish and open next",
     feedbackLabel: "finish and open next",
-    title: media.title,
-    confirmation: null,
     tracked: true,
     execute: () => openAsyncResult({ ctx, originPaneId: runtime.paneId, intent, create: async () => {
       await ctx.consumption.finish(id, { title: media.title, leaveLectern: true });
@@ -1112,7 +1114,7 @@ function MediaPane({ record, lease, overlay }: {
         apparatusDestination={apparatusDestination}
         onSeekTime={transcript ? seek : undefined}
         renderPostActions={(unit) => unit.xPost ? <PostActions key={JSON.stringify([unit.id, unit.xPost.owner?.capture_id ?? null])} post={unit.xPost} hostMediaId={id} state={postSaves} /> : null}
-        renderCitation={citation => <ReaderCitation {...citation} />}
+        renderCitation={citation => <ReaderCitation {...citation} revalidate={() => record.revalidate({ passive: true })} />}
         renderEmbed={(occurrence) => {
           const embed = embeds.find((e) => e.occurrence_key === occurrence);
           return embed ? <EmbedCard embed={embed} reader={reader} /> : null;
@@ -1154,7 +1156,7 @@ function MediaPane({ record, lease, overlay }: {
       {stroke ? <InkStroke key={stroke.id} ink={stroke} reader={reader} onComplete={completeInk} /> : null}
       {media.kind === "pdf" ? prompt : null}
       {isMobile ? <PositionRibbon reader={reader} /> : null}
-      {sizeSheet}
+      {settings}
       <SelectionDock
         onMarked={(markId, passage, color) => {
           const pane = root.current;
