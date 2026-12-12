@@ -331,6 +331,11 @@ function JournalDay({ day, date, arrival, today, window, rank, count, visible, a
     if (started && settled && !shown && !passive) setStarted(false);
   }, [started, settled, shown, passive]);
   useLayoutEffect(() => {
+    // React can retire the focused action without delivering the article's blur.
+    if (focused && menuInBand && !menuOpen && !article.current?.contains(document.activeElement)
+        && !controller?.ownsReadingHandoff()) setFocused(false);
+  }, [controller, focused, menuInBand, menuOpen]);
+  useLayoutEffect(() => {
     if (controller === null || !focused || document.activeElement !== article.current) return;
     return controller.holdReadingWindow(null);
   }, [controller, focused]);
