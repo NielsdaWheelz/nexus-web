@@ -14,10 +14,15 @@ reader's first user scroll.
 impact: a reader who scrolls quickly after opening on a phone can be thrown back to
 the top once.
 
-equal reloads now keep the text surface, removing the measured trigger. another
-layout change can still re-apply a place the port has left. [the position](../reader-position.md)'s
-journey 4 forces a layout change to exercise rule 11. every measured undo was a
-layout change. the first guess above attributed it to a late restore.
+every measured undo was a layout change. the first guess above attributed it to a
+late restore. the measured trigger was an equal reload rebuilding the text surface.
+on main `f93349192` with the equal-reload fix, no surface or annotation-bind event
+followed any of 71 equal comparisons (`~/.local/state/nexus-web/reader/equal-reload/green/runs/`,
+`data.events`). the undo itself was not re-run on that build.
+
+a layout change can still re-apply a place the port has left. that is rule 11 of
+[the position](../reader-position.md), pr 2 in its table, proved by journey 4, which
+forces a layout change. it is still open.
 
 ## the measurement, 2026-12-11
 

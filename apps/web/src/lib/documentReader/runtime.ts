@@ -188,7 +188,7 @@ export interface ReaderRuntime extends Reader {
 /** Genuine input this recent makes a viewport the reader's own. */
 const READER_INTENT_MS = 1_000;
 
-/** Structural equality for parsed JSON. Objects with no own keys compare equal. */
+/** Structural equality over plain data; functions compare by reference. A Map, Set or Date has no own keys and is not plain data. */
 function sameJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b))
