@@ -94,3 +94,9 @@ on 2026-12-10, the apparatus rehearsals `rehearsal-nqpdw9n1` and
 pid `3997` after runtime teardown. the clean repository check removed its
 checkout. the two separate outcomes are in the named macbook receipts
 under `~/.local/state/dev-server/evidence/nexus-apparatus/`.
+
+on 2026-12-11 the apparatus qualification removed its owned services.
+virtualization pid `3997` still held the browser rehearsals through
+`rehearsal-gcaea5p2/checkout`.
+the pinned repository gate passed independently. its evidence and cleanup
+receipt are under `~/.local/state/nexus-web/apparatus/macbook/proof/pinned-b13266584/`.

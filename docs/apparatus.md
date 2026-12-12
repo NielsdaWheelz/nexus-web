@@ -226,9 +226,19 @@ a half sheet. a hover card. a line from entry to words. folding footnotes: their
 ## records
 
 - the arrival journeys verified one-time reveal, reload of a saved closed pane, and closed handset arrivals.
-- [reload before workspace metadata save](issues/workspace-reload-before-metadata-save.md) can restore the previous layout after a very fast close and reload.
+- a real quote press landed on paragraph 47 at `b13266584`. the paragraph
+  held through six measured frames as connections opened and the reading
+  viewport narrowed from 862 to 502 px. reusing the original scroll offset
+  in the narrowed pane reached paragraph 34. the private apparatus
+  qualification report records the measurements.
+- an immediate reload kept the inspector closed while the outgoing save
+  was held before its local transaction. all six live browser cases passed at
+  `b13266584`, including a copied tab and a later save from another tab.
 - [the fivefold size reduction](issues/apparatus-size-target.md) remains open.
-- [two-quote link completion](issues/librarian-quote-link-latency.md) exceeds 400 ms after acknowledgement.
+- the librarian's real two-quote write committed within 400 ms in all ten
+  macbook trials at `b13266584`. the maximum was 289.0 ms cold and 214.0 ms
+  warm. each trial checked both readers' passages, the receipt, and undo.
+  the exact runtime and hashes are in the private apparatus qualification report.
 - [spoken quote and link qualification](issues/apparatus-spoken-qualification.md) is deferred for this pass at the owner's request.
 - closed by their journeys: [connections quote fold deferred and highlight row reads excerpt twice (4), librarian passage reference opens without revealing (9), selection swallows in-pane link clicks (10)](#proof).
 - amended by pr 4: [forced colours flatten highlights](issues/forced-colours-flatten-highlights.md).
@@ -257,7 +267,7 @@ a second panel, for pr 3 and 4, found that near words are a slice of the page an
 
 the first draft also kept unit and server tests. the repository tracks none and runs none; that sentence is cut.
 
-unverified still: that position rule 11 holds a place through the pane's opening; the reviews' own citations, which were not checked a second time.
+the reviews' own citations have one review pass on record.
 
 ## owner answers
 
