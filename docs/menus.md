@@ -621,6 +621,8 @@ on `8a3857d5c`, all four signed retry runs issued an extra linked transcript rea
 
 at `1eac077225`, the signed browser ran the new wording case twice in each of desktop and touch, plus eight repeated-identity and four reader-header repetitions. the physical android 16 handset passed the signed 200-item fling and the hold, drag, back and keyboard journey. five warm taps were usable in the first sampled frame, within 70.5 ms. five warm holds were usable by the second sampled frame, within 94.3 ms of the end of the hold. the [handset issue](issues/menus-handset.md) keeps the unresolved owner and device checks.
 
+the signed transcript case failed at `45d65d072` on the queued and running reasons in both the collection row and the header. `c23e4cf85`, with the same product source as `f1827f85a`, passed twice for each state in desktop and touch. the final desktop replay waited for the episode to own its pane menu. both states expose `the transcript is being made.` as the disabled row's accessible description. macbook `menu-transcript-blocked-red-45d65d072-v2`, `menu-transcript-blocked-green-c23e4cf85` and `menu-transcript-blocked-green-c23e4cf85-v3` retain the signed results, exact fixture cleanup and reopened hashes.
+
 ## decisions and their costs
 
 - **journey 6 identity (owner, 2026-12-12).** the queue admits playable episodes and a library's source cover belongs to its feed. the browser uses two exact identities to compare those real places. the shared projection still governs books in their row, reader header and chip.
