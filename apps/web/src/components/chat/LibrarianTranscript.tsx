@@ -60,7 +60,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   history: ServerValue<Timeline>;
   adopted: readonly Turn[];
   retryBlocked: string | null;
-  onRetry(runId: string, question: string): void;
+  onRetry(runId: string, question: string): Promise<void>;
   scrollport: HTMLDivElement;
   actionSlot: HTMLDivElement | null;
   reveal: LibrarianReveal | null;

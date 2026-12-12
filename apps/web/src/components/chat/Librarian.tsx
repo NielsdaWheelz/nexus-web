@@ -141,14 +141,14 @@ export default function Librarian() {
 
   const slips = useOutcome();
   const resend = useResendFeedback();
-  const retryTurn = (sourceRunId: string, question: string) => {
+  const retryTurn = async (sourceRunId: string, question: string): Promise<void> => {
     const selected = currentSelection();
     if (retryBlocked !== null || !selected || !commandOwner.canExecute()) return;
     const runId = createRandomId();
     const element = document.activeElement;
     retryFocus.current = element instanceof HTMLButtonElement && port?.contains(element) ? { runId, element } : null;
     draft.armReveal(visitId, runId);
-    void commandOwner.execute({ kind: "RetryTurn", sourceRunId, question, runId, selection: selected, viewId: runtime.paneId, visitId },
+    return commandOwner.execute({ kind: "RetryTurn", sourceRunId, question, runId, selection: selected, viewId: runtime.paneId, visitId },
       receipt => {
         const visit = workspace().state.panes.find(pane => pane.id === runtime.paneId)?.current_visit;
         const currentVisit = visit?.id === visitId && new URL(visit.href, "https://nexus.invalid").pathname === "/librarian";

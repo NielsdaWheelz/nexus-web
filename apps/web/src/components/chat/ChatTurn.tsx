@@ -14,6 +14,7 @@ import Button from "@/components/ui/Button";
 import { MarkdownMessage, TextPreview } from "./MarkdownMessage";
 import type { Schema } from "@/lib/api/wire";
 import { sourceEntries, type SourceEntry } from "@/lib/chat/sources";
+import { waitForOverlayCloseTraversal } from "@/lib/ui/overlay";
 import { suppressSelectionActivation } from "@/lib/ui/targetActivation";
 import { useLiveReferenceLink } from "./LiveReference";
 import type { CitationPassages } from "@/lib/chat/markdownPassages";
@@ -48,7 +49,7 @@ export default function ChatTurn({ turn, retried, passage, refresh, revalidateMe
   citationPassages: CitationPassages;
   refresh(): void;
   revalidateMenu(): void;
-  onRetry(): void;
+  onRetry(): Promise<void>;
   onReadTurn(turn: Turn): void;
   onInspect(trigger: HTMLElement): void;
   onRevealReferences(messageId: string, trigger: HTMLElement, keyboard: boolean): void;
@@ -213,7 +214,10 @@ export default function ChatTurn({ turn, retried, passage, refresh, revalidateMe
         turn: { run_id: saved.run_id, user_message_id: question.id, can_retry: saved.can_retry, can_delete: saved.can_delete },
         retry: (face.kind === "Cut" || face.kind === "Failed") && face.retry
           ? retryBlocked === null
-            ? { kind: "Available", verb: "RetryTurnHere", run: onRetry }
+            ? { kind: "Available", verb: "RetryTurnHere", async run() {
+              await waitForOverlayCloseTraversal();
+              await onRetry();
+            } }
             : { kind: "Blocked", verb: "RetryTurnHere", reason: retryBlocked }
           : null,
       },
