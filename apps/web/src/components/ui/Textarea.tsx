@@ -17,13 +17,13 @@ export default function Textarea({
   ...rest
 }: ComponentProps<"textarea"> & {
   bare?: boolean;
-  autoGrow?: { minRows: number; maxRows: number };
+  autoGrow?: { minRows: number; maxRows: number; refitKey?: string; onRows?: (rows: number) => void };
 }) {
   const element = useRef<HTMLTextAreaElement | null>(null);
-  const maxRows = autoGrow?.maxRows;
+  const { maxRows, refitKey, onRows } = autoGrow ?? {};
   useLayoutEffect(() => {
-    if (element.current && maxRows !== undefined) fit(element.current, maxRows);
-  }, [maxRows, rest.value]);
+    if (element.current && maxRows !== undefined) fit(element.current, maxRows, onRows);
+  }, [maxRows, rest.value, refitKey, onRows]);
   // A narrower pane rewraps the draft: re-fit when the width changes, a frame
   // later, so the new height is not a resize inside this observer's delivery.
   useLayoutEffect(() => {
@@ -35,14 +35,14 @@ export default function Textarea({
       if (textarea.clientWidth === width) return;
       width = textarea.clientWidth;
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => fit(textarea, maxRows));
+      frame = requestAnimationFrame(() => fit(textarea, maxRows, onRows));
     });
     observer.observe(textarea);
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [maxRows]);
+  }, [maxRows, onRows]);
 
   return (
     <textarea
@@ -67,7 +67,7 @@ export default function Textarea({
 
 // Fits the height to the content, up to `maxRows` lines, then scrolls. Measured
 // without a scrollbar, whose width would rewrap the text.
-function fit(textarea: HTMLTextAreaElement, maxRows: number) {
+function fit(textarea: HTMLTextAreaElement, maxRows: number, onRows?: (rows: number) => void) {
   textarea.style.overflowY = "hidden";
   textarea.style.height = "auto";
   const style = getComputedStyle(textarea);
@@ -80,4 +80,5 @@ function fit(textarea: HTMLTextAreaElement, maxRows: number) {
   const limit = line > 0 ? line * maxRows + padding : Infinity;
   textarea.style.height = `${Math.min(content, limit) + border}px`;
   textarea.style.removeProperty("overflow-y");
+  onRows?.(textarea.value && line > 0 ? Math.max(1, Math.round((content - padding) / line)) : 1);
 }

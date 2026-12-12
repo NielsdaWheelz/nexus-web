@@ -15721,6 +15721,7 @@ export interface components {
             id: string;
             /** Machine Authorships */
             machine_authorships: components["schemas"]["MachineAuthorshipOut"][];
+            receipt_destination: components["schemas"]["ResourceActivationOut"] | null;
             /**
              * Result Kind
              * @enum {string}

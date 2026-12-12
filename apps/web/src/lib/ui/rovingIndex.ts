@@ -7,6 +7,7 @@ export function nextRovingIndexForKey({
   orientation,
   wrap = false,
   homeEnd = true,
+  pageSize = 0,
 }: {
   key: string;
   currentIndex: number;
@@ -14,6 +15,7 @@ export function nextRovingIndexForKey({
   orientation: RovingIndexOrientation;
   wrap?: boolean;
   homeEnd?: boolean;
+  pageSize?: number;
 }): number | null {
   if (itemCount <= 0) {
     return null;
@@ -30,6 +32,10 @@ export function nextRovingIndexForKey({
     nextIndex = 0;
   } else if (homeEnd && key === "End") {
     nextIndex = itemCount - 1;
+  } else if (pageSize > 0 && key === "PageUp") {
+    nextIndex = currentIndex - pageSize;
+  } else if (pageSize > 0 && key === "PageDown") {
+    nextIndex = currentIndex + pageSize;
   } else {
     return null;
   }

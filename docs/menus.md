@@ -74,7 +74,7 @@ history: august cached facts beside the items and died reconciling them (`b737c7
      - `shift+F10` or the menu key opens under the thing with the first row lit.
      - touch opens on a tap on `…`, or a hold of `HOLD_MS` = 400 ms on the thing. that is one constant for every hold in nexus **(owner)**; `WorkSection`'s 800 ms undo linger is not a hold.
      - a `contextmenu` event that follows a touch press is ignored, because android webview fires one on a long press.
-     - the click that follows a hold's release is swallowed (`suppressPointerReleaseClick`).
+     - the opening touch's compatibility click chooses nothing, even if webview reports a physical click with `detail = 0` and retargets it to the new panel (`suppressPointerReleaseClick`).
      - the innermost thing wins: a chip inside a row opens the chip's menu. a thing under the topmost overlay opens nothing (`usePress`'s `admits`, the interaction owner).
    - **choose.**
      - a mouse release on a row chooses once the pointer has moved 4 px or 250 ms have passed, so the opening press's own release chooses nothing.
@@ -91,7 +91,7 @@ history: august cached facts beside the items and died reconciling them (`b737c7
 10. **danger turns the menu over** **(owner).**
     - the face is the question, the consequence (it wraps), the destroying row, an 8 px gap, then `keep`, lit.
     - `keep` always occupies the exact rectangle of the chosen row, and the rest stacks upward from it. if that would cross the viewport top, the question and consequence go below `keep` instead.
-    - for 250 ms no pointer release chooses. `escape` keeps.
+    - for 250 ms pointer choice stays locked. destruction requires a fresh primary down after unlock and a matching release on the same row and face. `escape` keeps.
     - the result: nothing destroys from one press, a release, a double press, a held key, or a slow second press that drifts a few pixels.
 11. **words.**
     - lowercase. quoted titles keep their case in curly quotes, cut at 24 characters.
@@ -233,7 +233,7 @@ each designer fixes what good is before green, as one sheet in the pr: states ×
 - **motion.**
   - popover: drawn at full opacity in its first frame, scaling from .98 to 1 over 80 ms from the anchor corner. out: a 150 ms fade.
   - turn: a 120 ms cross-fade.
-  - the sheet keeps `MobileSheet`'s own timing and dismissal.
+  - menu sheets paint at their final position. they use `MobileSheet`'s viewport handling and dismissal.
   - hold: the pressed tint appears in the first frame and deepens from 120 ms.
   - reduced motion: no scale, no fade.
 
@@ -251,31 +251,31 @@ the host is a reducer, `step(state, event) → {state, effects}`. it replaces si
 
 | state | holds | entered by | left by |
 | --- | --- | --- | --- |
-| `Closed` | – | start; close | a press, right-click, key, or hold start |
-| `Pressing` | subject thunk, origin, down point, draggable | a touch down on a thing | a move past 8 px → `Closed` (a scroll); release → `Closed` (a tap); `HoldElapsed` → `Building`, or `Armed` if draggable |
-| `Armed` | subject thunk, origin | a hold on a draggable thing | a move → `Closed` (the drag owns it); release in place → `Building` |
-| `Building` | subject thunk, origin | any open: a hold, an armed release, a mouse or key open | `Opened{menu}` → `Open` |
-| `Open` | menu, material, placement, face (`Verbs` or `Turned{row}`), lit (index or none), gate (`Opening`, `Turning` or `Live`), opener, reader | `Opened` | a choice, `escape`, back, an outside press, an outside scroll or resize (popover) → `Closed`; a danger choice → `Turned` |
+| `Closed` | – | start; close | an admitted tap, right-click, key or completed hold sends `Open` |
+| `Waiting` (`usePress`) | subject thunk, origin, down point, hold policy | a touch down on a thing | a move past 8 px or early release clears the press; elapsed hold opens an ordinary menu or arms a draggable thing |
+| `Armed` (`usePress`) | subject thunk, origin, contact | a hold on a draggable thing | a move clears the press and the drag owns it; release in place opens the menu |
+| `Open` | invocation id, face (`Verbs` or `Turned{row, until}`), lit row, opening gate, contact | `Open` from `Closed` | a choice, `escape`, back, an outside press, an outside scroll or resize (popover) → `Closed`; a danger choice changes the face to `Turned` |
 
-- `Building` emits one `Build` effect. the shell calls `verbs(subject(), device())` in the same task and dispatches `Opened{menu}`, so `step` stays pure and the open still lands in the next frame.
+- the shell evaluates `verbs(subject(), device())` synchronously on the admitted gesture. it sends `Open` and paints the captured frame in the same task. the reducer has no intermediate state for menu construction. the shell holds the captured menu, origin and reader while the reducer owns gesture state.
 - gates:
-  - `Opening` clears on a 4 px move or after 250 ms.
-  - `Turning` clears after 250 ms only.
-  - a release chooses only when the gate is `Live`. keys always choose.
+  - the opening contact's 4 px move or 250 ms of elapsed time admits a mouse release.
+  - on `Turned`, destruction needs a fresh primary down at or after 250 ms and its matching up on the same row. a held key cannot repeat a choice.
+  - a terminal choice returns one close effect with its blink row and chosen operation row. the shell unmounts the face before running the operation.
 
-**models.** tlc 2.19 in docker on the dev host, in a capped unit.
-- [MenuGesture](models/MenuGesture.tla) covers touch, mouse and keyboard on one thing: slop, hold, a draggable arm, the opening gate, the turn with jittered and slow double presses, and enter repeat. it checked 1,024 distinct states to depth 12. `FlingSafe`, `OpeningInert`, `Deliberate` and `DragNoMenu` hold. each guard removed fails its property:
+**models.** tlc 2.19 on macbook.
+- [MenuGesture](models/MenuGesture.tla) covers touch, mouse and keyboard on one thing: slop, hold, a draggable arm, the opening gate, the turn with jittered and slow double presses, and enter repeat. it checked 1,670 distinct states to depth 16. removing the post-unlock down guard admits an early press followed by release after unlock, violating `Deliberate`. `FlingSafe`, `OpeningInert`, `Deliberate` and `DragNoMenu` hold. each guard removed fails its property:
 
   | guard removed | fails |
   | --- | --- |
   | slop cancel | `FlingSafe`, 4 steps |
   | opening gate | `OpeningInert`, 3 steps: the right-click's own release chooses the row under it |
+  | physical opening click | `OpeningInert`, 3 steps: a tapped overflow's compatibility click chooses the row under it |
   | turn gate | `Deliberate`: a jittered double click destroys |
   | keep in the chosen rectangle | `Deliberate`: a slow second click destroys |
   | keep lit | `Deliberate`: a held enter destroys |
 
   `Deliberate` lets a slow press that moves onto the destroying row destroy, because the model has no distances. rule 10's 8 px gap is the geometric guard, and journey 8 checks it.
-- [MenuFacts](models/MenuFacts.tla) covers one thing's record and the menu painted from it, background reads, set and destroy writes, and resends of a write whose answer was lost. another device may finish it, file it again or delete it at any moment. the destroy premise is a counter that only re-filing moves, as `acquisition_revision` does. it checked 1,874,384 distinct states to depth 23. `WordsHold`, `NoUnseenDestroy`, `Still`, `Monotone`, `OneOpenBehind`, `Revalidates` and `Answers` hold, the last two under weak fairness of the reader and the server. each mutation fails its property:
+- [MenuFacts](models/MenuFacts.tla) covers one thing's record and the menu painted from it, background reads, set and destroy writes, and resends of a write whose answer was lost. another device may finish it, file it again or delete it at any moment. the destroy premise is a counter that only re-filing moves, as `acquisition_revision` does. it checked 1,874,384 distinct states to depth 23. the bounded model permits quiescence after its last admitted operation, with its liveness properties still checked. `WordsHold`, `NoUnseenDestroy`, `Still`, `Monotone`, `OneOpenBehind`, `Revalidates` and `Answers` hold, the last two under weak fairness of the reader and the server. each mutation fails its property:
 
   | mutation | fails |
   | --- | --- |
@@ -389,38 +389,35 @@ export function verbs(subject: Subject, device: Device): Menu;
 type Point = { x: number; y: number };
 export type HostState =
   | { kind: "Closed" }
-  | { kind: "Pressing"; subject: () => Subject; origin: DOMRect; down: Point; draggable: boolean }
-  | { kind: "Armed"; subject: () => Subject; origin: DOMRect }
-  | { kind: "Building"; subject: () => Subject; at: DOMRect; opener: HTMLElement | null }
-  | { kind: "Open"; menu: Menu; material: "Popover" | "Sheet"; at: DOMRect; face: { kind: "Verbs" } | { kind: "Turned"; row: number };
-      lit: number | null; gate: "Opening" | "Turning" | "Live"; opener: HTMLElement | null; revalidate: () => void };
-export type HostEvent = …;          // one arm per transition in the state table
+  | { kind: "Open"; id: number; face: { kind: "Verbs" } | { kind: "Turned"; row: number; until: number };
+      lit: number | null; opening: Opening | null; contact: Contact | null };
+export type HostEvent = …;          // named input observations with an invocation id
 export type Effect =
-  | { kind: "Build"; subject: () => Subject } | { kind: "Paint" } | { kind: "Revalidate"; run: () => void }
-  | { kind: "Perform"; choice: Choice } | { kind: "Focus"; to: "Lit" | "Opener" } | { kind: "Blink"; row: number }
-  | { kind: "After"; ms: number; event: HostEvent } | { kind: "Haptic" } | { kind: "Close" };
+  | { kind: "SuppressClick"; pointer: number; button: number }
+  | { kind: "Close"; selected: { blink: number; perform: number } | null };
 export function step(state: HostState, event: HostEvent): { state: HostState; effects: readonly Effect[] };
 ```
-- a right-click's point is a zero-size `DOMRect`.
-- `Revalidate` runs after the first painted frame (`requestAnimationFrame`, then a task).
+- a right-click captures a small anchor around the pointer so the panel's padding receives the opening release.
+- revalidation starts in a task after the second animation callback, so the hit-test and opacity probe runs first.
 
 **shell: `components/menus/MenuHost.tsx`.** a provider mounted once in `app/(authenticated)/AuthenticatedShell.tsx`. its dependencies are fixed at construction: the action runtime (existing `useActionRuntime`) and the device stores. it promises:
 - at most one open menu per window;
-- `Paint` applied with `flushSync`, so a timer-driven open still lands in the next frame;
+- a changed face or highlight applied with `flushSync`. a timed press checks the deadline on animation frames so the first due frame can paint the menu;
 - a popover through the overlay stack (existing `useOverlay`, transient), placed by `useAnchoredPosition` from a `DOMRect`. the host keeps the first placement; later measures never move it;
 - a sheet through `MobileSheet`, which is modal and closes on back;
 - focus returned to the opener, or to the row that took its place.
 
 **shell: `components/menus/useThingMenu.ts`.**
 ```ts
-export function useThingMenu(subject: () => Subject, options?: { draggable?: boolean }): { thing: ThingProps; more: MoreProps };
-type ThingProps = Pick<HTMLAttributes<HTMLElement>, "onContextMenu" | "onKeyDown" | "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onClickCapture">;
-type MoreProps = Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onPointerDown" | "onClick" | "aria-haspopup" | "aria-expanded">;
+export function useThingMenu(build: () => Subject | Menu | null,
+  options?: { touch?: "Hold" | "Drag" | "Select"; dragContact?: (event: PointerEvent) => boolean; returnFocus?: ReturnFocusTarget }
+): { thing: HTMLAttributes<HTMLElement>; more: ButtonHTMLAttributes<HTMLButtonElement> };
 ```
 - `thing` spreads onto the element showing the thing. a surface that already binds one of these events calls both handlers.
 - `more` spreads onto `…`.
 - `subject` is a thunk, so a row builds nothing until the gesture.
 - an open handler stops propagation, so the innermost thing wins. it opens nothing unless the press is admitted (`usePress`'s `admits`, the interaction owner).
+- a sortable surface reports the exact contact it admitted. its menu opens on hold and release in place. contacts the sorter does not admit use the ordinary timed hold.
 - react delegates the events at its root, so rows bind no native listeners. the design draft's window-level delegation is dropped: it could not reach the pane and action runtimes, which live in react context.
 
 **shell: `components/menus/Glyphs.tsx`.** `<Glyphs subject={…} show={["Play", "Lectern"]} />` draws one glyph button per pair, from the same rows the menu would show.
@@ -482,16 +479,18 @@ nothing in core imports shell, and no store imports menus.
 
 ## boundaries
 
-ranks run in order. prs of one rank share no file, and every crossing is named. every pr leaves `./scripts/test` and the android bundle green and the product coherent. each merges as it passes, so main mixes old and new menus until z **(owner)**. each pr hard-cuts its own surfaces: no flag, and no old path left behind.
+ranks run in order. adoption changes of one rank share no file, and every crossing is named. each rank leaves `./scripts/test` and the android bundle green and the product coherent, with its own red, green, refactor and adversarial review evidence. each rank hard-cuts its own surfaces.
 
-| rank · pr | owns | output | net lines |
+s and k merge as they qualify. a through z stack on the merged kernel and land as one cutover after verification **(owner, 2026-12-10)**. main carries the kernel pilot until that cutover. record each adoption's raw delta and menu counts. the integrated diff from k must delete at least 3,007 client lines and 450 server lines, including the seven planned net-negative adoptions and the z cut. apply the same counting scope throughout.
+
+| rank · change | owns | output | planned net lines |
 | --- | --- | --- | --- |
 | 1 · **s** server | `python/nexus/schemas/{media_summary,library,feed}.py`, `services/media.py`, `services/consumption/state.py`, `services/libraries.py`, `services/feeds/queries.py`, their routes; generated `wire.gen.ts`, `wire_gen.rs`; client literals of the changed types, if typecheck finds any | facts and the finish/unread no-op. no menu changes. | ≤ +200 |
-| 2 · **k** kernel | new `lib/menus/{catalog,subject,verbs,machine}.ts`, `lib/menus/perform/*`, `components/menus/{MenuHost,Menu,Glyphs}.tsx`, `Menu.module.css`, `useThingMenu.ts`. also `lib/ui/usePress.ts` (`HOLD_MS` 400), `lib/media/MediaSummaryProvider.tsx` (`useMediaRevalidate`), `lib/authored/{client,native}.ts` and the store type (`wake`), `AuthenticatedShell.tsx`, and `docs/legend.md:196,338` (its 300 ms rationale) | the host mounted, with no surface on it yet. every `usePress` hold (the legend fan, the switchboard) is 400 ms from here. | ≤ +2,000 |
-| 3 · **a** rows, search, browse | `components/resources/{ResourceIndexRow,IndexedMediaRow}.tsx`, `components/collections/{CollectionRow,CollectionView}.tsx`, `components/ui/ResourceCell.tsx`, `app/(authenticated)/{search/SearchPaneBody,browse/BrowsePaneBody,browse/preview/BrowsePreviewPaneBody}.tsx`, `lib/collections/{types,presenters/browse}.ts` | index, search and browse rows, with external and discovered things. `useFeedActionFacts` is used unchanged. bars use `Glyphs`. | < 0 |
-| 3 · **c** outlines, work, cards | `ResourceOutlineRow`, `OutlineEditorRow`, `LocalOutline`, `WorkCheckbox`, `WorkSection`, `DayRecord`, `media/[id]/evidence/EvidenceRow`, `ConnectionsSurface`, `NoteEditor` chips, `app/(authenticated)/cards/CardsPaneBody.tsx`; new `components/work/{TodoStatusChooser,TodoDueChooser}.tsx`. **crossing:** appends `status…` and `due date…` to `lib/menus/catalog.ts` and `lib/menus/perform/authored.ts`, the only rank-3 edit to `lib/menus` | one menu per outline row (bullet and `…` merged); todo choosers | < 0 |
+| 2 · **k** kernel | new `lib/menus/{catalog,subject,verbs,machine}.ts`, `lib/menus/perform/`, `components/menus/{MenuHost,Menu,Glyphs}.tsx`, `Menu.module.css`, `useThingMenu.ts`. also `lib/ui/usePress.ts` and `hold.ts` (`HOLD_MS` 400), `lib/media/MediaSummaryProvider.tsx` (`useMediaRevalidate`), `lib/authored/{client,native}.ts` and the store type (`wake`), `AuthenticatedShell.tsx`, and `docs/legend.md` (the hold rule) | the host and ordinary stored-media collection rows. those rows exercise the kernel through the real library pane. every `usePress` hold (the legend fan, the switchboard) is 400 ms from here. | ≤ +2,000 |
+| 3 · **a** rows, search, browse | `components/resources/{ResourceIndexRow,IndexedMediaRow}.tsx`, `components/collections/CollectionView.tsx` and the remaining paths in `CollectionRow.tsx`, `components/ui/ResourceCell.tsx`, `app/(authenticated)/{search/SearchPaneBody,browse/BrowsePaneBody,browse/preview/BrowsePreviewPaneBody}.tsx`, `lib/collections/{types,presenters/browse}.ts` | index, search and browse rows, with external and discovered things. `useFeedActionFacts` is used unchanged. bars use `Glyphs`. | < 0 |
+| 3 · **c** outlines, work, cards | `ResourceOutlineRow`, `OutlineEditorRow`, `LocalOutline`, `WorkCheckbox`, `WorkSection`, `DayRecord`, `media/[id]/evidence/EvidenceRow`, `ConnectionsSurface`, `NoteEditor` chips, `app/(authenticated)/cards/CardsPaneBody.tsx`; new `components/work/{TodoStatusChooser,TodoDueChooser}.tsx`. **crossing:** adds `status…` and `due date…` to the authored command path | one menu per outline row (bullet and `…` merged); todo choosers | < 0 |
 | 3 · **d** small surfaces | `QueuePanel`, `ChatTurn`, `MarkdownMessage`, `LiveReference`, `daily/JournalPaneBody`, `ResourceCover`, `feeds/LibrarySources`, `feeds/FeedTitlePage`, `x/captures/[id]/CapturePaneBody` | queue, chat, journal, covers, chips, capture downloads | < 0 |
-| 3 · **e** imports | `ImportActions`, `ImportWorkRow`, `Register`, `ImportPage`, `lib/imports/intake.tsx` | `intake.remove` stops asking; upload verbs turn over. k's `perform/upload.ts` calls `intake.remove`, but no menu reaches it until e. | < 0 |
+| 3 · **e** imports | `ImportActions`, `ImportWorkRow`, `Register`, `ImportPage`, `lib/imports/intake.tsx`, upload menu commands | `intake.remove` stops asking and the upload menu owns its destructive turn. | < 0 |
 | 3 · **f** nexus, reader | `DesktopNexus`, `NexusRow`, `NexusPages`, `SwitchboardTask`, `media/[id]/SelectionDock` (the passage `more` only), `ReaderCitation` | results and destinations hold to their menu; passages; reader chips | < 0 |
 | 3 · **g** other menus | `AccountMenu` (live line), `LibraryMembers` (turn-over), `PlayerMore`, `MapRail`, `ReaderNavigation` | the new menu with their own rows | < 0 |
 | 4 · **b** headers | `components/ui/SurfaceHeader.tsx` (with its `MediaHeaderMenu` function), `PaneShell`, `lib/panes/{paneChrome.tsx,paneForkLink.ts,collation.ts}`, `usePaneRefresh`, `PaneHeaderIdentity`, `Companion`, `media/[id]/chrome.tsx`, `Librarian`, `libraries/[id]/LibraryPaneBody`, `components/feeds/{FeedsPaneBody,FeedDetailPaneBody}.tsx`, `CollationLine`, `MetadataResearchActions` (props kept, so `ImportInspector` is untouched) | the pane's verbs form `here` **(owner)** | < 0 |
@@ -508,13 +507,15 @@ ranks run in order. prs of one rank share no file, and every crossing is named. 
 **crossings.**
 - `ExternalMediaMenu` and `FeedMenu` stay importable until z. a, b and d each stop importing them.
 - `ResourceRow` (`components/ui/ResourceRow.tsx`) is unchanged: `controls` takes the `…`, and the row spreads `thing` through its HTML attributes. if rebaseline finds it cannot, k makes that one change.
-- c's two-verb append to `lib/menus` is the only rank-3 edit there.
-- two executors live side by side until z: `project.tsx` for unmoved surfaces, and `perform/` for moved ones. that is the cost of merging each pr as it passes.
+- kind-specific projections and commands land with their first reachable surface. the catalog and host are shared. c appends its two todo operations to the authored command contract.
+- k owns the ordinary media path in `CollectionRow.tsx` and the option for menu sheets to enter at their final position. a owns its remaining paths.
+- k shares the lectern receipt projection, busy-action index, and offline pin policy with existing controls. fixed menu placement uses a single measurement from the positioning owner. keyboard roving reveals its own chosen row and pointer roving keeps the scroll position.
+- two executors live side by side on the adoption stack until z: `project.tsx` for unmoved surfaces, and `perform/` for moved ones.
 
 **budget (owner: bound at the estimate, 2026-12-09).**
 - **baseline.** the 19 client files z deletes or prunes hold 1,142 decision points over 3,179 code lines at `821835309`. `ActionMenu` has 376, `project.tsx` 343.
 - **method.** a typescript AST count of `if`, `?:`, `case`, `&&`, `||` and `??`. code lines are non-blank and not comment-only. the pr carries the count script beside its cases and deletes it with them.
-- **bound (hard).** `lib/menus/**` and `components/menus/**`: ≤ 300 decision points and ≤ 1,950 code lines, catalog data included. that is a 3.8x and 1.6x reduction. the refactor step reports both counts; an excess fails the pr.
+- **bound (hard).** `lib/menus/**` and `components/menus/**`: ≤ 300 decision points and ≤ 1,950 code lines, catalog data included. that is a 3.8x and 1.6x reduction. the refactor step reports both counts. k and the integrated cutover must each satisfy both bounds.
 - **why not 5x and 2x.** the catalog above, with every verb kept, does not fit 228 and 1,590. the estimate:
 
   | part | decision points | code lines |
@@ -526,7 +527,7 @@ ranks run in order. prs of one rank share no file, and every crossing is named. 
   | host, menu, hook and glyphs | ~40 | ~530 |
 
 **reuse.**
-- kept as they are: the overlay stack, `MobileSheet` (timing and dismissal included), `useAnchoredPosition`, `useActionRuntime`, `queueBlock`, `useFeedActionFacts`, `useMediaSummaryIds`, `serverState`'s passive `revalidate`, and `LinkItem`.
+- kept as they are: the overlay stack, `MobileSheet`'s viewport and dismissal rules, `useAnchoredPosition`, `useActionRuntime`, `queueBlock`, `useFeedActionFacts`, `useMediaSummaryIds`, `serverState`'s passive `revalidate`, and `LinkItem`.
 - one hold: `usePress`, lifted.
 - `suppressPointerReleaseClick` replaces `consumeHeldClick`.
 - `tabContinuation` replaces the menu's own tab exit.
@@ -540,7 +541,7 @@ ranks run in order. prs of one rank share no file, and every crossing is named. 
 **1. red.** write the pr's cases first, and record each one failing on its base. named controls must pass there.
 - lab: `./scripts/lab -- node apps/web/node_modules/@playwright/test/cli.js test --config apps/web/scripts/lab/playwright.config.ts`. cases go in `apps/web/.nexus-lab/cases/menus-*.ts` (gitignored). one account; tab 2 is a second page on the same storage state.
 - cases use accessible names and roles, never class names. faults enter through init scripts, never product seams.
-- runs happen on the desktop, in a capped unit.
+- run builds, lab databases and rehearsals on macbook.
 - the projection table is a throwaway `bun test` beside the cases.
 - a broken fixture is inconclusive.
 
@@ -576,6 +577,7 @@ ranks run in order. prs of one rank share no file, and every crossing is named. 
 ## decisions and their costs
 
 - **budget: ≤ 300 decision points and ≤ 1,950 lines (owner).** the first ruling, 5x and 2x, could not hold the full catalog without dropping verbs. cost: a 3.8x branch cut, not 5x.
+- **budget follow-up (owner, 2026-12-10).** keep the existing limits as acceptance and pursue a fivefold cut. the kernel pilot's current count is 300 decisions and 1,542 lines inside the two menu directories. repeat the count on each rank to trace what the final cutover must retire.
 - **the server owns facts and authority; the client owns verbs.** the 285-line python policy and the action union leave the wire. cost: blocked-reason logic is re-expressed in typescript once. the server still enforces every write.
 - **the subject carries the record the row rendered, and its reader.** there is no registry and no menu cache. cost: every surface changes to one hook call and passes its read's `revalidate`. a chip without a record offers `go` and `link to…` only.
 - **verbs are absolute; only media removal and order carry a premise.**
@@ -594,8 +596,8 @@ ranks run in order. prs of one rank share no file, and every crossing is named. 
 - **the house sheet predicate (owner).** cost: a narrow desktop window gets sheets, as it already does for pickers.
 - **one 400 ms hold (owner).** cost: `usePress` holds (the legend fan, the switchboard) slow by 100 ms at k; the old menu's 500 ms hold (`ActionMenuHost.tsx:273`) quickens by 100 ms as each surface moves; and until z, unmoved surfaces keep 500. the hold is the gesture, so the doherty clock for its menu starts when it completes.
 - **the popover does not fade in.** it is legible in its first frame; only scale animates. cost: a slightly harder entrance.
-- **the sheet keeps `MobileSheet`'s dismissal and timing.** the draft's velocity, 30% rule and new timings would change its seven consumers and the mini-player. cost: no flick-to-dismiss.
-- **merge each pr as it passes (owner).** cost: main mixes old and new menus and two executors until z.
+- **menu sheets enter at their final position.** even short menus clear the first-paint and two-frame requirements. the shared sheet keeps swipe, back, keyboard geometry and its other consumers' entrance.
+- **gate the integrated cutover (owner, 2026-12-10).** keep rank-level evidence. the final menu caps and line-deletion gate apply after z, when the legacy prepared-menu lifecycle can leave. cost: main receives a through z in one change.
 - **choosers for the todo (owner).** cost: one more tap to set a due date.
 - **destinations get the menu (owner).** cost: opening a destination beside takes one more tap.
 - **`subscribe…`, `unsubscribe…`, `remove items…`, `remove from all…` and a feed's `remove from “x”…` stay dialogs.** they ask real questions or load their own facts.
@@ -658,7 +660,7 @@ every finding below was checked against the code before it changed the plan.
 - **here verbs.** "none" was false: outline, nexus result, chat turn, passage, queue, cover and import verbs were being dropped. they are kept.
 - **missing media rows.** the download states, the consumption undo rows, `replay` and `link to…` were missing; `play from here` belongs to lists with a playback source; the queue's move is renamed `move to next`.
 - **types.** `Device` lists every fact the rows need. imports split into upload lines and accepted media. the authored arm became three arms, so `Extract` works.
-- **`Choice` and `step`.** `Choice` is discriminated at the top. `Slot` has `Go`. `step` is pure through a `Building` state and a `Build` effect.
+- **`Choice` and `step`.** `Choice` is discriminated at the top. `Slot` has `Go`. the shell takes one synchronous snapshot and sends `Open` to the pure reducer.
 - **server deltas.** the lectern and library-exclude changes are dropped: they broke callers and added an unowned verb. the finish no-op keeps `leave_lectern` and the wire shape. `remove from all…` is the existing dialog again. feed entries keep counting every episode. the canonical resolution gains `title` and `verbs`. a feed's library removal stays its unsubscribe dialog.
 - **freshness.** topic fan-out was costly and churned the page. each surface now passes its own passive reader.
 - **build and wire.** the wire revision rides 29, and the extension is rebuilt too. z moves the provider's imported types before deleting their modules. `Outcome` gains `Unknown`.
@@ -679,5 +681,5 @@ every finding below was checked against the code before it changed the plan.
 7. the house sheet predicate.
 8. one 400 ms hold.
 9. destinations get `open · open beside`.
-10. each pr merges as it passes.
+10. each pr merges as it passes. superseded for a through z by the integrated cutover ruling of 2026-12-10.
 11. the todo editor becomes choosers.

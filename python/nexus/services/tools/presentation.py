@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from nexus.schemas.assistant_writes import CreatedRefOut
 from nexus.schemas.chat import (
@@ -21,6 +22,7 @@ from nexus.schemas.chat import (
     ToolActivityOut,
     ToolProjectionOut,
 )
+from nexus.schemas.resource_evidence import ResourceField
 from nexus.schemas.resource_items import ResourceItemOut
 from nexus.services.resource_graph.refs import ResourceRef, parse_resource_ref
 from nexus.services.resource_items.items import excerpt
@@ -118,6 +120,33 @@ def _external(url: str | None) -> ExternalActivityTargetOut | None:
     except ValueError:
         return None
     return ExternalActivityTargetOut(href=url)
+
+
+def receipt_reference(
+    tool_id: str, refs: Sequence[dict[str, Any]], result: Mapping[str, Any] | None
+) -> tuple[ResourceRef, ResourceField] | None:
+    """The first creation's displayed target, independent of tool activity."""
+
+    if not refs:
+        return None
+    first = refs[0]
+    if first["field"] == "annotation":
+        assert first["kind"] == "highlight"
+        return ResourceRef("highlight", UUID(first["id"])), "annotation"
+    match first["kind"]:
+        case "entry":
+            return ResourceRef("library", UUID(first["library_id"])), None
+        case "note_block" if tool_id == "nexus.note.create":
+            key, expected = "page_uri", "page"
+        case "highlight" | "note_block" | "page" as scheme:
+            return ResourceRef(scheme, UUID(first["id"])), None
+        case "queue":
+            key, expected = "media_uri", "media"
+        case _:
+            return None
+    uri = _text(_success(result), key)
+    ref = parse_resource_ref(uri) if uri is not None else None
+    return (ref, None) if isinstance(ref, ResourceRef) and ref.scheme == expected else None
 
 
 def created_refs(refs: Sequence[dict[str, Any]]) -> list[CreatedRefOut]:

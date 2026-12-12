@@ -48,10 +48,12 @@ from nexus.schemas.live_reference import (
 from nexus.schemas.resource_items import ResourceItemOut
 from nexus.services.chat import agy, events, references
 from nexus.services.generation.contract import GenerationSpec
+from nexus.services.highlights import read_highlight_annotations
 from nexus.services.resource_graph.citations import generated_citation_source_visible_sql
 from nexus.services.resource_graph.liveness import edge_live_sql
 from nexus.services.resource_graph.refs import assert_resource_ref
 from nexus.services.resource_items.items import resource_items_out
+from nexus.services.resource_items.routing import source_activation_for_ref
 from nexus.services.tools import assistant_writes, presentation
 
 # An errored run's code maps to its failure card.
@@ -150,6 +152,18 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
     }
     for call in calls:
         refs.update({ref.uri: ref for ref in presentation.references(call.arguments, call.result)})
+    receipts = {
+        call.id: receipt
+        for call in calls
+        if (receipt := presentation.receipt_reference(call.tool_id, call.created_refs, call.result))
+        is not None
+    }
+    refs.update({ref.uri: ref for ref, field in receipts.values() if field is None})
+    annotations = read_highlight_annotations(
+        db,
+        viewer_id=viewer_id,
+        highlight_ids=list({ref.id for ref, field in receipts.values() if field == "annotation"}),
+    )
     items = {
         item.ref: item
         for item in resource_items_out(db, viewer_id=viewer_id, refs=list(refs.values()))
@@ -176,6 +190,16 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
     )
     tools: dict[UUID, list[TrustToolCallOut]] = defaultdict(list)
     for call in calls:
+        destination = None
+        match receipts.get(call.id):
+            case (ref, "annotation") if ref.id in annotations:
+                destination = source_activation_for_ref(
+                    db, viewer_id=viewer_id, ref=ref, field="annotation"
+                )
+            case (ref, None):
+                item = items[ref.uri]
+                if not item.missing and item.activation.href is not None:
+                    destination = item.activation
         projected = presentation.project(
             call.tool_id,
             arguments=call.arguments,
@@ -191,6 +215,7 @@ def turns(db: Session, viewer_id: UUID, runs: list[ChatRun]) -> list[ChatRunResp
                     "tool_call_index": call.position,
                     "status": call.status,
                     "created_refs": presentation.created_refs(call.created_refs),
+                    "receipt_destination": destination,
                     "machine_authorships": assistant_writes.authorships(call),
                     "reverted_at": call.reverted_at,
                     "undo_allowed": assistant_writes.undo_eligible(

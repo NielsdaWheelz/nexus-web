@@ -40,8 +40,7 @@ the apparatus close-and-reload case passed at `b13266584` on 2026-12-11.
 the outgoing local save was held before its transaction, and the replacement
 document restored the collapsed inspector with the same pane identities.
 the other browser cases checked acknowledged saves, copied tabs and a newer
-tab's committed layout. evidence is in the macbook
-`apparatus-pinned-b13266584/workspace-reload` rehearsal.
+tab's committed layout. [pull request #1238](https://github.com/NielsdaWheelz/nexus-web/pull/1238)
 
 the imports and sigla duplicate-pane cases above still lack a reproduction
 that holds their outgoing save and observes the restored pane identities and

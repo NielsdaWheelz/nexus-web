@@ -147,8 +147,7 @@ facts end at spans. the 100 ordinal citations include 14 outgoing media
 citations, which place a point, and two incoming media citations, which open
 the whole work. there are no frozen incoming media citations. the x-only
 incidence cannot resolve to media text or pdf quads. the production density is
-zero pencilled words per 1,000. the counts-only queries and verified results
-are in `~/.local/state/nexus-web/apparatus/census/`.
+zero pencilled words per 1,000. the census used read-only counts. [pull request #1238](https://github.com/NielsdaWheelz/nexus-web/pull/1238)
 
 **preflight results.** the production edge catalog has no endpoint-scheme
 check. a fresh macbook lab restored its seeded database and admitted the
@@ -161,8 +160,7 @@ pressing actions dismissed the lift.
 
 the pencil's token contrast against the canvas is lc 74.8 in the press,
 86.8 in the study, 60.5 in the solar and 90.9 on white pdf paper, as
-magnitudes. the calculations are in
-`~/.local/state/nexus-web/apparatus/4-pencil/contrast/`.
+magnitudes.
 
 | # | journey | red today |
 | --- | --- | --- |
@@ -229,8 +227,7 @@ a half sheet. a hover card. a line from entry to words. folding footnotes: their
 - a real quote press landed on paragraph 47 at `b13266584`. the paragraph
   held through six measured frames as connections opened and the reading
   viewport narrowed from 862 to 502 px. reusing the original scroll offset
-  in the narrowed pane reached paragraph 34. the private apparatus
-  qualification report records the measurements.
+  in the narrowed pane reached paragraph 34.
 - an immediate reload kept the inspector closed while the outgoing save
   was held before its local transaction. all six live browser cases passed at
   `b13266584`, including a copied tab and a later save from another tab.
@@ -238,7 +235,7 @@ a half sheet. a hover card. a line from entry to words. folding footnotes: their
 - the librarian's real two-quote write committed within 400 ms in all ten
   macbook trials at `b13266584`. the maximum was 289.0 ms cold and 214.0 ms
   warm. each trial checked both readers' passages, the receipt, and undo.
-  the exact runtime and hashes are in the private apparatus qualification report.
+  the macbook used node 22.23.2, the runtime version used in release.
 - [spoken quote and link qualification](issues/apparatus-spoken-qualification.md) is deferred for this pass at the owner's request.
 - closed by their journeys: [connections quote fold deferred and highlight row reads excerpt twice (4), librarian passage reference opens without revealing (9), selection swallows in-pane link clicks (10)](#proof).
 - amended by pr 4: [forced colours flatten highlights](issues/forced-colours-flatten-highlights.md).

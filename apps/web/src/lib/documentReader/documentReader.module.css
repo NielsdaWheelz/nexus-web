@@ -78,7 +78,8 @@
 /* ===== Text ===== */
 
 .scrollport {
-  flex: 1 1 auto;
+  /* the port takes the free space whatever it holds, so trailing space cannot move the box that measures its inset. */
+  flex: 1 1 0;
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable;
@@ -336,10 +337,6 @@
    padding, which never collapses; margins are whole lines. */
 .frame[data-form] .unit > [data-reader-text] :is(h2, h3, h4, h5, h6):not([data-document-embed-ui] *) {
   margin-bottom: 0;
-  padding-block: 0;
-  text-indent: 0;
-  -webkit-hyphens: manual;
-  hyphens: manual;
   text-wrap: balance;
 }
 .frame[data-form] .unit > [data-reader-text] h2:not([data-document-embed-ui] *) {
@@ -397,8 +394,6 @@
   font-family: var(--font-mono);
   font-size: .85em;
   line-height: var(--reader-line);
-  -webkit-hyphens: manual;
-  hyphens: manual;
   tab-size: 4;
 }
 .frame[data-form] .unit > [data-reader-text] pre code:not([data-document-embed-ui] *) {
@@ -417,7 +412,7 @@
   display: block;
   margin-inline: auto;
 }
-.frame[data-form] .unit > [data-reader-text] figcaption:not([data-document-embed-ui] *) {
+.frame[data-form] .unit > [data-reader-text] figcaption:not([data-document-embed-ui] *, [data-nexus-document-embed-id] > *) {
   margin-top: calc(.5 * var(--reader-line));
   font-size: .85em;
   line-height: calc(.85 * var(--reader-line));
@@ -444,8 +439,6 @@
   line-height: var(--reader-line);
   vertical-align: baseline;
   text-align: start;
-  -webkit-hyphens: manual;
-  hyphens: manual;
 }
 .frame[data-form] .unit > [data-reader-text] :is(th, td):last-child:not([data-document-embed-ui] *) {
   padding-inline-end: 0;
@@ -454,13 +447,6 @@
   background: none;
   box-shadow: inset 0 -1px var(--edge);
 }
-/* an embed sets as itself: no indent, no hyphens from the document around it. */
-.frame[data-form] [data-document-embed-ui] {
-  text-indent: 0;
-  -webkit-hyphens: manual;
-  hyphens: manual;
-}
-
 /* book. paragraphs touch and indent. section openings and block boundaries are flush. */
 .frame[data-form="book"] .unit > [data-reader-text] p:not([data-document-embed-ui] *) {
   margin: 0;
@@ -487,7 +473,6 @@
 /* essay and talk. no indent, one line between paragraphs. */
 .frame:is([data-form="essay"], [data-form="talk"]) .unit > [data-reader-text] p:not([data-document-embed-ui] *) {
   margin: 0 0 var(--reader-line);
-  text-indent: 0;
 }
 
 .frame[data-form="talk"] .unit > [data-reader-text] p:last-child:not([data-document-embed-ui] *) {
@@ -570,43 +555,43 @@
   font-size: var(--text-sm);
 }
 
-.frame ::highlight(hl-yellow) {
+.frame [data-paints~="hl-yellow"]::highlight(hl-yellow) {
   background-color: var(--highlight-yellow);
 }
-.frame ::highlight(hl-green) {
+.frame [data-paints~="hl-green"]::highlight(hl-green) {
   background-color: var(--highlight-green);
 }
-.frame ::highlight(hl-blue) {
+.frame [data-paints~="hl-blue"]::highlight(hl-blue) {
   background-color: var(--highlight-blue);
 }
-.frame ::highlight(hl-pink) {
+.frame [data-paints~="hl-pink"]::highlight(hl-pink) {
   background-color: var(--highlight-pink);
 }
-.frame ::highlight(hl-purple) {
+.frame [data-paints~="hl-purple"]::highlight(hl-purple) {
   background-color: var(--highlight-purple);
 }
-.frame ::highlight(hl-hover) {
+.frame [data-paints~="hl-hover"]::highlight(hl-hover) {
   background-color: var(--accent-muted);
 }
 @media (forced-colors: active) {
-  .frame ::highlight(hl-hover) {
+  .frame [data-paints~="hl-hover"]::highlight(hl-hover) {
     background-color: Highlight;
     color: HighlightText;
   }
 }
-.frame ::highlight(hl-pencil) {
+.frame [data-paints~="hl-pencil"]::highlight(hl-pencil) {
   text-decoration: underline dotted 1px var(--ink-machine);
   text-underline-offset: .28em;
 }
-.frame ::highlight(hl-focus) {
+.frame [data-paints~="hl-focus"]::highlight(hl-focus) {
   text-decoration: underline 2px var(--accent);
 }
-.frame ::highlight(source-inspection) {
+.frame [data-paints~="source-inspection"]::highlight(source-inspection) {
   text-decoration: underline var(--accent) solid;
   text-decoration-thickness: 2px;
 }
 
-.frame ::highlight(source-inspection-coarse) {
+.frame [data-paints~="source-inspection-coarse"]::highlight(source-inspection-coarse) {
   text-decoration: underline var(--accent) dotted;
   text-decoration-thickness: 2px;
 }

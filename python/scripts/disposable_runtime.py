@@ -156,6 +156,7 @@ def clean_environment() -> dict[str, str]:
         for key, value in os.environ.items()
         if key
         in {"PATH", "HOME", "XDG_STATE_HOME", "TMPDIR", "TMP", "TEMP", "LANG", "TERM", "COLORTERM"}
+        or key == "CARGO_BUILD_JOBS"
         or key.startswith("LC_")
     }
 

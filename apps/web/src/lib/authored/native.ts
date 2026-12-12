@@ -472,6 +472,7 @@ export async function openNativeAuthoredStore(accountId: string): Promise<Author
     }
   };
   return {
+    wake: () => { replication.wake(); },
     withCommand: async (work, selection) => {
       if (closed) throw new Error("authored account closed");
       const token = crypto.randomUUID();

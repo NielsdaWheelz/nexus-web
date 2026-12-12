@@ -156,9 +156,9 @@ export function observeScrollMotion(port: HTMLElement, onMotion: (motion: Scroll
     else if (settle !== null) settleSoon();
     change(press === null && demand ? "travel" : "seek");
     clearQuiet();
-    // Wheel travel in Gecko and native selection autoscroll in Chromium can
-    // omit scrollend even on a port that supports it.
-    if (press === null && (wheelTravel || nativeReveal || !hasScrollEnd)) {
+    // Unclaimed seeks, Gecko wheel travel and Chromium selection autoscroll
+    // can miss scrollend even on a port that supports it.
+    if (press === null && (!demand || wheelTravel || nativeReveal || !hasScrollEnd)) {
       quiet = setTimeout(() => {
         quiet = null;
         settleSoon();

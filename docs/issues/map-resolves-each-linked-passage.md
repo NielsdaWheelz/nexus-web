@@ -13,8 +13,8 @@ reader reads the map saved when its edition was published.
 in the disposable lab, the map took 36 queries with zero linked passages and
 39 with either one or 200. the same book took 220 ms at zero and 416 ms at 200
 in direct server builds, about 1 ms per passage. a profiled 200-link build took
-513 ms, with 282 ms in passage resolution and 214 ms in quote context alone
-(`~/.local/state/nexus-web/apparatus/6-by-work/green/placement-profile.txt`).
+513 ms, with 282 ms in passage resolution and 214 ms in quote context alone.
+[apparatus pull request](https://github.com/NielsdaWheelz/nexus-web/pull/1238)
 the map uses the offsets and discards the context. the browser runs were hours
 apart under shared host load, so their timings do not establish a comparison.
 

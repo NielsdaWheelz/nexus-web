@@ -6,6 +6,7 @@
  * type and names the parent it would land under. The kernel is SortableList's,
  * reduced to one draggable, no keyboard sensor and silent announcements. Nothing is
  * written by lifting: a cancel leaves the outline as it was. */
+import { HOLD_MS, HOLD_SLOP_PX } from "@/lib/ui/hold";
 import {useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject} from "react";
 import {createPortal} from "react-dom";
 import {DndContext, DragOverlay, MouseSensor, TouchSensor, useDndContext, useDraggable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent} from "@dnd-kit/core";
@@ -16,7 +17,6 @@ import {useOverlayContainer} from "@/lib/ui/overlay";
 import styles from "./OutlineDrag.module.css";
 
 const SILENT = {onDragStart: () => undefined, onDragMove: () => undefined, onDragOver: () => undefined, onDragEnd: () => undefined, onDragCancel: () => undefined};
-const TOLERANCE = 8;
 
 type Point = {x: number; y: number};
 type Press = {row_id: string; bullet: HTMLElement; roots: readonly string[]; lifted: ReadonlySet<string>; pointerId: number; pointerType: "mouse" | "touch"; port: HTMLElement; epoch: number; invalidated: boolean};
@@ -84,7 +84,7 @@ export default function OutlineDrag({controller, children}: {controller: Outline
   const [mirror, setMirror] = useState(false);
   const [retire, setRetire] = useState(0);
   const overlay = useOverlayContainer();
-  const sensors = useSensors(useSensor(MouseSensor, {activationConstraint: {distance: 8}}), useSensor(TouchSensor, {activationConstraint: {delay: 250, tolerance: TOLERANCE}}));
+  const sensors = useSensors(useSensor(MouseSensor, {activationConstraint: {distance: 8}}), useSensor(TouchSensor, {activationConstraint: {delay: HOLD_MS, tolerance: HOLD_SLOP_PX}}));
   useLayoutEffect(() => {painted.current = destination;}, [destination]);
 
   const visible = () => Boolean(root.current?.isConnected && root.current.getClientRects().length && !root.current.closest("[inert]"));
@@ -201,7 +201,7 @@ export default function OutlineDrag({controller, children}: {controller: Outline
     const at = {x: session.origin.x + event.delta.x, y: session.origin.y + event.delta.y - (session.port.scrollTop - session.scrollTop)};
     const target = valid(session) ? locate(session, at) : null, shown = painted.current;
     finish();
-    if (session.pointerType === "touch" && Math.hypot(at.x - session.origin.x, at.y - session.origin.y) <= TOLERANCE) {controller.mounts.get(session.row_id)?.openMenu?.(); return;}
+    if (session.pointerType === "touch" && Math.hypot(at.x - session.origin.x, at.y - session.origin.y) <= HOLD_SLOP_PX) {controller.mounts.get(session.row_id)?.openMenu?.(); return;}
     if (!target || !shown || !same(target, shown)) return;
     controller.place(session.roots, {parent_id: shown.parent_id, after_id: shown.after_id, before_id: shown.before_id, mirror: shown.mirror});
   };

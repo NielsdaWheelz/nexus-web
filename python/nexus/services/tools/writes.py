@@ -336,7 +336,7 @@ def note_create(value: NoteCreateInput, call: Call) -> NoteCreateSuccess:
     call.created_refs.append(
         {"field": None, "kind": "note_block", "id": str(note.id), "label": label}
     )
-    return NoteCreateSuccess(note_uri=note.uri, page_uri=value.page_uri)
+    return NoteCreateSuccess(note_uri=note.uri, page_uri=owner.uri)
 
 
 def page_create(value: PageCreateInput, call: Call) -> PageCreateSuccess:

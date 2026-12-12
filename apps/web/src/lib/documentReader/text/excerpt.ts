@@ -110,7 +110,7 @@ export function captureNativeExcerpt(root: Element, range: Range, includeRoot = 
     if (boundary === undefined) throw new UnsupportedExcerpt();
     return { path: found.path, offset: boundary };
   }
-  const body: ExcerptBody = { structure: "captured", lang: root.closest("[lang]")?.getAttribute("lang") || null, dir: getComputedStyle(root).direction === "rtl" ? "rtl" : "ltr", content,
+  const body: ExcerptBody = { structure: "captured", lang: root.closest("[lang]:not(html)")?.getAttribute("lang") || null, dir: getComputedStyle(root).direction === "rtl" ? "rtl" : "ltr", content,
     selection: { start: point(range.startContainer, range.startOffset), end: point(range.endContainer, range.endOffset) } };
   try { validateExcerpt({ ...body, source_extent: null, truncated_before: false, truncated_after: false }); }
   catch { throw new UnsupportedExcerpt(); }

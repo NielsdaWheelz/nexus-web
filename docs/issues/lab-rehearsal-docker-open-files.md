@@ -89,14 +89,20 @@ package, private adb and emulator teardown. the separate static rehearsal
 removed its checkout. the reopened reports and cleanup receipts are named
 in the [seat qualification](../seat.md#qualification-notes).
 
-on 2026-12-10, the apparatus rehearsals `rehearsal-nqpdw9n1` and
-`rehearsal-bvlx3tck` retained their detached checkouts with virtualization
-pid `3997` after runtime teardown. the clean repository check removed its
-checkout. the two separate outcomes are in the named macbook receipts
-under `~/.local/state/dev-server/evidence/nexus-apparatus/`.
+on 2026-12-10 the footnote red, green and candidate browser labs removed
+their owned runtimes. pid `5791` still held their detached source. the
+candidate lab `20261210-104628-3e0bebd2d86d` retained
+`rehearsal-nadt3110/checkout`. all three checksum manifests were reopened
+and verified under `~/.local/state/dev-server/evidence/nexus-footnotes/`.
+after macbook rebooted, the handles cleared. the four completed footnote
+browser and online checkouts were removed after a fresh clean-state check
+and evidence revalidation. see `post-reboot-cleanup/receipt.json` in that
+same evidence directory.
+the second reboot released five more completed footnote browser and
+offline checkouts. their removal and reopened evidence are recorded in
+`second-reboot-cleanup/receipt.json`.
 
-on 2026-12-11 the apparatus qualification removed its owned services.
-virtualization pid `3997` still held the browser rehearsals through
-`rehearsal-gcaea5p2/checkout`.
-the pinned repository gate passed independently. its evidence and cleanup
-receipt are under `~/.local/state/nexus-web/apparatus/macbook/proof/pinned-b13266584/`.
+on 2026-12-10 and 2026-12-11 the apparatus browser and android rehearsals
+hit the same guard with pid `3997`. the repository gate passed independently.
+the apparatus [pull request](https://github.com/NielsdaWheelz/nexus-web/pull/1238)
+records the product checks and cleanup status.

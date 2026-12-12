@@ -375,7 +375,7 @@ html:root[data-theme="light"],
   --surface-canvas: #faf8f3;
   --surface-1: #ffffff;
   --surface-2: #f4f4f0;
-  --surface-3: #ededea;
+  --surface-3: #dddcd6;
   --surface-hover: #f0f0ec;
   --surface-active: #e6e6e1;
   --surface-sunken: #f1f1ed;
@@ -609,14 +609,14 @@ a:hover {
   color: var(--accent-hover);
 }
 
-:is([data-rendered-html], [data-leaf]) a:is([href], [role="link"]) {
+:is([data-rendered-html] a, [data-leaf] a, [data-message-content] a:not(:where([data-citation-id] *))):is([href], [role="link"]) {
   color: inherit;
   text-decoration: underline var(--door-line) var(--accent);
   text-underline-offset: var(--door-offset);
   transition: none;
 }
 
-:is([data-rendered-html], [data-leaf]) a:is([href], [role="link"]):hover {
+:is([data-rendered-html] a, [data-leaf] a, [data-message-content] a:not(:where([data-citation-id] *))):is([href], [role="link"]):hover {
   background-color: var(--accent-muted);
   text-decoration-thickness: 2px;
 }
@@ -739,20 +739,20 @@ body [data-modal-backdrop="true"][data-suspended="true"] {
 }
 
 /* Find sits at the reading link's underline. */
-::highlight(nexus-find-all) {
+[data-find] ::highlight(nexus-find-all) {
   text-decoration: underline 3px var(--find);
   text-underline-offset: var(--door-offset);
 }
 
-::highlight(nexus-find-active) {
+[data-find] ::highlight(nexus-find-active) {
   background-color: var(--find);
   color: var(--ink-on-find);
   text-decoration: none;
 }
 
 @media (forced-colors: active) {
-  ::highlight(nexus-find-all),
-  ::highlight(nexus-find-active) {
+  [data-find] ::highlight(nexus-find-all),
+  [data-find] ::highlight(nexus-find-active) {
     background-color: Highlight;
     color: HighlightText;
   }
