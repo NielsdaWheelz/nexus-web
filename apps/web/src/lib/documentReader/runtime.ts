@@ -188,6 +188,18 @@ export interface ReaderRuntime extends Reader {
 /** Genuine input this recent makes a viewport the reader's own. */
 const READER_INTENT_MS = 1_000;
 
+/** Structural equality for parsed JSON. Objects with no own keys compare equal. */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b))
+    return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length &&
+    keys.every(key => Object.hasOwn(right, key) && sameJson(left[key], right[key]));
+}
+
 export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
   let state: ReaderState = {
     document: { status: "loading" },
@@ -378,6 +390,10 @@ export function createReaderRuntime(options: ReaderOptions): ReaderRuntime {
       if (current?.doc.identity === doc.identity && (!recoverPosition || sync?.state().kind !== "LoadFailed")) {
         // Body identity fixes text coordinates; chapter navigation is replaceable.
         // Keep measured coordinates, held origin and unsaved progress intact.
+        if (sameJson(displayed, current.doc)) {
+          set({ document: { ...current, refreshFailed: false } });
+          return;
+        }
         set({ document: { ...current, doc: displayed, structure: displayed.kind === "text" ? structureOf(displayed, null) : current.structure, refreshFailed: false } });
         return;
       }

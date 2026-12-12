@@ -14,12 +14,10 @@ reader's first user scroll.
 impact: a reader who scrolls quickly after opening on a phone can be thrown back to
 the top once.
 
-fix: two changes at two layers. the reload that changes nothing, which raises the
-layout change, has [its own record](reader-reloads-unchanged-after-first-sync.md).
-the re-application of a place the port has left is [the position](../reader-position.md)'s
-pr 2, under rule 11, proved by journey 4. the first guess above, a late restore
-after the first user scroll, did not hold in the measured runs: every undo was a
-layout change.
+equal reloads now keep the text surface, removing the measured trigger. another
+layout change can still re-apply a place the port has left. [the position](../reader-position.md)'s
+journey 4 forces a layout change to exercise rule 11. every measured undo was a
+layout change. the first guess above attributed it to a late restore.
 
 ## the measurement, 2026-12-11
 
@@ -113,8 +111,8 @@ came from `MediaPaneBody.tsx:476`, its changed branch, on `evidenceRevision` goi
 0 to 1; the tenth saw no change in 7 s. old and new units were eight each, a new array,
 none kept by reference, none differing; nothing else in the document changed. the
 surface effect re-ran on `units`, then `embeds`, and the layout frame followed 2.2 to
-3.1 s after the restore landed. [its record](reader-reloads-unchanged-after-first-sync.md)
-has the rest.
+3.1 s after the restore landed. the equal-reload fix's evidence is in
+`~/.local/state/nexus-web/reader/equal-reload/`.
 
 **not re-applying stops the undo.** injection A: when a layout invalidation is
 pending and the port has scrolled since the held placement was measured, measure and
