@@ -367,7 +367,10 @@ def _prepare_quotes(
             call.principal,
             [
                 QuoteRequest(
-                    _ref(quote.media_uri, ("media",)), quote.exact, quote.prefix, quote.suffix
+                    parse_resource_ref(quote.media_uri.strip()),
+                    quote.exact,
+                    quote.prefix,
+                    quote.suffix,
                 )
                 for quote in quotes
             ],
@@ -467,16 +470,20 @@ def edge_create(value: EdgeCreateInput, call: Call) -> EdgeCreateSuccess:
     rationale, kind = _text(value.rationale), value.kind or "context"
     db, viewer = call.db, call.principal
     authored.lock_account(db, viewer)
-    ends = (value.source, value.target)
+    allowed = ("media", "page", "note_block", "highlight")
+    source = _ref(value.source.uri, allowed) if isinstance(value.source, EdgeResource) else None
     citations, captures = _prepare_quotes(
-        call, [end.quote for end in ends if isinstance(end, EdgeQuote)], allow_x_capture=False
+        call,
+        [end.quote for end in (value.source, value.target) if isinstance(end, EdgeQuote)],
+        allow_x_capture=False,
     )
     prepared = iter(citations)
-    source, target = (
-        _ref(end.uri, ("media", "page", "note_block", "highlight"))
-        if isinstance(end, EdgeResource)
+    if source is None:
+        source = assert_resource_ref(next(prepared).ref)
+    target = (
+        _ref(value.target.uri, allowed)
+        if isinstance(value.target, EdgeResource)
         else assert_resource_ref(next(prepared).ref)
-        for end in ends
     )
     if captures:
         authored.server_command(

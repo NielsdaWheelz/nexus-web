@@ -15,14 +15,14 @@ from nexus.services import library_entries, text_quote
 from nexus.services.capabilities import is_text_document_ready
 from nexus.services.media_text_scope import read_media_text_scope
 from nexus.services.reader_publication import lock_publication_generation
-from nexus.services.resource_graph.refs import ResourceRef
+from nexus.services.resource_graph.refs import ResourceRef, ResourceRefParseFailure
 from nexus.services.resource_graph.resolve import assert_ref_visible
 from nexus.services.source_excerpt import SourceExcerptRequest, source_excerpts
 
 
 @dataclass(frozen=True, slots=True)
 class QuoteRequest:
-    media: ResourceRef
+    media: ResourceRef | ResourceRefParseFailure
     exact: str
     prefix: str | None
     suffix: str | None
@@ -55,6 +55,8 @@ def _locate_quote(
     request: QuoteRequest,
 ) -> _LocatedQuote:
     media = request.media
+    if isinstance(media, ResourceRefParseFailure) or media.scheme != "media":
+        raise ApiError(ApiErrorCode.E_INVALID_REQUEST, "Expected a media reference")
     library_entries.lock_media_for_reference(db, media.id)
     assert_ref_visible(db, viewer_id=viewer, ref=media)
     reading = db.get(Media, media.id)
