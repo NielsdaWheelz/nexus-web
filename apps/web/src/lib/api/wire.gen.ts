@@ -1,7 +1,7 @@
 // GENERATED from the API wire schema by scripts/gen-wire.mjs; do not edit.
 // Regenerate: cd apps/web && bun run gen:wire
 
-export const WIRE_REVISION = 29;
+export const WIRE_REVISION = 30;
 
 export interface paths {
     "/assistant-writes": {
