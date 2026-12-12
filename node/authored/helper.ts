@@ -234,6 +234,11 @@ async function main(): Promise<void> {
         if (mapping.selection === null) return {...mapping, excerpt: null, error: null};
         const candidate = {...item.body, selection: mapping.selection, source_extent: item.source_extent, truncated_before: false, truncated_after: false};
         validateExcerpt(candidate);
+        const extent = candidate.source_extent;
+        // The source owner compares the exact emitted text before inspecting the capture.
+        if (extent !== null && mapping.length !== extent.end_offset - extent.start_offset) {
+          return {...mapping, excerpt: null, error: null};
+        }
         try { return {...mapping, excerpt: captureExcerpt(candidate), error: null}; }
         catch (error) {
           if (error instanceof ExcerptCaptureError) return {...mapping, excerpt: null, error: error.message};
