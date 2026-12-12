@@ -79,7 +79,7 @@ export function activateTargetAnchor(input: {
   onDefault?: () => WorkspaceTargetActivationResult | null | void;
 }): TargetLinkActivationResult {
   const { anchor } = input;
-  if (!anchor.closest("[data-note-doors]") && suppressSelectionActivation(input.event)) return "consumed";
+  if (!anchor.closest("[data-note-doors]") && suppressSelectionActivation(input.event, anchor)) return "consumed";
   if (
     anchor.hasAttribute("data-workspace-rich-target") ||
     anchor.getAttribute("aria-disabled") === "true" ||

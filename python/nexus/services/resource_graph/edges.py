@@ -17,16 +17,22 @@ from datetime import datetime
 from typing import NoReturn, cast
 from uuid import UUID
 
-from sqlalchemy import and_, delete, or_, select, text
+from sqlalchemy import and_, bindparam, delete, or_, select, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
+from nexus.auth.permissions import requested_media_ids_cte_sql
 from nexus.db.models import Fragment, ResourceEdge, ResourceViewState, XPostMedia
 from nexus.errors import ApiErrorCode, ConflictError, InvalidRequestError, NotFoundError
 from nexus.schemas.resource_graph import EDGE_KINDS, CitationSnapshot, EdgeKind, EdgeOrigin
+from nexus.services.media_text_scope import text_scope_rows_sql
+from nexus.services.reader_publication import ready_publication_rows_sql
 from nexus.services.resource_graph.liveness import AUTHORED_LINK_ORIGINS, edge_live_sql
 from nexus.services.resource_graph.refs import ResourceRef, ResourceScheme, assert_resource_ref
 from nexus.services.resource_graph.resolve import assert_ref_visible
 from nexus.services.resource_items.capabilities import capability
+from nexus.services.resource_items.locations import read_linked_passage_locators
+from nexus.services.resource_items.versions import invalidate_evidence
 
 Pair = tuple[str, UUID]
 CONNECTION_DISCOVERY_SOURCE_SCHEMES: tuple[ResourceScheme, ...] = (
@@ -35,7 +41,7 @@ CONNECTION_DISCOVERY_SOURCE_SCHEMES: tuple[ResourceScheme, ...] = (
     "note_block",
     "highlight",
 )
-_ASSISTANT_ENDPOINTS = ("media", "page", "note_block", "highlight")
+_ASSISTANT_ENDPOINTS = ("media", "page", "note_block", "highlight", "passage_anchor")
 # Every fact origin -> (source schemes, target schemes); None admits any visible resource.
 # Authored origins are absent: links belong to the semantic owner.
 _ENDPOINTS: dict[str, tuple[tuple[str, ...] | None, tuple[str, ...] | None]] = {
@@ -160,7 +166,65 @@ def create_edge(db: Session, *, viewer_id: UUID, input: EdgeCreate) -> EdgeOut:
         _invalid("Edge already exists")
     db.add(row)
     db.flush()
+    if input.origin == "assistant":
+        invalidate_assistant_edge_evidence(db, viewer_id, (input.source, input.target))
     return edge_out(row)
+
+
+def invalidate_assistant_edge_evidence(
+    db: Session, viewer_id: UUID, endpoints: Sequence[ResourceRef]
+) -> None:
+    """Wake exact media incidences and the readings that can show a passage end."""
+    media = {ref.id for ref in endpoints if ref.scheme == "media"}
+    passages = {ref.id for ref in endpoints if ref.scheme == "passage_anchor"}
+    if passages:
+        locations = read_linked_passage_locators(db, viewer_id=viewer_id, anchors=passages)
+        extents = [
+            {
+                "owner_id": str(owner),
+                "fragment_id": locator["fragment_id"],
+                "start_offset": locator["start_offset"],
+                "end_offset": locator["end_offset"],
+            }
+            for owner, locator in locations.values()
+            if locator is not None
+            and locator["type"] in ("web_text_offsets", "epub_fragment_offsets")
+        ]
+        scope = text_scope_rows_sql("SELECT DISTINCT media_id FROM candidates")
+        media.update(
+            db.scalars(
+                text(f"""
+                    WITH readable AS ({requested_media_ids_cte_sql()}),
+                    ready AS ({ready_publication_rows_sql()}),
+                    candidates AS (
+                        SELECT part.media_id, extent.fragment_id, extent.start_offset, extent.end_offset
+                        FROM jsonb_to_recordset(:extents) AS extent(
+                            owner_id uuid, fragment_id uuid, start_offset integer, end_offset integer
+                        )
+                        JOIN media_parts part ON part.source_media_id=extent.owner_id
+                        JOIN ready publisher ON publisher.media_id=part.source_media_id
+                          AND publisher.generation=part.source_generation
+                        JOIN ready reading ON reading.media_id=part.media_id
+                        JOIN readable ON readable.media_id=part.media_id
+                    )
+                    SELECT media_id FROM readable WHERE media_id=ANY(:owners)
+                    UNION
+                    SELECT candidate.media_id FROM candidates candidate
+                    JOIN ({scope}) bounded ON bounded.reading_media_id=candidate.media_id
+                      AND bounded.fragment_id=candidate.fragment_id
+                      AND bounded.start_offset<=candidate.start_offset
+                      AND bounded.end_offset>=candidate.end_offset
+                """).bindparams(bindparam("extents", type_=JSONB)),
+                {
+                    "viewer_id": viewer_id,
+                    "owners": list({owner for owner, _ in locations.values()}),
+                    "extents": extents,
+                },
+            )
+        )
+    invalidate_evidence(
+        db, projections={(viewer_id, ResourceRef("media", reading)) for reading in media}
+    )
 
 
 def replace_edges_for_origin(
@@ -272,10 +336,20 @@ def delete_edge(db: Session, *, viewer_id: UUID, edge_id: UUID) -> bool:
     if row.origin in AUTHORED_LINK_ORIGINS:
         raise AssertionError("authored links are removed by the semantic owner")
     db.execute(delete(ResourceViewState).where(ResourceViewState.edge_id == row.id))
-    return (
+    deleted = (
         db.scalar(delete(ResourceEdge).where(ResourceEdge.id == edge_id).returning(ResourceEdge.id))
         is not None
     )
+    if deleted and row.origin == "assistant":
+        invalidate_assistant_edge_evidence(
+            db,
+            viewer_id,
+            (
+                assert_resource_ref(f"{row.source_scheme}:{row.source_id}"),
+                assert_resource_ref(f"{row.target_scheme}:{row.target_id}"),
+            ),
+        )
+    return deleted
 
 
 def remove_machine_fact(db: Session, *, viewer_id: UUID, edge_id: UUID) -> bool:

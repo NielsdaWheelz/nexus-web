@@ -24,7 +24,8 @@ import type { Decorations, Mark, MarkAnchor, NoteRef } from "@/lib/documentReade
 import { localPoint, structureOf, type ReaderDocument } from "@/lib/documentReader/model";
 import { parseResourceRef } from "@/lib/resourceGraph/resourceRef";
 import { localResourceLabel } from "@/lib/resources/localResource";
-import { evidenceRootKey, markerFacet, rootExtent, type EvidenceRoot } from "./evidence/model";
+import { anchorKey } from "@/lib/documentReader/anchors";
+import { evidenceRootKey, factFacet, facets, markerFacet, passageAnchor, rootExtent, type EvidenceRoot, type Filter } from "./evidence/model";
 
 type WireDocumentMap = Schema<"ReaderDocumentMapOut">;
 type WireCaptureMap = Schema<"ReaderCaptureDocumentMapOut">;
@@ -53,7 +54,12 @@ export type Section<T> =
   | { readonly status: "loading" }
   | { readonly status: "failed"; readonly error: unknown; readonly retrying: boolean }
   | { readonly status: "ready"; readonly data: T };
+interface Pencil {
+  readonly anchor: MarkAnchor;
+  readonly entries: { readonly id: string; readonly facets: ReadonlySet<Filter> }[];
+}
 export interface MediaAnnotationsState {
+  readonly pencils: readonly Pencil[];
   readonly local: AnnotationsState;
   readonly links: Section<readonly LocalLink[]>;
   readonly remote: Section<RemoteMap>;
@@ -144,7 +150,7 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
   let remoteFailed = false;
   let remoteReading = false;
   let chatStamp = changeStamp("Chats");
-  let state: MediaAnnotationsState = { remoteRead: { failed: false, running: true }, local: local.getState(), links, remote, notes: new Map(), decorations: { identity: "", marks: [], noteRefs: [] }, markers: [] };
+  let state: MediaAnnotationsState = { remoteRead: { failed: false, running: true }, pencils: [], local: local.getState(), links, remote, notes: new Map(), decorations: { identity: "", marks: [], noteRefs: [] }, markers: [] };
   let controller = new AbortController();
   let stops: (() => void)[] = [];
   let linkReads = 0;
@@ -269,6 +275,7 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
     const noteRefs: NoteRef[] = [];
     const markers: RailMarker[] = [];
     const shared: Mark[] = [];
+    const pencils = new Map<string, Pencil>();
     if (doc) {
       const structure = structureOf(doc, null);
       const at = (anchor: MarkAnchor, end: boolean) => anchor.kind === "text"
@@ -280,7 +287,7 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
       for (const root of occurrences) {
         const extent = root.resolution?.kind === "Resolved" ? rootExtent(root.resolution, doc) : null;
         if (!extent) continue;
-        if (root.content.kind === "Highlight") shared.push({ id: root.content.highlight_id, color: root.content.color, anchor: extent.anchor });
+        if (root.content.kind === "Highlight") shared.push({ id: root.content.highlight_id, ink: { kind: "fill", color: root.content.color }, anchor: extent.anchor });
         if (root.content.kind === "SourceReference" && extent.anchor.kind === "text") {
           const { unit, start, end } = extent.anchor;
           noteRefs.push({ key: root.content.stable_key, unit, start, end });
@@ -289,6 +296,17 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
       for (const root of roots) {
         const { content } = root;
         const key = evidenceRootKey(root);
+        if (content.kind === "Resource" && root.resolution?.kind === "Resolved"
+          && root.resolution.anchor.locator.type !== "x_capture_offsets"
+          && root.direct_facts.some(fact => fact.origin === "assistant" || factFacet(fact) === "citations")) {
+          const anchor = passageAnchor(root.resolution, doc);
+          if (anchor) {
+            const extent = anchorKey(anchor);
+            const pencil = pencils.get(extent) ?? { anchor, entries: [] };
+            pencil.entries.push({ id: key, facets: facets(root) });
+            pencils.set(extent, pencil);
+          }
+        }
         const color = content.kind === "Highlight" ? content.color : null;
         const extent = root.resolution?.kind === "Resolved" ? rootExtent(root.resolution, doc) : null;
         if (!extent || extent.kind === "pdf") {
@@ -312,7 +330,9 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
         id: marker.item_id, position: marker.position, end: marker.end_position, kind: marker.kind, tone: marker.tone, color: null, label: marker.label, preview: marker.preview })));
       markers.sort((a, b) => a.position - b.position);
     }
-    publish({ remoteRead: { failed: remoteFailed, running: remoteReading }, local: localState, links, remote, notes: state.notes,
+    for (const pencil of pencils.values()) pencil.entries.sort((a, b) => a.id.localeCompare(b.id));
+    publish({ remoteRead: { failed: remoteFailed, running: remoteReading }, pencils: [...pencils.values()],
+      local: localState, links, remote, notes: state.notes,
       decorations: { identity: doc?.identity ?? "", marks: [...localState.marks, ...shared], noteRefs }, markers });
   }
 
@@ -405,11 +425,18 @@ export function createMediaAnnotations(store: AuthoredStore, mediaId: string, ov
       bound = true;
       doc = next;
       apparatusVersion = nextApparatusVersion;
+      const reading = next !== null && listeners.size > 0 && isCurrentApiAccount(account);
+      // Binding local marks can publish before the new map read starts.
+      remoteReading = reading;
       if (documentChanged) local.bind(next);
-      if (next !== null && listeners.size) void readRemote();
+      if (reading) void readRemote();
       project();
     },
     getState: () => state,
+    /** A retained map can keep listing while this publication's read is pending. */
+    isMapPending(mounted: ReaderDocument) {
+      return doc !== mounted || remoteReading || remote.status === "loading";
+    },
     wantNotes: (refs: readonly string[]) => askNotes(refs, false),
     pressNote: (ref: string) => askNotes([ref], true),
     invalidateChats(stamp: string) {

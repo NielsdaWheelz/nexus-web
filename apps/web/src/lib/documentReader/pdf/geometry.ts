@@ -76,6 +76,20 @@ export function quadRects(
   });
 }
 
+/** The visible intervals of a one-pixel rule at the foot of a pencil quad. */
+export function uncoveredPencil(rect: DOMRectReadOnly, fills: readonly DOMRectReadOnly[]): { left: number; width: number }[] {
+  const covers = fills.filter(fill => fill.bottom > rect.bottom - 1 && fill.top < rect.bottom
+    && fill.right > rect.left && fill.left < rect.right).sort((a, b) => a.left - b.left);
+  const gaps: { left: number; width: number }[] = [];
+  let left = rect.left;
+  for (const fill of covers) {
+    if (fill.left > left) gaps.push({ left: left - rect.left, width: fill.left - left });
+    left = Math.max(left, fill.right);
+  }
+  if (left < rect.right) gaps.push({ left: left - rect.left, width: rect.right - left });
+  return gaps;
+}
+
 /** A selection on one page as page-space quads, one per line box (top-left, top-right, bottom-right, bottom-left). */
 export function rangeQuads(
   range: Range,

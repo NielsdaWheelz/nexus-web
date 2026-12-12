@@ -32,14 +32,14 @@ import type {
   ReaderPoint,
   ReaderTarget,
 } from "../model";
-import type { NavOutcome } from "../navigator";
+import type { NavOutcome } from "../position";
 import type { ReaderDestination } from "../location";
 import { activateReaderDestination } from "../navigation";
 import type { PdfState, ReaderRuntime, SurfaceHandle } from "../runtime";
 import { useReaderSelection } from "../selection";
-import { measureScrollport, readScrollport, nextFrame, useScrollport } from "../scrollport";
+import { measureScrollport, readScrollport, nextFrame, shiftScrollport, useScrollport } from "../scrollport";
 import { createPdfFind } from "./find";
-import { pageSize, quadContains, quadRects, rangeQuads, toPage } from "./geometry";
+import { pageSize, quadContains, quadRects, rangeQuads, toPage, uncoveredPencil } from "./geometry";
 import { loadPdfJs, PDF_ASSETS } from "./pdfjs";
 import { preparePdfDestination, type PreparedPdfDestination, type PdfSourceView } from "./destination";
 import styles from "../documentReader.module.css";
@@ -147,7 +147,7 @@ export default function PdfSurface({
   const destinations = useRef(new WeakMap<HTMLAnchorElement, PdfLink>());
   const viewRef = useRef(view);
   viewRef.current = view;
-  const hovered = useRef("");
+  const hovered = useRef<string | null>(null);
   const [status, setStatus] = useState<
     { kind: "Opening" | "Open" } | { kind: "Failed"; retrying: boolean; error: unknown }
   >({ kind: "Opening" });
@@ -271,21 +271,41 @@ export default function PdfSurface({
       const shown = pageView(live.current?.viewer, page);
       if (!shown) return;
       for (const old of shown.div.querySelectorAll(`.${styles.pdfMarks},[${PASSAGE}],[${INSPECTION}]`)) old.remove();
-      const current = viewRef.current.decorations;
+      const decorated = viewRef.current.decorations;
+      const current = decorated?.identity === doc.identity ? decorated : null;
+      const hover = current?.hovered;
       const below = shown.div.querySelector(".textLayer");
       const layer = document.createElement("div");
       layer.className = styles.pdfMarks;
-      for (const mark of current?.identity === doc.identity ? current.marks.toReversed() : []) {
-        if (mark.anchor.kind !== "pdf" || mark.anchor.page !== page) continue;
-        for (const rect of quadRects(mark.anchor.quads, shown.viewport)) {
-          const element = document.createElement("div");
-          element.className = styles.pdfMark;
-          element.toggleAttribute("data-focused", mark.id === current?.focused);
-          element.toggleAttribute("data-hovered", mark.id === current?.hovered);
-          element.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;background:var(--highlight-page-${mark.color})`;
-          layer.append(element);
+      const paintMark = (rect: DOMRectReadOnly) => {
+        const element = document.createElement("div");
+        element.className = styles.pdfMark;
+        element.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
+        layer.append(element);
+        return element;
+      };
+      const marks = (current?.marks ?? []).flatMap(mark =>
+        mark.anchor.kind === "pdf" && mark.anchor.page === page
+          ? quadRects(mark.anchor.quads, shown.viewport).map(rect => ({ mark, rect })) : []);
+      const fills = marks.filter(({ mark }) => mark.ink.kind === "fill").map(({ rect }) => rect);
+      for (const { mark, rect } of marks.toReversed()) {
+        const element = paintMark(rect);
+        element.toggleAttribute("data-focused", mark.id === current?.focused);
+        element.toggleAttribute("data-hovered", hover?.kind === "mark" && mark.id === hover.id);
+        if (mark.ink.kind === "fill") element.style.background = `var(--highlight-page-${mark.ink.color})`;
+        else {
+          element.setAttribute("data-pencil", "");
+          for (const gap of uncoveredPencil(rect, fills)) {
+            const stroke = document.createElement("div");
+            stroke.className = styles.pdfPencil;
+            stroke.style.cssText = `left:${gap.left}px;width:${gap.width}px`;
+            element.append(stroke);
+          }
         }
       }
+      if (hover?.kind === "passage" && hover.anchor.kind === "pdf" && hover.anchor.page === page)
+        for (const rect of quadRects(hover.anchor.quads, shown.viewport))
+          paintMark(rect).setAttribute("data-hovered", "");
       if (layer.hasChildNodes()) shown.div.insertBefore(layer, below);
       const passage = viewRef.current.activePassage;
       if (passage?.identity === doc.identity && passage.anchor.kind === "pdf" && passage.anchor.page === page) {
@@ -635,6 +655,7 @@ export default function PdfSurface({
         if ("identity" in to && to.identity !== doc.identity) {
           return { kind: "Unavailable", reason: "SourceChanged" };
         }
+        if ("kind" in to && to.kind === "shift") return shiftScrollport(container.current!, to.by);
         if (!("offsetPx" in to) && to.kind === "pdf_find") {
           const hit = await live.current!.find.replay(to, signal, inspectionSignal);
           if (signal.aborted) return { kind: "Cancelled" };
@@ -788,17 +809,21 @@ export default function PdfSurface({
           anchor.page === number &&
           anchor.quads.some((quad) => quadContains(quad, x, y)),
       );
-    const ids = marks.map((mark) => mark.id);
-    if (kind === "hover" && ids.join(" ") === hovered.current) return;
-    hovered.current = ids.join(" ");
     const onMarks = viewRef.current.onMarks;
-    if (onMarks && (kind === "hover" || shown)) {
-      if (kind === "activate" && marks.length) event.preventDefault();
-      onMarks(kind === "hover" ? { kind, ids } : {
-        kind, identity: doc.identity, marks,
-        input: event.detail === 0 ? "keyboard" : selectionInput.current,
-      });
+    if (!onMarks) return;
+    if (kind === "hover") {
+      const id = marks.find(({ ink }) => ink.kind === "fill")?.id ?? null;
+      if (id === hovered.current) return;
+      hovered.current = id;
+      onMarks({ kind, id });
+      return;
     }
+    if (!shown) return;
+    if (marks.length) event.preventDefault();
+    onMarks({
+      kind, identity: doc.identity, marks,
+      input: event.detail === 0 ? "keyboard" : selectionInput.current,
+    });
   }
 
   function openLink(event: TargetActivationEvent & { target: EventTarget | null; stopPropagation(): void }) {

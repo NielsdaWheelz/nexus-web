@@ -177,6 +177,7 @@
 }
 
 .column[data-type-role] {
+  position: relative;
   box-sizing: content-box;
   max-width: var(--reader-column);
   margin-inline: auto;
@@ -184,6 +185,20 @@
   line-height: var(--reader-line);
   /* Keep fractional advances for the web face at a device pixel ratio of 1. */
   text-rendering: geometricPrecision;
+}
+
+.turnTick {
+  position: absolute;
+  inset-inline-start: var(--space-2);
+  inline-size: var(--space-2);
+  block-size: 2px;
+  transform: translateY(-50%);
+  background: var(--rubric);
+  opacity: 0;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .turnTick { background: Highlight; }
 }
 
 .unit > [data-reader-text] {
@@ -558,6 +573,16 @@
 .frame [data-paints~="hl-hover"]::highlight(hl-hover) {
   background-color: var(--accent-muted);
 }
+@media (forced-colors: active) {
+  .frame [data-paints~="hl-hover"]::highlight(hl-hover) {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
+.frame [data-paints~="hl-pencil"]::highlight(hl-pencil) {
+  text-decoration: underline dotted 1px var(--ink-machine);
+  text-underline-offset: .28em;
+}
 .frame [data-paints~="hl-focus"]::highlight(hl-focus) {
   text-decoration: underline 2px var(--accent);
 }
@@ -698,8 +723,16 @@
   pointer-events: none;
 }
 
+.pdfPencil {
+  position: absolute;
+  bottom: 0;
+  border-block-end: 1px dotted var(--ink-machine-page);
+}
 .pdfMark[data-hovered] {
   outline: 1px solid var(--accent-page);
+}
+@media (forced-colors: active) {
+  .pdfMark[data-hovered] { outline-color: Highlight; }
 }
 
 .pdfMark[data-focused] {

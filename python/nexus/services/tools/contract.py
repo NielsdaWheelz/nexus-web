@@ -477,7 +477,7 @@ class PageCreateSuccess(_Closed):
     page_uri: Annotated[str, Field(max_length=_URI)]
 
 
-class CardQuote(_Closed):
+class Quote(_Closed):
     media_uri: Annotated[str, Field(max_length=_URI)]
     exact: Annotated[str, Field(min_length=1, max_length=20_000)]
     prefix: Annotated[str | None, Field(max_length=875)]
@@ -487,9 +487,9 @@ class CardQuote(_Closed):
 class CardCreateInput(_Closed):
     page_uri: Annotated[str | None, Field(max_length=_URI)]
     question_markdown: Annotated[str | None, Field(max_length=20_000)]
-    question_quote: CardQuote | None
+    question_quote: Quote | None
     answer_markdown: Annotated[str | None, Field(max_length=20_000)]
-    answer_quote: CardQuote | None
+    answer_quote: Quote | None
     reverse: bool
 
 
@@ -499,26 +499,44 @@ class CardCreateSuccess(_Closed):
     page_uri: Annotated[str, Field(max_length=_URI)]
 
 
+class EdgeResource(_Closed):
+    type: Literal["resource"]
+    uri: Annotated[
+        str,
+        Field(max_length=_URI, description="A media, page, note_block or highlight URI."),
+    ]
+
+
+class EdgeQuote(_Closed):
+    type: Literal["quote"]
+    quote: Quote
+
+
 class EdgeCreateInput(_Closed):
-    kind: Annotated[EdgeKind | None, Field(description="Relationship kind, or null for context.")]
+    kind: Annotated[
+        EdgeKind | None,
+        Field(
+            description=(
+                "supports: the source is evidence for the target. contradicts: the two cannot both "
+                "hold. context or null: any other relation, named in the rationale."
+            )
+        ),
+    ]
     rationale: Annotated[
         str,
-        Field(max_length=750, description="A bounded one-line reason for the user-requested link."),
+        Field(
+            max_length=280,
+            description="One sentence naming how the two ends relate, read beside each end's words.",
+        ),
     ]
-    source_uri: Annotated[
-        str,
-        Field(max_length=_URI, description="The first user-visible endpoint URI."),
-    ]
-    target_uri: Annotated[
-        str,
-        Field(max_length=_URI, description="The second user-visible endpoint URI."),
-    ]
+    source: EdgeResource | EdgeQuote
+    target: EdgeResource | EdgeQuote
 
 
 class EdgeCreateSuccess(_Closed):
     edge_id: UUID
     kind: EdgeKind
-    rationale: Annotated[str, Field(max_length=750)]
+    rationale: Annotated[str, Field(max_length=280)]
     source_uri: Annotated[str, Field(max_length=_URI)]
     target_uri: Annotated[str, Field(max_length=_URI)]
 
@@ -679,11 +697,36 @@ NEXUS_SPECS = (
     ),
     _spec(
         "nexus.edge.create",
-        "Create an additive user connection.",
-        "Create the bounded connection the user requested through the existing graph owner. "
-        "This tool does not remove, replace, or broaden access to either endpoint.",
-        (EdgeCreateInput, EdgeCreateSuccess, Conflict | ResourceUnavailable),
-        ToolLimits(8_192, 8_192, 0, 30.0),
+        "Link two things the user asked to connect.",
+        "Link the two ends the user asked to connect. The link is yours, not the user's: never "
+        "create a highlight in order to link, and highlight only when asked. Make an end a quote "
+        "when the link is about particular words: quote them exactly from the media, with prefix "
+        "and suffix for repeated lines. Make it a resource when the link is about the whole. "
+        "PDF and X text cannot be quoted yet.\n\n"
+        "Write one sentence naming how the two ends relate: at most 280 characters; most need "
+        "under 64.\n"
+        "Each end shows it beside its own words, so it must read true from either end: name each "
+        "side by its author, speaker or subject, never as this, here, the other, source or target.\n"
+        "Do not quote either end; both are shown. Do not name either title; the entry shows it. "
+        "An author's name is allowed.\n"
+        "Name the relation with a precise verb (bears out, contradicts, denies, answers, echoes, "
+        'translates, applies), never "relates to".\n'
+        "State it flatly: no may, might, perhaps, seems, arguably or interestingly. Where the "
+        'relation rests on one reading of a passage, say so once: "read as …".\n'
+        "Never mention the user, the request, the link or yourself.\n"
+        "Write in the language the user is writing in. Begin lowercase unless the first word is "
+        "a name, and end with a period.\n\n"
+        "Examples:\n"
+        "supports: Mencius's child at the well is a case of Smith's fellow-feeling.\n"
+        "contradicts: Tacitus's Calgacus denies Augustus's peace: conquest, renamed.\n"
+        "context: Darwin grants Paley's argument from the eye, then answers it.\n"
+        "context: 소월은 고려 노래의 이별을 잇되, 돌아오라는 청은 버린다.",
+        (
+            EdgeCreateInput,
+            EdgeCreateSuccess,
+            Conflict | QuoteAmbiguous | QuoteNotFound | ResourceUnavailable,
+        ),
+        ToolLimits(600_000, 4_096, 0, 30.0),
     ),
     _spec(
         "nexus.queue.add",

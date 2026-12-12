@@ -26,7 +26,7 @@ export interface MobileChrome {
   /** shown immediately and interactive until every hold is released; release leaves shown. */
   hold(): () => void;
   /** a fresh reader starts shown; on mobile the newest registered one accepts taps. */
-  registerReaderScrollport(scrollport: HTMLElement): () => void;
+  registerReaderScrollport(scrollport: HTMLElement, turn: () => boolean): () => void;
   /** Next frame: focus the pane's More trigger, else its landmark. */
   focusPaneChrome(paneId: string): void;
   /** toggle the active mobile reader unless an explicit hold owns its controls. */
@@ -95,9 +95,9 @@ function createMobileChrome(refreshGeometry: () => void) {
   return {
     hold,
     toggleReaderChrome,
-    registerReaderScrollport(port: HTMLElement) {
-      const release = listenForReaderTap(port, () => {
-        if (port === driver()) toggleReaderChrome();
+    registerReaderScrollport(port: HTMLElement, turn: () => boolean) {
+      const release = listenForReaderTap(port, inTurnZone => {
+        if (port === driver() && holds === 0 && !(inTurnZone && turn())) toggleReaderChrome();
       });
       scrollports.push(port);
       show();

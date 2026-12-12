@@ -49,14 +49,16 @@ export type {
   ReaderOptions,
   ReaderState,
 } from "./runtime";
-export type { NavFailure, NavOutcome, NavState } from "./navigator";
+export type { NavFailure, NavOutcome, NavState } from "./position";
 export type { ProgressState } from "./progress";
 
+export type MarkInk = { readonly kind: "fill"; readonly color: HighlightColor } | { readonly kind: "pencil" };
 export interface Mark {
   readonly id: string;
-  readonly color: HighlightColor;
+  readonly ink: MarkInk;
   readonly anchor: MarkAnchor;
 }
+export type FillMark = Mark & { readonly ink: Extract<MarkInk, { kind: "fill" }> };
 export type MarkAnchor =
   | {
       readonly kind: "text";
@@ -81,7 +83,10 @@ export interface Decorations {
   readonly marks: readonly Mark[];
   readonly noteRefs: readonly NoteRef[];
   readonly focused: string | null;
-  readonly hovered: string | null;
+  readonly hovered:
+    | { readonly kind: "mark"; readonly id: string }
+    | { readonly kind: "passage"; readonly anchor: MarkAnchor }
+    | null;
 }
 export type DraftAnchor =
   | TextRange
@@ -125,7 +130,7 @@ export interface PassageGeometry {
   readonly bounds: DOMRect;
 }
 export type MarkEvent =
-  | { readonly kind: "hover"; readonly ids: readonly string[] }
+  | { readonly kind: "hover"; readonly id: string | null }
   | {
       readonly kind: "activate";
       readonly identity: string;
@@ -210,11 +215,9 @@ export function useDocumentReader(
     if (!enabled) return;
     observedOnce.current = false;
     const unmount = runtime.mount();
-    const blur = () => runtime.away(false);
-    const hide = () => runtime.away(true);
+    const hide = () => runtime.away();
     const visibility = () => { if (document.visibilityState === "hidden") hide(); };
     const events: [Window | Document, string, () => void][] = [
-      [window, "blur", blur],
       [window, "pagehide", hide],
       [document, "visibilitychange", visibility],
     ];

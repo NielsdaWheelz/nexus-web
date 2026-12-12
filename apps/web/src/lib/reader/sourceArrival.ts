@@ -23,17 +23,21 @@ import { resolveWorkspaceActivationRouteId } from "@/lib/panes/paneRouteModel";
 import { requirePaneRuntime, usePaneIsActive, usePaneRuntime } from "@/lib/panes/paneRuntime";
 import type { MessageCitationArrival, SourceArrivalTarget, SourceTarget } from "@/lib/resources/sourceTarget";
 import type { ReaderDestination } from "@/lib/documentReader/location";
+import type { ReaderDocument, ReaderTarget } from "@/lib/documentReader/model";
+import type { ReaderLink } from "@/lib/documentReader/runtime";
+import { LINK_REPLACED } from "@/lib/documentReader/position";
 import { getInteractionOwner, hasActiveInteractionOwner } from "@/lib/ui/overlay";
 import { isNavigationAttention, NAVIGATION_ATTENTION_EVENTS } from "@/lib/ui/eventTarget";
 import { useIsMobileViewport } from "@/lib/ui/useIsMobileViewport";
 import { useLatestWorkspace } from "@/lib/workspace/store";
 import { definePaneVisitDataKey, usePaneVisitData, usePaneVisitDataWriter } from "@/lib/workspace/paneReturnMemento";
+import type { WorkspacePaneEntry } from "@/lib/workspace/targetActivation";
 
 interface ArrivalIntent {
   readonly activationId: string;
   readonly target: SourceArrivalTarget;
-  readonly purpose: "Open" | "RestoreVisit";
-  readonly phase: "Pending" | "Applied" | "Retired";
+  readonly purpose: Extract<WorkspacePaneEntry, {kind: "InspectSource"}>["purpose"];
+  readonly phase: "Pending" | "PaintPending" | "Applied" | "Retired";
   readonly sourceIdentity: string | null;
 }
 const ARRIVAL = definePaneVisitDataKey<ArrivalIntent>("Source.Inspection");
@@ -42,7 +46,7 @@ export interface SourceArrivalContext {
   readonly activationId: string;
   readonly signal: AbortSignal;
   /** Requested visit intent; restored separately reports matching applied inspection. */
-  readonly purpose: "Open" | "RestoreVisit";
+  readonly purpose: ArrivalIntent["purpose"];
   readonly restored: boolean;
   mayFocus(target?: HTMLElement): boolean;
 }
@@ -67,6 +71,15 @@ interface ArrivalStatus {
   readonly pending: boolean;
   readonly failure: SourceArrivalFailure | null;
 }
+type Resolved = { readonly kind: "Target"; readonly target: SourceArrivalApplyTarget | null }
+  | { readonly kind: "Failure"; readonly error: unknown };
+interface ArrivalWork {
+  readonly visitId: string;
+  readonly activationId: string;
+  readonly controller: AbortController;
+  resolution: { readonly kind: "Resolving"; readonly reply: Promise<Resolved> } | Resolved | null;
+  application: { readonly sourceIdentity: string | null } | null;
+}
 
 /** Says an arrival that couldn't land, once: its transport says why where the server refused it.
  * The slip retracts when a later arrival retires the failure. */
@@ -86,6 +99,10 @@ export function useSourceArrival(input: {
     readonly outcome: "Pending" | "Restored" | "Absent" | "Failed";
   };
   readonly resolveLocally?: (target: SourceArrivalTarget, signal: AbortSignal) => Promise<SourceArrivalApplyTarget | null>;
+  readonly reader?: {
+    readonly waitForLocalSource: boolean;
+    readonly locate: (target: SourceArrivalApplyTarget, doc: ReaderDocument) => ReaderTarget | null;
+  };
   readonly apply: (target: SourceArrivalApplyTarget, context: SourceArrivalContext) => Promise<SourceArrivalOutcome>;
   readonly onAttempt?: (signal: AbortSignal, target: SourceArrivalTarget) => void;
 }) {
@@ -105,7 +122,7 @@ export function useSourceArrival(input: {
   const [defect, setDefect] = useState<{ error: unknown } | null>(null);
   const latest = useRef({ runtime, input });
   latest.current = { runtime, input };
-  const operation = useRef<AbortController | null>(null);
+  const work = useRef<ArrivalWork | null>(null);
   const focusLease = useRef<{ activationId: string; owned: boolean } | null>(null);
   const freshFocus = useRef<string | null>(null);
 
@@ -118,31 +135,44 @@ export function useSourceArrival(input: {
     write(next);
     setOwned({ visitId: latest.current.runtime.visitId, intent: next });
   }, [write]);
+  const spend = useCallback((intent: ArrivalIntent | null) => {
+    if (intent?.purpose === "Open") workspace().spendSource(intent.activationId);
+  }, [workspace]);
   const clear = useCallback(() => {
-    operation.current?.abort();
-    operation.current = null;
+    work.current?.controller.abort();
+    work.current = null;
+    spend(captured.current);
     remember(null);
     publishStatus(null);
-  }, [publishStatus, remember]);
+  }, [publishStatus, remember, spend]);
   const supersede = useCallback(({ preserveSignal, retireFailure }: {
     preserveSignal: AbortSignal | null;
     retireFailure: boolean;
   }) => {
-    if (preserveSignal !== null && operation.current?.signal === preserveSignal) return;
+    if (preserveSignal !== null && work.current?.controller.signal === preserveSignal) return;
     const intent = captured.current;
     const status = currentStatus.current;
     if (!intent) return;
     const matching = status?.visitId === latest.current.runtime.visitId && status.activationId === intent.activationId;
+    if (!retireFailure && latest.current.input.reader && intent.purpose === "Open") {
+      if (intent.phase === "Pending" && (!matching || status.pending)) {
+        spend(intent);
+        remember({ ...intent, phase: "PaintPending" });
+      }
+      return;
+    }
     if (intent.phase === "Pending" && (!matching || status.pending)) {
-      operation.current?.abort();
+      work.current?.controller.abort();
+      spend(intent);
       remember({ ...intent, phase: "Retired" });
       publishStatus(null);
-    } else if (retireFailure && (intent.phase === "Applied" || matching && status.failure !== null)) {
-      operation.current?.abort();
+    } else if (retireFailure && (intent.phase === "Applied" || intent.phase === "PaintPending" || matching && status.failure !== null)) {
+      work.current?.controller.abort();
+      spend(intent);
       remember({ ...intent, phase: "Retired" });
       publishStatus(null);
     }
-  }, [publishStatus, remember]);
+  }, [publishStatus, remember, spend]);
 
   useLayoutEffect(() => {
     const delivery = runtime.paneEntryDelivery;
@@ -155,15 +185,19 @@ export function useSourceArrival(input: {
     write(next);
     if (!runtime.claimPaneEntryDelivery(delivery)) return;
     if (mobile && next.purpose === "Open" && !(next.target.kind === "reader_destination" && next.target.destination.target.kind === "evidence_item")) runtime.closeSecondaryPane({ restoreFocus: false });
-    operation.current?.abort();
-    operation.current = null;
-    freshFocus.current = next.activationId;
+    const previous = work.current;
+    previous?.controller.abort(previous.visitId === runtime.visitId ? LINK_REPLACED : undefined);
+    work.current = { visitId: runtime.visitId, activationId: next.activationId, controller: new AbortController(), resolution: null, application: null };
+    spend(captured.current);
+    freshFocus.current = next.purpose === "PaintAddress" ? null : next.activationId;
     captured.current = next;
     setOwned({ visitId: runtime.visitId, intent: next });
-  }, [mobile, runtime, write]);
+  }, [mobile, runtime, spend, write]);
 
   const activationId = intent?.activationId ?? null;
   const { ready, sourceIdentity } = input;
+  const resolveBeforeReady = input.reader?.waitForLocalSource === false ||
+    input.reader !== undefined && input.resolveLocally !== undefined;
   const restoreOutcome = input.restoreVisit?.outcome ?? null;
   const route = runtime.routeId;
   const anchor = intent?.target.kind === "resource" && intent.target.resource_ref.startsWith("passage_anchor:") &&
@@ -172,9 +206,9 @@ export function useSourceArrival(input: {
   const authored = anchor !== null && availability.kind === "ready" ? availability.store : null;
   const waitingForPassage = anchor !== null && (availability.kind === "opening" || availability.kind === "preparing");
   useLayoutEffect(() => () => {
-    operation.current?.abort();
-    operation.current = null;
-  }, [activationId, runtime.visitId]);
+    work.current?.controller.abort();
+    work.current = null;
+  }, [runtime.visitId]);
   useLayoutEffect(() => {
     if (!activationId) { focusLease.current = null; return; }
     const lease = { activationId, owned: freshFocus.current === activationId };
@@ -196,7 +230,11 @@ export function useSourceArrival(input: {
     const visitId = runtime.visitId;
     const previous = currentStatus.current;
     const admitted = previous?.visitId === visitId && previous.activationId === intent.activationId;
+    const post = intent.target.kind === "x_post";
     if (admitted && previous.failure !== null && previous.sourceIdentity === sourceIdentity) return;
+    // The post resolver names the primary of the currently mounted publication.
+    if (post && sourceIdentity === null) return;
+    const primaryChanged = post && admitted && previous.sourceIdentity !== sourceIdentity;
     if (intent.purpose === "RestoreVisit") {
       if (!ready) return;
       const decision = latest.current.input.restoreVisit;
@@ -209,116 +247,137 @@ export function useSourceArrival(input: {
         return;
       }
     }
-    if (!admitted || !operation.current || operation.current.signal.aborted) {
-      operation.current?.abort();
-      operation.current = new AbortController();
+    if (primaryChanged && previous.failure !== null) remember({ ...intent, phase: "PaintPending" });
+    if (primaryChanged || !work.current || work.current.visitId !== visitId || work.current.activationId !== activationId ||
+        work.current.controller.signal.aborted) {
+      work.current?.controller.abort();
+      work.current = { visitId, activationId, controller: new AbortController(), resolution: null, application: null };
     }
-    const controller = operation.current;
+    const attempt = work.current;
+    const { controller } = attempt;
     const { signal } = controller;
     const pending: ArrivalStatus = { visitId, activationId: intent.activationId, sourceIdentity, pending: true, failure: null };
+    const paintOnly = () => intent.purpose === "PaintAddress" || captured.current?.phase === "PaintPending" ||
+      intent.phase === "Applied" && (post || intent.sourceIdentity === sourceIdentity);
+    const refuse = (failure: NonNullable<ArrivalStatus["failure"]>) => {
+      spend(intent);
+      if (paintOnly()) {
+        remember({ ...intent, sourceIdentity, phase: "Retired" });
+        publishStatus(null);
+      } else publishStatus({ ...pending, pending: false, failure });
+    };
     if (!admitted) {
       publishStatus(pending);
-      latest.current.input.onAttempt?.(signal, intent.target);
+      if (intent.purpose !== "PaintAddress") latest.current.input.onAttempt?.(signal, intent.target);
     }
     if (signal.aborted || captured.current?.phase === "Retired") return;
-    // A post names its current primary, which can arrive after failed work is
-    // retried. Until a document exists, its import owns the visible outcome.
-    if (intent.target.kind === "x_post" && sourceIdentity === null) return;
-    if (!ready && intent.target.kind !== "invalid_destination") return;
+    if (waitingForPassage || !ready && !resolveBeforeReady && intent.target.kind !== "invalid_destination") return;
     if (intent.target.kind === "invalid_destination") {
-      publishStatus({ ...pending, pending: false, failure: { title: intent.target.reason === "location_too_long" ? "this link is too long to open." : "this link is broken.", error: null } });
+      refuse({ title: intent.target.reason === "location_too_long" ? "this link is too long to open." : "this link is broken.", error: null });
       return;
     }
-    if (intent.target.kind === "reader_destination" && intent.target.destination.source_identity !== sourceIdentity) {
+    if (ready && intent.target.kind === "reader_destination" && intent.target.destination.source_identity !== sourceIdentity) {
       const target = intent.target.destination.target;
       const title = target.kind === "range" || target.kind === "pdf_find"
         ? sourceIdentity === null ? "couldn’t find that match here." : "that match is from another version of this document."
         : sourceIdentity === null ? "couldn’t open that location." : "that location is from another version of this document.";
-      publishStatus({ ...pending, pending: false, failure: { title, error: null } });
+      controller.abort();
+      refuse({ title, error: null });
       return;
     }
-    if (intent.target.kind !== "x_post" && intent.sourceIdentity !== null && intent.sourceIdentity !== sourceIdentity) {
-      publishStatus({ ...pending, pending: false, failure: { title: sourceIdentity === null ? "couldn’t open that location." : "that location is from another version of this document.", error: null } });
+    if (!post && intent.sourceIdentity !== null && intent.sourceIdentity !== sourceIdentity) {
+      controller.abort();
+      refuse({ title: sourceIdentity === null ? "couldn’t open that location." : "that location is from another version of this document.", error: null });
       return;
     }
-    const pinnedIntent = { ...intent, sourceIdentity };
-    if (sourceIdentity !== null && (intent.sourceIdentity === null || intent.target.kind === "x_post" && intent.sourceIdentity !== sourceIdentity)) {
-      remember(pinnedIntent);
-    }
-    const current = () => {
+    if (attempt.application?.sourceIdentity === sourceIdentity) return;
+    const ownsWork = () => {
       const now = workspace();
       const pane = now.state.panes.find((pane) => pane.id === runtime.paneId);
       const newer = now.pendingPaneEntryDeliveryByPaneId.get(runtime.paneId);
       return !signal.aborted && pane?.current_visit.id === visitId &&
         (!newer || newer.activationId === intent.activationId) &&
-        captured.current?.activationId === intent.activationId && captured.current.phase !== "Retired" &&
-        latest.current.input.sourceIdentity === sourceIdentity;
+        captured.current?.activationId === intent.activationId && captured.current.phase !== "Retired";
     };
+    const current = () => ownsWork() && latest.current.input.sourceIdentity === sourceIdentity;
     publishStatus(pending);
+    const resolve = async (): Promise<SourceArrivalApplyTarget | null> => {
+      const local = intent.target.kind === "resource" && (latest.current.runtime.routeId === "media" || latest.current.runtime.routeId === "xCapture") &&
+        intent.target.resource_ref.startsWith("highlight:") ? intent.target.resource_ref.slice("highlight:".length) : null;
+      if (intent.target.kind === "reader_destination") return intent.target;
+      if (ready && intent.target.kind === "resource" && (latest.current.runtime.routeId === "note" || latest.current.runtime.routeId === "highlight") &&
+          intent.target.resource_ref === latest.current.runtime.resourceRef) return intent.target;
+      if (local !== null) return { kind: "highlight", highlight_id: local };
+      if (anchor !== null) {
+        const states = await authored?.readStates(selectStates({ anchor_ids: [anchor] }));
+        if (!ownsWork()) return null;
+        const passage = states?.passages.find(passage => passage.anchor_id === anchor);
+        let canonical_source_ref: string | null = null;
+        if (authored && passage?.capture.value.locator === null && passage.source_ref.startsWith("media:") &&
+            latest.current.runtime.routeId === "media" && passage.source_ref !== latest.current.runtime.resourceRef) {
+          canonical_source_ref = (await authored.query({ kind: "source_alias", ref: passage.source_ref })).canonical_source_ref;
+          if (!ownsWork()) return null;
+        }
+        return passage ? { kind: "passage", passage, canonical_source_ref } : null;
+      }
+      const resolveLocally = latest.current.input.resolveLocally;
+      const localTarget = resolveLocally ? await resolveLocally(intent.target, signal) : null;
+      if (!ownsWork() || localTarget !== null || resolveLocally && !(remoteReady() && navigator.onLine)) return localTarget;
+      const destination = latest.current.runtime;
+      const readingMediaId = destination.routeId === "media" && destination.resourceRef?.startsWith("media:")
+        ? destination.resourceRef.slice("media:".length) : null;
+      const citation = intent.target.kind === "message_citation" ? intent.target : null;
+      const resolveTarget = citation ? { kind: "citation", edge_id: citation.edge_id, side: "source" } : intent.target;
+      const { data } = await apiFetch<ApiJson<"/resource-items/source-targets/resolve", "post">>(
+        "/api/resource-items/source-targets/resolve",
+        { method: "POST", body: JSON.stringify({ target: resolveTarget, reading_media_id: readingMediaId }), signal },
+      );
+      if (!ownsWork()) return null;
+      const source = data.source_activation;
+      if (citation) {
+        return data.location.kind === "resource" && source?.resource_ref === `message:${citation.message_id}` ? citation : null;
+      }
+      // Endpoint queries never change the source ownership.
+      const sameOwner = source?.resource_ref && destination.resourceRef
+        ? source.resource_ref === destination.resourceRef
+        : (data.location.kind === "resource" || destination.routeId === "xCapture" || destination.routeId === "librarian") && source?.kind === "route" && source.href !== null && resolveWorkspaceActivationRouteId(source.href) === resolveWorkspaceActivationRouteId(destination.href);
+      return data.location.kind === "unavailable" || !sameOwner ? null : { kind: "source", source: data };
+    };
+    const resolution = attempt.resolution ??= {
+      kind: "Resolving",
+      reply: resolve().then(
+        (target): Resolved => attempt.resolution = { kind: "Target", target },
+        (error: unknown): Resolved => attempt.resolution = { kind: "Failure", error },
+      ),
+    };
     const run = async () => {
       try {
-        let target: SourceArrivalApplyTarget | null;
-        const local = intent.target.kind === "resource" && (latest.current.runtime.routeId === "media" || latest.current.runtime.routeId === "xCapture") &&
-          intent.target.resource_ref.startsWith("highlight:") ? intent.target.resource_ref.slice("highlight:".length) : null;
-        if (intent.target.kind === "reader_destination") target = intent.target;
-        else if (ready && intent.target.kind === "resource" && (latest.current.runtime.routeId === "note" || latest.current.runtime.routeId === "highlight") &&
-            intent.target.resource_ref === latest.current.runtime.resourceRef) target = intent.target;
-        else if (local !== null) target = { kind: "highlight", highlight_id: local };
-        else if (anchor !== null) {
-          if (waitingForPassage) return;
-          const states = await authored?.readStates(selectStates({ anchor_ids: [anchor] }));
-          if (!current()) return;
-          const passage = states?.passages.find(passage => passage.anchor_id === anchor);
-          let canonical_source_ref: string | null = null;
-          if (authored && passage?.capture.value.locator === null && passage.source_ref.startsWith("media:") &&
-              latest.current.runtime.routeId === "media" && passage.source_ref !== latest.current.runtime.resourceRef) {
-            canonical_source_ref = (await authored.query({ kind: "source_alias", ref: passage.source_ref })).canonical_source_ref;
-            if (!current()) return;
-          }
-          target = passage ? { kind: "passage", passage, canonical_source_ref } : null;
-        }
-        else {
-          const resolveLocally = latest.current.input.resolveLocally;
-          target = resolveLocally ? await resolveLocally(intent.target, signal) : null;
-          if (!current()) return;
-          if (target === null && (!resolveLocally || remoteReady() && navigator.onLine)) {
-            const destination = latest.current.runtime;
-            const readingMediaId = destination.routeId === "media" && destination.resourceRef?.startsWith("media:")
-              ? destination.resourceRef.slice("media:".length) : null;
-            const citation = intent.target.kind === "message_citation" ? intent.target : null;
-            const resolveTarget = citation ? { kind: "citation", edge_id: citation.edge_id, side: "source" } : intent.target;
-            const { data } = await apiFetch<ApiJson<"/resource-items/source-targets/resolve", "post">>(
-              "/api/resource-items/source-targets/resolve",
-              { method: "POST", body: JSON.stringify({ target: resolveTarget, reading_media_id: readingMediaId }), signal },
-            );
-            if (!current()) return;
-            const source = data.source_activation;
-            if (citation) {
-              target = data.location.kind === "resource" && source?.resource_ref === `message:${citation.message_id}` ? citation : null;
-            } else {
-              // Endpoint queries never change the source ownership.
-              const sameOwner = source?.resource_ref && destination.resourceRef
-                ? source.resource_ref === destination.resourceRef
-                : (data.location.kind === "resource" || destination.routeId === "xCapture" || destination.routeId === "librarian") && source?.kind === "route" && source.href !== null && resolveWorkspaceActivationRouteId(source.href) === resolveWorkspaceActivationRouteId(destination.href);
-              // The destination validates its typed locator and publication identity;
-              // current() separately fences the complete mounted view for this attempt.
-              target = data.location.kind === "unavailable" || !sameOwner || ((data.location.kind === "located" || data.location.kind === "point") && sourceIdentity === null)
-                ? null : { kind: "source", source: data };
-            }
-          }
-        }
-        const outcome = target === null ? "Unavailable" : await latest.current.input.apply(target, {
+        const result = resolution.kind === "Resolving" ? await resolution.reply : resolution;
+        const currentIntent = captured.current;
+        if (!current() || !ready || !currentIntent || attempt.application?.sourceIdentity === sourceIdentity) return;
+        attempt.application = { sourceIdentity };
+        if (result.kind === "Failure") throw result.error;
+        const target = result.target?.kind === "source" && sourceIdentity === null &&
+          (result.target.source.location.kind === "located" || result.target.source.location.kind === "point")
+          ? null : result.target;
+        const pinnedIntent = { ...currentIntent, sourceIdentity };
+        remember(pinnedIntent);
+        const apply = async (restored: boolean) => target === null ? "Unavailable" : latest.current.input.apply(target, {
           activationId: intent.activationId,
           signal,
           purpose: intent.purpose,
-          restored: intent.phase === "Applied" && intent.sourceIdentity === sourceIdentity,
+          get restored() { return restored || paintOnly(); },
           mayFocus: (element) => {
             const owner = getInteractionOwner();
             const destinationModal = element && owner?.options.current.kind === "modal" && owner.element?.contains(element);
-            return current() && focusLease.current?.activationId === intent.activationId && focusLease.current.owned && workspace().state.active_primary_pane_id === runtime.paneId && (owner === null || Boolean(destinationModal));
+            return current() && !paintOnly() && focusLease.current?.activationId === intent.activationId && focusLease.current.owned && workspace().state.active_primary_pane_id === runtime.paneId && (owner === null || Boolean(destinationModal));
           },
         });
+        const restoring = paintOnly();
+        let outcome = await apply(restoring);
+        if (!restoring && current() && outcome === "Cancelled" && paintOnly()) outcome = await apply(true);
         if (!current()) return;
+        if (outcome !== "Unavailable") spend(intent);
         if (outcome === "Applied" && (target?.kind === "resource" || target?.kind === "source" && target.source.location.kind === "resource")) {
           remember(null);
           publishStatus(null);
@@ -331,10 +390,9 @@ export function useSourceArrival(input: {
             break;
           case "Unavailable":
             controller.abort();
-            remember({ ...pinnedIntent, phase: "Pending" });
-            publishStatus({ ...pending, pending: false, failure: { title: latest.current.input.resolveLocally ? "couldn’t locate this passage in this version."
+            refuse({ title: latest.current.input.resolveLocally ? "couldn’t locate this passage in this version."
               : intent.target.kind === "reader_destination" && (intent.target.destination.target.kind === "range" || intent.target.destination.target.kind === "pdf_find")
-                ? "couldn’t find that match here." : "couldn’t open that location.", error: null } });
+                ? "couldn’t find that match here." : "couldn’t open that location.", error: null });
             break;
           case "Cancelled":
           case "FailureHandled":
@@ -348,20 +406,17 @@ export function useSourceArrival(input: {
         if (!current() || handleUnauthenticatedApiError(error)) return;
         if (!isApiError(error) || isSameSystemApiDefect(error)) { setDefect({ error }); return; }
         controller.abort();
-        publishStatus({ ...pending, pending: false, failure: {
+        refuse({
           title: "couldn’t open that location.",
           error: intent.target.kind === "message_citation" && error.code === "E_NOT_FOUND" ? null : error,
-        } });
+        });
       }
     };
     void run();
-    return () => {
-      controller.abort();
-    };
     // The stable activation id owns one operation. apply reads current host
     // callbacks; acknowledging the same intent does not create another arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- justify-eslint-override: activation, visit and source identity own the operation
-  }, [activationId, ready, restoreOutcome, runtime.visitId, sourceIdentity, workspace, publishStatus, remember, anchor, authored, waitingForPassage]);
+  }, [activationId, ready, resolveBeforeReady, restoreOutcome, runtime.visitId, sourceIdentity, workspace, publishStatus, remember, spend, anchor, authored, waitingForPassage]);
 
   useEffect(() => {
     if (!active || intent?.phase !== "Applied") return;
@@ -378,5 +433,17 @@ export function useSourceArrival(input: {
     failure: status?.visitId === runtime.visitId && status.activationId === activationId ? status.failure : null,
     clear,
     supersede,
+    initialLink(doc: ReaderDocument): ReaderLink | null {
+      const intent = captured.current;
+      const attempt = work.current;
+      if (intent?.purpose !== "Open" || intent.phase !== "Pending" || !attempt ||
+          attempt.visitId !== runtime.visitId || attempt.activationId !== intent.activationId || attempt.controller.signal.aborted) return null;
+      const newer = workspace().pendingPaneEntryDeliveryByPaneId.get(runtime.paneId);
+      if (newer && newer.activationId !== intent.activationId) return null;
+      const candidate = intent.target.kind === "reader_destination" ? intent.target
+        : attempt.resolution?.kind === "Target" ? attempt.resolution.target : null;
+      const target = candidate && latest.current.input.reader?.locate(candidate, doc);
+      return target ? { kind: "Workspace", id: intent.activationId, target, signal: attempt.controller.signal } : null;
+    },
   };
 }

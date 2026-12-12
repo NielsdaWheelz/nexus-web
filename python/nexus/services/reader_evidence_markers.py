@@ -34,7 +34,9 @@ _ITEM_TONES: dict[str, ReaderDocumentMapMarkerTone] = {
 
 
 def evidence_root_key(root: ReaderEvidenceRootOut) -> str:
-    """Citation occurrences keep their identity when they share a referenced resource."""
+    """Occurrences keep their own identity when they share a far resource."""
+    if root.near is not None:
+        return f"{root.direct_facts[0].edge_id}:{root.near}"
     if len(root.direct_facts) == 1:
         fact = root.direct_facts[0]
         if fact.origin == "citation" and fact.ordinal is not None:

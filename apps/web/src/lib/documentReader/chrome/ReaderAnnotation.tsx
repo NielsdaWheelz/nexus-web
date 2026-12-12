@@ -1,8 +1,7 @@
 "use client";
 
 import {PreparedResourcesContext} from "@/lib/resources/preparedResources";
-import { FullResourceBody } from "@/components/resources/ExcerptDisclosure";
-import { localResourceHref } from "@/lib/resources/localResource";
+import { ItemPassage } from "@/components/resources/Passage";
 import { authoredItem } from "@/lib/notes/presentation";
 import HighlightAnnotation from "@/components/notes/HighlightAnnotation";
 import type { ReaderAnnotation } from "../annotations";
@@ -22,7 +21,7 @@ export function PlacementNote({ kind }: { readonly kind: keyof typeof PLACEMENT_
 export function AnnotationQuote({ annotation }: { readonly annotation: ReaderAnnotation }) {
   const projection = annotation.display?.projection ?? annotation.projection;
   return <>
-    <FullResourceBody item={authoredItem(projection, annotation.readingRef, localResourceHref(projection, { activationRef: annotation.readingRef }))} />
+    <ItemPassage item={authoredItem(projection, annotation.readingRef, null)} lines={3} />
     {annotation.placement.kind === "unlocated" ? <PlacementNote kind="unlocated" /> : null}
   </>;
 }
