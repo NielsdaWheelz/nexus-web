@@ -150,8 +150,8 @@ function mediaChoices(thing: MediaThing, device: Device, add: AddRow, block: Blo
     const rows = {
       not_requested: { verb: "Transcribe", reason: remote },
       failed_provider: { verb: "RetryTranscript", reason: busyReason(busy, "Transcript", remote) },
-      queued: { verb: "OpenTranscript", reason: "transcript queued." },
-      running: { verb: "OpenTranscript", reason: "transcribing." },
+      queued: { verb: "OpenTranscript", reason: "the transcript is being made." },
+      running: { verb: "OpenTranscript", reason: "the transcript is being made." },
       unavailable: { verb: "OpenTranscript", reason: "no transcript is available." },
       ready: { verb: "OpenTranscript", reason: undefined },
       partial: { verb: "OpenTranscript", reason: undefined },
