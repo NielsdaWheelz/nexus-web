@@ -2,7 +2,7 @@
 
 **promise.** press `…` on anything nexus shows you, right-click it, hold it, or press `shift+F10` on it. its menu is complete in the next frame. nothing in it loads, arrives, moves or closes by itself. when two places show the same thing and their facts agree, its own verbs have the same words, order, row kinds and blocked reasons. each place supplies its own lines. every verb names the state it makes, so a menu one open out of date still does what it says. a verb that cannot be undone asks first.
 
-**status.** implementation and verification, 2026-12-10. baseline main `821835309`. s merged as `da2e4a4b3` and k as `4cb1a7a97`. the integrated a–z cutover still has [budget caps](issues/menus-adoption-budget.md) and [the handset check](issues/menus-handset.md) open. the composed phone reader is tracked in the [sheet timing issue](issues/phone-sheet-admission-outlasts-400ms.md). owner rulings are marked **(owner)**. the [prototype](https://claude.ai/artifact/3wk8ECkLqvLFoRsQN7fwVS) records the intended look and gestures.
+**status.** implementation and verification, 2026-12-12. baseline main `821835309`. s merged as `da2e4a4b3` and k as `4cb1a7a97`. the integrated a–z cutover still has [budget caps](issues/menus-adoption-budget.md) and [the handset check](issues/menus-handset.md) open. the composed phone reader is tracked in the [sheet timing issue](issues/phone-sheet-admission-outlasts-400ms.md). owner rulings are marked **(owner)**. the [prototype](https://claude.ai/artifact/3wk8ECkLqvLFoRsQN7fwVS) records the intended look and gestures.
 
 **scope.**
 - every menu on a thing: the surfaces listed under boundaries.
@@ -618,6 +618,8 @@ at the same product revision, both installed cards and message repetitions passe
 `8a3857d5c` composes the cutover with the colloquy and apparatus. the signed colloquy case failed on `95ebef31b` at the missing clock menu. eight desktop and touch repetitions passed on the composed tree. sixteen more signed repetitions checked reader ownership, authored outline menus, editor chips and the wire retirement. tlc checked the finite colloquy, admission, apparatus reveal and passage lift models from the composed tree.
 
 on `8a3857d5c`, all four signed retry runs issued an extra linked transcript read before the held retry request was allowed to reach the server. both touch keyboard runs also stayed at the old message link after the server accepted the new turn. the retry now waits for the menu sheet to close before arming the reveal and for the command owner to settle before rereading.
+
+at `1eac077225`, the signed browser ran the new wording case twice in each of desktop and touch, plus eight repeated-identity and four reader-header repetitions. the physical android 16 handset passed the signed 200-item fling and the hold, drag, back and keyboard journey. five warm taps were usable in the first sampled frame, within 70.5 ms. five warm holds were usable by the second sampled frame, within 94.3 ms of the end of the hold. the [handset issue](issues/menus-handset.md) keeps the unresolved owner and device checks.
 
 ## decisions and their costs
 
