@@ -5,6 +5,16 @@ CONSTANT Mutation
 VARIABLES document, durable, seen, flight, checkpoint, entrance, recovered, refused, replayedFrom
 vars == <<document, durable, seen, flight, checkpoint, entrance, recovered, refused, replayedFrom>>
 
+Reloads == {"reload", "copied-reload", "different-address", "different-account"}
+Entrances == Reloads \cup {"navigation", "copied-tab"}
+TypeOK ==
+  /\ document \in {"live", "departed"}
+  /\ durable \in 0..3 /\ seen \in {0,1,3}
+  /\ flight \in [phase: {"none", "pending", "committed"}, base: {0,1,3}, stamp: {0,1,3}]
+  /\ checkpoint \in [pending: BOOLEAN, base: {0,1,3}, saving: {0,1}]
+  /\ entrance \in Entrances \cup {"none"}
+  /\ recovered \in BOOLEAN /\ refused \in BOOLEAN /\ replayedFrom \in 0..3
+
 \* Distinct commit stamps for the starting layout (0), an older save (1),
 \* another tab (2), and the departing layout (3). Model the admission window:
 \* after its claim, future writes from a live document are separate edits.
@@ -67,7 +77,9 @@ Replay ==
   /\ checkpoint.pending /\ entrance # "none"
   /\ checkpoint' = [checkpoint EXCEPT !.pending = FALSE]
   /\ recovered' =
-      /\ (entrance = "reload" \/ Mutation = "wrong-entry")
+      /\ (entrance \in Reloads \/ Mutation = "wrong-entry")
+      /\ (entrance # "copied-reload" \/ Mutation = "wrong-history")
+      /\ entrance # "different-address" /\ entrance # "different-account"
       /\ (durable \in {checkpoint.base, checkpoint.saving, 3} \/ Mutation = "wrong-stamp")
   /\ refused' = ~recovered'
   /\ replayedFrom' = durable
@@ -76,10 +88,12 @@ Replay ==
 
 Next ==
   StartSave \/ SaveDeparture \/ FinishSave \/ Acknowledge \/ Depart \/ AnotherTabSaves \/ Replay
-  \/ \E kind \in {"reload","navigation","copied-tab","different-address","different-account"} : Arrive(kind)
+  \/ \E kind \in Entrances : Arrive(kind)
 Spec == Init /\ [][Next]_vars
 
-ReloadOnly == recovered => entrance = "reload"
+ReloadOnly == recovered => entrance \in Reloads
+SameHistory == recovered => entrance # "copied-reload"
+ExactBinding == recovered => entrance \notin {"different-address", "different-account"}
 NoDurableRollback == recovered => durable = 3
 OtherTabWins == recovered => replayedFrom # 2
 AcceptsOwnWrite == (recovered \/ refused) /\ entrance = "reload" /\ durable # 2 => recovered

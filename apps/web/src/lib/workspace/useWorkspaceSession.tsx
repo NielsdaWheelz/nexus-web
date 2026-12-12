@@ -89,7 +89,7 @@ export function useWorkspaceSession(store: WorkspaceStore, browser: BrowserWorks
       departure = { workspace, stamp: crypto.randomUUID() };
       const pane = workspace.panes.find(pane => pane.id === workspace.active_primary_pane_id);
       if (workspace === admitted || pane?.current_visit.href !== location.pathname + location.search + location.hash) return;
-      rememberWorkspaceReload({ ...departure, href: location.href, accountId: account.accountId, lifetime: browser.lifetime, base: stamp, saving });
+      rememberWorkspaceReload({ ...departure, accountId: account.accountId, lifetime: browser.lifetime, base: stamp, saving });
     });
     const unsubscribe = subscribeAdmission(() => {
       const current = remoteGeneration();

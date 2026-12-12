@@ -15,7 +15,7 @@ export type BrowserAdmission =
 const reloadKey = "nexus.workspace-reload";
 type WorkspaceCommit = { workspace: WorkspaceState; stamp: string };
 type WorkspaceReload = WorkspaceCommit & {
-  href: string; accountId: string; lifetime: string; base: string | null; saving: string | null;
+  entryKey: string; href: string; accountId: string; lifetime: string; base: string | null; saving: string | null;
 };
 
 export const browserSettingsRefreshLock = "nexus-browser-settings-refresh";
@@ -75,14 +75,17 @@ function reloadStorage(): Storage | null {
   }
 }
 
-export function rememberWorkspaceReload(pending: WorkspaceReload): void {
-  try { reloadStorage()?.setItem(reloadKey, JSON.stringify(pending)); }
+export function rememberWorkspaceReload(pending: Omit<WorkspaceReload, "entryKey" | "href">): void {
+  const entryKey = window.navigation?.currentEntry?.key;
+  if (!entryKey) return;
+  const checkpoint: WorkspaceReload = { ...pending, entryKey, href: location.href };
+  try { reloadStorage()?.setItem(reloadKey, JSON.stringify(checkpoint)); }
   catch (error) {
     if (!(error instanceof DOMException && error.name === "QuotaExceededError")) throw error;
   }
 }
 
-/** Only a same-tab reload can take the departing document's unacknowledged workspace. */
+/** The browser history entry owns its handoff even when an opener copies tab storage. */
 export async function readBrowserEntryAdmission(href: string | null, signal: AbortSignal): Promise<BrowserAdmission> {
   const storage = reloadStorage();
   const raw = storage?.getItem(reloadKey);
@@ -90,7 +93,9 @@ export async function readBrowserEntryAdmission(href: string | null, signal: Abo
   // justify-type-assertion: rememberWorkspaceReload writes this private, one-use handoff.
   const pending = JSON.parse(raw) as WorkspaceReload;
   const navigation = performance.getEntriesByType("navigation")[0];
-  if (pending.href !== href || !(navigation instanceof PerformanceNavigationTiming) || navigation.type !== "reload") {
+  const entryKey = window.navigation?.currentEntry?.key;
+  if (!entryKey || pending.entryKey !== entryKey || pending.href !== href ||
+    !(navigation instanceof PerformanceNavigationTiming) || navigation.type !== "reload") {
     storage.removeItem(reloadKey);
     return readBrowserAdmission();
   }

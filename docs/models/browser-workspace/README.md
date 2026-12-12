@@ -7,14 +7,15 @@
 | admission | a valid cookie identifies an account. only explicit entry can admit it with no binding. entry and retirement serialize around the binding write. a committed retirement clears publication before purge. eviction can remove the fence but leaves the entry requirement. document-only admission supplies no writer. |
 | selected view | admission starts with no visible ticket. selecting or retiring clears the current view. completion can change a view only for its account, lifetime, activation and occurrence. a staged snapshot publishes nothing. a negative inventory is observed for the exact remote ticket. only the same activation can adopt the first read's dom. a remote window can promote only after the published replica for the same account has applied through the displayed server head and the target is read in that local snapshot. |
 | receipt | zero accepted commands imply no server effects. a local commit allocates one next key and stores its immutable command with the projection in one transaction. only the matching accepted prefix may prune it. observed protection is necessary for an unacknowledged device-save claim. observing loss withdraws that claim and retains the queue. eviction requires a fresh replica. |
-| workspace reload | a live document may write normally. a noncached departure captures its last local acknowledgement and current in-flight stamp. a same-address reload can claim that snapshot under the binding lock if either stamp is still current. a later outgoing save can commit only against the base it captured. another tab's committed layout makes a stale claim ineligible. |
+| workspace reload | a live document may write normally. a noncached departure captures its last local acknowledgement and current in-flight stamp. a reload of the same history entry and address can claim that snapshot under the binding lock if either stamp is still current. a later outgoing save can commit only against the base it captured. another tab's committed layout makes a stale claim ineligible. |
 
 `BrowserWorkspaceReload` covers one older save, one outgoing final save, a
 competing tab and the successor admission. the two routes to committing the
-departing layout share its stamp. tlc explored 432 states. bypassing the reload
-gate, the claim's stamp check, or the departing writer's stamp check violates
-`ReloadOnly`, `OtherTabWins`, or `NoDurableRollback` respectively. browser
-delivery of pagehide and availability of tab storage require live evidence.
+departing layout share its stamp. tlc explored 511 states. bypassing the
+reload, history entry, claim stamp, or departing writer checks violates
+`ReloadOnly`, `SameHistory`, `OtherTabWins`, or `NoDurableRollback` respectively.
+browser delivery of pagehide, history entry identity and availability of tab
+storage require live evidence.
 
 ## arbitrary prefixes
 
