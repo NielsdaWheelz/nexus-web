@@ -149,43 +149,48 @@ function excerptScope(value: unknown): ExcerptScope {
   return {kind:"interval",start_offset:scope.start_offset,end_offset:scope.end_offset};
 }
 /** Python supplies a seekable temporary stdin file; frames never retain a source tree. */
-function* sourceFrames(): Generator<unknown> {
+function* sourceInputEvents(start: number, end: number): Generator<ExcerptSourceEvent> {
   const buffer = Buffer.allocUnsafe(65536), decoder = new StringDecoder("utf8");
-  let position = 0, pending = "";
-  for (;;) {
-    const count = readSync(0, buffer, 0, buffer.length, position);
-    if (!count) { pending += decoder.end(); break; }
+  let position = start, pending = "";
+  while (position < end) {
+    const count = readSync(0, buffer, 0, Math.min(buffer.length, end - position), position);
+    if (!count) throw new TypeError("Incomplete source event stream");
     position += count;
     pending += decoder.write(buffer.subarray(0, count));
     let newline: number;
     while ((newline = pending.indexOf("\n")) !== -1) {
-      yield JSON.parse(pending.slice(0, newline));
+      // justify-type-assertion: this private boundary consumes the same-deploy Python owner's event file.
+      yield JSON.parse(pending.slice(0, newline)) as ExcerptSourceEvent;
       pending = pending.slice(newline + 1);
     }
   }
-  if (pending) throw new TypeError("Incomplete source event frame");
-}
-function* sourceInputEvents(): Generator<ExcerptSourceEvent> {
-  const frames = sourceFrames();
-  frames.next();
-  for (const frame of frames) {
-    // justify-type-assertion: this private operation consumes only the same-deploy Python source owner's event file.
-    yield frame as ExcerptSourceEvent;
-  }
+  if (pending || decoder.end()) throw new TypeError("Incomplete source event frame");
 }
 declare const __NEXUS_TEXT_BYTES__: string;
 await ready(Buffer.from(__NEXUS_TEXT_BYTES__, "base64"));
 
 async function main(): Promise<void> {
-  if (process.argv[2] === "--source-window") {
-    const header = closed(sourceFrames().next().value, "items");
-    if (!Array.isArray(header.items)) throw new TypeError("Invalid source selections");
-    const selections = header.items.map(raw => {
-      const selection = closed(raw, "start end");
-      if (typeof selection.start !== "number" || typeof selection.end !== "number" || !Number.isSafeInteger(selection.start) || !Number.isSafeInteger(selection.end) || selection.start < 0 || selection.end < selection.start) throw new TypeError("Invalid source selection");
-      return {start: selection.start, end: selection.end};
+  if (process.argv[2] === "--source-windows") {
+    const headerSize = Buffer.alloc(4);
+    if (readSync(0, headerSize, 0, 4, 0) !== 4) throw new TypeError("Missing source window header");
+    const header = Buffer.alloc(headerSize.readUInt32LE());
+    if (readSync(0, header, 0, header.length, 4) !== header.length) throw new TypeError("Incomplete source window header");
+    const groups: unknown = JSON.parse(header.toString("utf8"));
+    if (!Array.isArray(groups)) throw new TypeError("Invalid source window groups");
+    let position = 4 + header.length;
+    const outcomes = groups.map(raw => {
+      const group = closed(raw, "bytes items");
+      if (typeof group.bytes !== "number" || !Number.isSafeInteger(group.bytes) || group.bytes < 1 || !Array.isArray(group.items)) throw new TypeError("Invalid source window group");
+      const selections = group.items.map(raw => {
+        const selection = closed(raw, "start end");
+        if (typeof selection.start !== "number" || typeof selection.end !== "number" || !Number.isSafeInteger(selection.start) || !Number.isSafeInteger(selection.end) || selection.start < 0 || selection.end < selection.start) throw new TypeError("Invalid source selection");
+        return {start: selection.start, end: selection.end};
+      });
+      const start = position;
+      position += group.bytes;
+      return excerptSourceWindows(() => sourceInputEvents(start, position), selections);
     });
-    process.stdout.write(JSON.stringify({items: excerptSourceWindows(sourceInputEvents, selections)}));
+    process.stdout.write(JSON.stringify(outcomes));
     return;
   }
   let input = "";
@@ -214,25 +219,28 @@ async function main(): Promise<void> {
         return {...excerptCanonicalProof(excerpt),text_parts:excerptTextParts(excerpt)};
       })}; break;
     }
-    case "excerpt_source_selections": {
-      closed(request,"op items");
-      if (!Array.isArray(request.items)) throw new TypeError("Expected source selection proofs");
-      result={items:request.items.map(value => {
-        const item=closed(value,"body start_offset end_offset unsupported_paths");
-        validateExcerptBody(item.body);
-        if (typeof item.start_offset!=="number" || typeof item.end_offset!=="number" || !Array.isArray(item.unsupported_paths)) throw new TypeError("Invalid source selection coordinates");
-        const paths=item.unsupported_paths.map(path => {if (!Array.isArray(path) || path.some(index => !Number.isSafeInteger(index) || index<0)) throw new TypeError("Invalid unsupported source path"); return path;});
-        return excerptSourceSelection(item.body,item.start_offset,item.end_offset,paths);
-      })}; break;
-    }
-    case "capture_excerpts": {
+    case "capture_source_excerpts": {
       closed(request, "op items");
-      if (!Array.isArray(request.items)) throw new TypeError("Expected source excerpts");
-      result = {items: request.items.map(excerpt => {
-        validateExcerpt(excerpt);
-        try { return captureExcerpt(excerpt); }
-        catch (error) { if (error instanceof ExcerptCaptureError) throw error; throw new Error("Owned source excerpt violates capture invariants", {cause:error}); }
-      })}; break;
+      if (!Array.isArray(request.items)) throw new TypeError("Expected source captures");
+      result = {items: request.items.map(value => {
+        const item = closed(value, "body start_offset end_offset unsupported_paths source_extent");
+        validateExcerptBody(item.body);
+        if (typeof item.start_offset !== "number" || typeof item.end_offset !== "number" || !Array.isArray(item.unsupported_paths)) throw new TypeError("Invalid source selection coordinates");
+        const paths = item.unsupported_paths.map(path => {
+          if (!Array.isArray(path) || path.some(index => !Number.isSafeInteger(index) || index < 0)) throw new TypeError("Invalid unsupported source path");
+          return path;
+        });
+        const mapping = excerptSourceSelection(item.body, item.start_offset, item.end_offset, paths);
+        if (mapping.selection === null) return {...mapping, excerpt: null, error: null};
+        const candidate = {...item.body, selection: mapping.selection, source_extent: item.source_extent, truncated_before: false, truncated_after: false};
+        validateExcerpt(candidate);
+        try { return {...mapping, excerpt: captureExcerpt(candidate), error: null}; }
+        catch (error) {
+          if (error instanceof ExcerptCaptureError) return {...mapping, excerpt: null, error: error.message};
+          throw new Error("Owned source excerpt violates capture invariants", {cause: error});
+        }
+      })};
+      break;
     }
     case "scope_excerpts": {
       closed(request,"op items");

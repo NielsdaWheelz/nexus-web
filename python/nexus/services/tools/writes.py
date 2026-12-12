@@ -43,7 +43,12 @@ from nexus.services import (
 )
 from nexus.services.consumption import lectern
 from nexus.services.feeds import subscriptions
-from nexus.services.quote_capture import Citation, prepare_citation, resolve_quote
+from nexus.services.quote_capture import (
+    Citation,
+    QuoteRequest,
+    prepare_citations,
+    resolve_quote,
+)
 from nexus.services.resource_graph.edges import EdgeCreate, create_edge, delete_edge
 from nexus.services.resource_graph.refs import (
     ResourceRef,
@@ -350,41 +355,37 @@ def page_create(value: PageCreateInput, call: Call) -> PageCreateSuccess:
     return PageCreateSuccess(page_uri=page.uri)
 
 
-def _capture_quote(
+def _prepare_quotes(
     call: Call,
-    quote: Quote,
-    captures: dict[str, dict[str, Any]],
+    quotes: list[Quote],
     *,
     allow_x_capture: bool = True,
-) -> Citation:
+) -> tuple[list[Citation], list[dict[str, Any]]]:
     try:
-        citation, intents = prepare_citation(
+        return prepare_citations(
             call.db,
             call.principal,
-            _ref(quote.media_uri, ("media",)),
-            quote.exact,
-            quote.prefix,
-            quote.suffix,
+            [
+                QuoteRequest(
+                    _ref(quote.media_uri, ("media",)), quote.exact, quote.prefix, quote.suffix
+                )
+                for quote in quotes
+            ],
             allow_x_capture=allow_x_capture,
         )
     except ApiError as error:
         if error.code != ApiErrorCode.E_INVALID_REQUEST:
             raise
         refuse("InvalidInput")
-    for intent in intents:
-        key = intent["anchor_id"] if intent["kind"] == "capture_passage" else intent["source_ref"]
-        captures[key] = intent
-    return citation
 
 
 def card_create(value: CardCreateInput, call: Call) -> CardCreateSuccess:
     db, viewer = call.db, call.principal
     authored.lock_account(db, viewer)
-    captures: dict[str, dict[str, Any]] = {}
-    question, answer_quote = (
-        _capture_quote(call, quote, captures) if quote is not None else None
-        for quote in (value.question_quote, value.answer_quote)
-    )
+    quotes = (value.question_quote, value.answer_quote)
+    citations, captures = _prepare_quotes(call, [quote for quote in quotes if quote is not None])
+    prepared = iter(citations)
+    question, answer_quote = (None if quote is None else next(prepared) for quote in quotes)
     item = uuid5(call.id, "nexus.card.create:card")
     page = _ref(value.page_uri, ("page",)).uri if value.page_uri is not None else None
     card, answer, placement = cards.create(
@@ -398,7 +399,7 @@ def card_create(value: CardCreateInput, call: Call) -> CardCreateSuccess:
         reverse=value.reverse,
         page_uri=page,
         daily=users.calendar_local_date(db, viewer) if page is None else None,
-        citations=list(captures.values()),
+        citations=captures,
     )
     call.created_refs.append(
         {"field": None, "kind": "note_block", "id": str(item), "label": "card"}
@@ -466,20 +467,22 @@ def edge_create(value: EdgeCreateInput, call: Call) -> EdgeCreateSuccess:
     rationale, kind = _text(value.rationale), value.kind or "context"
     db, viewer = call.db, call.principal
     authored.lock_account(db, viewer)
-    captures: dict[str, dict[str, Any]] = {}
+    ends = (value.source, value.target)
+    citations, captures = _prepare_quotes(
+        call, [end.quote for end in ends if isinstance(end, EdgeQuote)], allow_x_capture=False
+    )
+    prepared = iter(citations)
     source, target = (
         _ref(end.uri, ("media", "page", "note_block", "highlight"))
         if isinstance(end, EdgeResource)
-        else assert_resource_ref(
-            _capture_quote(call, end.quote, captures, allow_x_capture=False).ref
-        )
-        for end in (value.source, value.target)
+        else assert_resource_ref(next(prepared).ref)
+        for end in ends
     )
     if captures:
         authored.server_command(
             db,
             viewer,
-            command={"kind": "batch", "intents": list(captures.values())},
+            command={"kind": "batch", "intents": captures},
             resource_refs=[],
             link_ids=[],
         )

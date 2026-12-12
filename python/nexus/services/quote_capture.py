@@ -1,5 +1,6 @@
 """The authorized reader quote and its canonical capture, shared by authored writes."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -20,6 +21,25 @@ from nexus.services.source_excerpt import SourceExcerptRequest, source_excerpts
 
 
 @dataclass(frozen=True, slots=True)
+class QuoteRequest:
+    media: ResourceRef
+    exact: str
+    prefix: str | None
+    suffix: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _LocatedQuote:
+    source_ref: str
+    exact: str
+    prefix: str
+    suffix: str
+    capture: dict[str, Any]
+    source_intent: dict[str, Any]
+    request: SourceExcerptRequest
+
+
+@dataclass(frozen=True, slots=True)
 class ResolvedQuote:
     source_ref: str
     exact: str
@@ -29,15 +49,12 @@ class ResolvedQuote:
     source_intent: dict[str, Any]
 
 
-def resolve_quote(
+def _locate_quote(
     db: Session,
     viewer: UUID,
-    media: ResourceRef,
-    exact: str,
-    prefix: str | None,
-    suffix: str | None,
-) -> ResolvedQuote:
-    """Resolve against a locked, readable publication. Caller holds the authored head."""
+    request: QuoteRequest,
+) -> _LocatedQuote:
+    media = request.media
     library_entries.lock_media_for_reference(db, media.id)
     assert_ref_visible(db, viewer_id=viewer, ref=media)
     reading = db.get(Media, media.id)
@@ -48,9 +65,9 @@ def resolve_quote(
     generation = lock_publication_generation(db, media_id=media.id)
     try:
         exact, prefix, suffix = (
-            normalize(exact).text,
-            normalize(prefix or "").text,
-            normalize(suffix or "").text,
+            normalize(request.exact).text,
+            normalize(request.prefix or "").text,
+            normalize(request.suffix or "").text,
         )
     except UnicodeEncodeError as error:
         raise ApiError(ApiErrorCode.E_INVALID_REQUEST, "Quote contains a lone surrogate") from error
@@ -130,34 +147,77 @@ def resolve_quote(
     context = sources.prepared.context(match.span)
     prefix, suffix = context.prefix, context.suffix
     locator["text_quote_selector"] = {"exact": words, "prefix": prefix, "suffix": suffix}
-    frozen = source_excerpts(
-        db,
-        [
-            SourceExcerptRequest(
-                reading_id=fragment.id if fragment.x_post_capture_id is not None else media.id,
-                fragment_id=fragment.id,
-                start=start,
-                end=end,
-            )
-        ],
-    )[0]
-    return ResolvedQuote(
+    return _LocatedQuote(
         source_ref,
         words,
         prefix,
         suffix,
-        {
-            "quote_exact": words,
-            "publication": publication,
-            "locator": locator,
-            "excerpt": frozen.model_dump(mode="json"),
-        },
+        {"quote_exact": words, "publication": publication, "locator": locator},
         {
             "kind": "capture_source",
             "source_ref": source_ref,
             "capture": {"kind": source_kind, "label": source_label, "publication": publication},
         },
+        SourceExcerptRequest(
+            reading_id=fragment.id if fragment.x_post_capture_id is not None else media.id,
+            fragment_id=fragment.id,
+            start=start,
+            end=end,
+        ),
     )
+
+
+def _resolve_quotes(
+    db: Session,
+    viewer: UUID,
+    requests: Sequence[QuoteRequest],
+    *,
+    allow_x_capture: bool,
+) -> list[ResolvedQuote]:
+    # The publication and authored head stay locked from resolution through commit.
+    located = []
+    refusal = None
+    for request in requests:
+        try:
+            quote = _locate_quote(db, viewer, request)
+            if not allow_x_capture and quote.source_ref.startswith("fragment:"):
+                raise ApiError(
+                    ApiErrorCode.E_QUOTE_NOT_FOUND, "X text cannot be quoted for a link yet"
+                )
+            located.append(quote)
+        except ApiError as error:
+            # A prior source's richer admission can still be its first refusal.
+            refusal = error
+            break
+    excerpts = source_excerpts(db, [quote.request for quote in located])
+    if refusal is not None:
+        raise refusal
+    return [
+        ResolvedQuote(
+            quote.source_ref,
+            quote.exact,
+            quote.prefix,
+            quote.suffix,
+            {**quote.capture, "excerpt": frozen.model_dump(mode="json")},
+            quote.source_intent,
+        )
+        for quote, frozen in zip(located, excerpts, strict=True)
+    ]
+
+
+def resolve_quote(
+    db: Session,
+    viewer: UUID,
+    media: ResourceRef,
+    exact: str,
+    prefix: str | None,
+    suffix: str | None,
+) -> ResolvedQuote:
+    """Resolve and freeze against a locked, readable publication."""
+    [quote] = _resolve_quotes(
+        db, viewer, [QuoteRequest(media, exact, prefix, suffix)], allow_x_capture=True
+    )
+    return quote
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,28 +236,35 @@ def prepare_citation(
     *,
     allow_x_capture: bool = True,
 ) -> tuple[Citation, list[dict]]:
+    [citation], intents = prepare_citations(
+        db, viewer, [QuoteRequest(media, exact, prefix, suffix)], allow_x_capture=allow_x_capture
+    )
+    return citation, intents
+
+
+def prepare_citations(
+    db: Session,
+    viewer: UUID,
+    requests: Sequence[QuoteRequest],
+    *,
+    allow_x_capture: bool = True,
+) -> tuple[list[Citation], list[dict[str, Any]]]:
+    """Prepare canonical citation refs and the new authored intents under the caller's lock."""
     from nexus.services.authored import passage_ref
 
-    quote = resolve_quote(db, viewer, media, exact, prefix, suffix)
-    if not allow_x_capture and quote.source_ref.startswith("fragment:"):
-        raise ApiError(ApiErrorCode.E_QUOTE_NOT_FOUND, "X text cannot be quoted for a link yet")
-    ref, binding, absent = passage_ref(
-        db,
-        viewer,
-        quote.source_ref,
-        quote.exact,
-        quote.prefix,
-        quote.suffix,
-    )
-    citation = Citation(ref, quote.exact)
-    if not absent:
-        return citation, []
-    return citation, [
-        quote.source_intent,
-        {
-            "kind": "capture_passage",
-            "source_ref": quote.source_ref,
-            **binding,
-            "capture": quote.capture,
-        },
-    ]
+    citations = []
+    intents: dict[str, dict[str, Any]] = {}
+    for quote in _resolve_quotes(db, viewer, requests, allow_x_capture=allow_x_capture):
+        ref, binding, absent = passage_ref(
+            db, viewer, quote.source_ref, quote.exact, quote.prefix, quote.suffix
+        )
+        citations.append(Citation(ref, quote.exact))
+        if absent:
+            intents[quote.source_ref] = quote.source_intent
+            intents[binding["anchor_id"]] = {
+                "kind": "capture_passage",
+                "source_ref": quote.source_ref,
+                **binding,
+                "capture": quote.capture,
+            }
+    return citations, list(intents.values())
