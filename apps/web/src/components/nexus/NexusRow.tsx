@@ -170,7 +170,7 @@ export function useNexusMenu(controller: NexusController, rows: readonly NexusRo
       ? actionOwner.library : null;
     const thing: Thing = summary ? { kind: "Media", summary, href: `/media/${summary.media_id}`, playbackSource: null, knownDescriptor: null }
       : library ? { kind: "Library", library }
-      : item && actionOwner?.kind === "Message" ? { kind: "Message", ref: item.action_ref, turn: actionOwner } : authored.thing();
+      : item && actionOwner?.kind === "Message" ? { kind: "Message", ref: item.action_ref, turn: actionOwner, retry: "Navigate" } : authored.thing();
 
     const stillShown = () => {
       const { controller: current, rows } = live.current;

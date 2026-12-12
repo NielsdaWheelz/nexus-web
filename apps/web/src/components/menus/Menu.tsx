@@ -49,8 +49,12 @@ function MenuRow({ row, index, description, surface }: {
 }) {
   const blocked = row.kind === "Blocked";
   const link = beside(row);
+  const checked = row.kind === "Act" && row.choice.kind === "Here" ? row.choice.checked : undefined;
+  const toggle = checked === undefined ? undefined : surface.role === "menuitem"
+    ? { role: "menuitemcheckbox" as const, "aria-checked": checked }
+    : { "aria-pressed": checked };
   const props = {
-    ...surface, className: styles.row, "aria-label": row.word, "aria-disabled": blocked,
+    ...surface, ...toggle, className: styles.row, "aria-label": row.word, "aria-disabled": blocked,
     "aria-describedby": description, "aria-haspopup": "verb" in row ? verbDefinition(row.verb).popup : undefined,
     "aria-current": "current" in row ? row.current : undefined, "aria-keyshortcuts": link ? "Shift+Enter" : undefined,
     "data-menu-row": index, "data-menu-kind": row.kind,

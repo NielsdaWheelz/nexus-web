@@ -19,6 +19,8 @@ import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import { remarkCitations } from "@/lib/chat/markdownCitations";
+import { remarkVerbatim, verbatimRuns } from "@/lib/chat/verbatim";
+import { liveText } from "@/lib/chat/turnFace";
 import { markdownReadingText, rehypeMessagePassages, remarkMessagePassages, type CitationPassages, type CitedPassage, type MarkdownPassage } from "@/lib/chat/markdownPassages";
 import type { Schema } from "@/lib/api/wire";
 import { ClipboardWriteUnavailableError } from "@/lib/ui/copyText";
@@ -44,12 +46,14 @@ type MdNode = {
   children?: MdNode[];
 };
 
-const CitationContext = createContext<{
-  byIndex: Map<string, Schema<"ChatCitationOut">>;
+type CitationView = {
+  live: boolean;
+  byIndex: ReadonlyMap<string, Schema<"ChatCitationOut">>;
   preview: boolean;
   passages: CitationPassages;
   revalidate: () => void;
-} | null>(null);
+};
+const CitationContext = createContext<CitationView | null>(null);
 
 function subscribePreviewInput(changed: () => void) {
   const query = matchMedia("(hover: hover) and (pointer: fine)");
@@ -90,12 +94,17 @@ function Link({
 }: ComponentProps<"a"> & ExtraProps) {
   const citations = useContext(CitationContext);
   const ordinal = node?.properties["data-nexus-citation"];
-  if (citations && typeof ordinal === "string") {
+  if (typeof ordinal === "string") {
+    const adjacent = node?.properties["data-citation-adjacent"] === true;
+    if (citations?.live)
+      return <sup className={cx(numeral.citation, styles.citation, styles.provisional)} aria-hidden="true"
+        data-pane-find-exclude="true" data-citation-adjacent={adjacent || undefined} />;
+    if (!citations) return <>{children}</>;
     const citation = citations.byIndex.get(ordinal);
     const marker = node?.properties["data-citation-marker-start"];
     const passages = citations.passages.get(ordinal);
     if (!citation || typeof marker !== "number" || !passages) return <>{children}</>;
-    return <Citation citation={citation} adjacent={node?.properties["data-citation-adjacent"] === true} preview={citations.preview}
+    return <Citation citation={citation} adjacent={adjacent} preview={citations.preview}
       marker={marker} passages={passages} revalidate={citations.revalidate} />;
   }
   if (!href) return <>{children}</>;
@@ -212,74 +221,100 @@ const components: Components = {
   a: Link,
 };
 
-function rehypeCitationAdjacency(citations: ReadonlyMap<string, Schema<"ChatCitationOut">>) {
+function rehypeCitationAdjacency({ byIndex, live, passages }: CitationView) {
   return (tree: Root) => {
-    const visit = (node: Root | Element) => {
-      let previous = false;
-      for (const child of node.children) {
-        const ordinal = child.type === "element" ? child.properties["data-nexus-citation"] : null;
-        const citation = typeof ordinal === "string" && citations.has(ordinal);
-        if (child.type === "element") {
-          if (citation && previous) child.properties["data-citation-adjacent"] = true;
-          visit(child);
-        }
-        previous = citation;
-      }
+    const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    const marker = (child: Element): boolean => {
+      const ordinal = child.properties["data-nexus-citation"];
+      return typeof ordinal === "string" && (live || byIndex.has(ordinal) && passages.has(ordinal));
     };
-    visit(tree);
-  };
-}
+    const transparent = (node: Element) => node.tagName === "em" || node.tagName === "strong" || node.tagName === "del"
+      || node.tagName === "span" && Object.hasOwn(node.properties, "data-verbatim");
+    type Piece = { node: Element["children"][number]; mark?: Element };
 
-function rehypeCaret({ live }: { live: boolean }) {
-  return (tree: Root) => {
-    const caret: Element = { type: "element", tagName: "span", properties: {
-      className: [styles.caret], "aria-hidden": "true", "data-pane-find-exclude": "true",
-    }, children: [] };
-    const visitEnd = (node: Root | Element, code: boolean): boolean => {
-      for (let index = node.children.length - 1; index >= 0; index--) {
-        const child = node.children[index];
-        if (child.type === "element" && child.tagName === "img") {
-          if (live) node.children.splice(index + 1, 0, caret);
-          return true;
-        }
-        if (child.type === "element" && child.tagName === "hr") {
-          child.properties["data-message-terminal-rule"] = true;
-          if (live) {
-            caret.properties.className = [styles.caret, styles.caretBlock];
-            node.children.splice(index + 1, 0, caret);
+    // Expose markers in inline reading order. Only their transparent formatting
+    // ancestors split; the marker itself and opaque links and code stay intact.
+    const expose = (children: Element["children"]): Piece[] => {
+      const pieces: Piece[] = [];
+      for (const node of children) {
+        if (node.type === "element") {
+          if (marker(node)) { pieces.push({ node, mark: node }); continue; }
+          if (transparent(node)) {
+            const inner = expose(node.children);
+            if (inner.some(piece => piece.mark)) {
+              let run: Element | null = null;
+              for (const piece of inner) {
+                if (piece.mark) {
+                  pieces.push({ node: { ...node, children: [piece.node] }, mark: piece.mark });
+                  run = null;
+                } else {
+                  if (run === null) {
+                    run = { ...node, children: [] };
+                    pieces.push({ node: run });
+                  }
+                  run.children.push(piece.node);
+                }
+              }
+              continue;
+            }
+          } else {
+            visit(node);
           }
+        }
+        pieces.push({ node });
+      }
+      return pieces;
+    };
+
+    // Move only the final grapheme and surrounding space into the unbreakable
+    // cluster. Leave the original printable characters and formatting intact.
+    const keepEnd = (children: Element["children"], into: Element["children"]): boolean => {
+      for (let index = children.length - 1; index >= 0; index--) {
+        const child = children[index];
+        if (child.type === "text") {
+          const last = child.value.trimEnd().length;
+          const start = last === 0 ? 0 : graphemes.segment(child.value).containing(last - 1)!.index;
+          into.unshift({ ...child, value: child.value.slice(start) });
+          child.value = child.value.slice(0, start);
+          if (last > 0) return true;
+        } else if (child.type === "element" && transparent(child)) {
+          const suffix: Element["children"] = [];
+          const done = keepEnd(child.children, suffix);
+          if (suffix.length) into.unshift({ ...child, children: suffix });
+          if (done) return true;
+        } else {
           return true;
         }
-        if (child.type === "element" && visitEnd(child, code || child.tagName === "pre")) return true;
-        // ReactMarkdown escapes raw nodes to text after rehype; they are reading text here too.
-        if (child.type !== "text" && child.type !== "raw") continue;
-        if (!child.value || !code && !child.value.trim()) continue;
-        if (!live) return true;
-        // Markdown adds one terminal code newline; the caret belongs to its last content line.
-        if (code && child.value.endsWith("\n")) {
-          child.value = child.value.slice(0, -1);
-          node.children.splice(index + 1, 0, caret, { type: "text", value: "\n" });
-        } else node.children.splice(index + 1, 0, caret);
-        return true;
-      }
-      if (node.type === "element" && (code && node.tagName === "code" || ["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "td", "th", "blockquote"].includes(node.tagName))) {
-        if (live) {
-          caret.properties.className = [styles.caret, styles.caretBlock];
-          node.children.push(caret);
-        }
-        return true;
       }
       return false;
     };
-    if (!visitEnd(tree, false) && live) tree.children.push({ type: "element", tagName: "p", properties: {}, children: [caret] });
+
+    const visit = (node: Element) => {
+      if (node.tagName === "a" || node.tagName === "code") return;
+      const pieces = expose(node.children);
+      if (!pieces.some(piece => piece.mark)) return;
+      const children: Element["children"] = [];
+      let group: Element | null = null;
+      for (const piece of pieces) {
+        if (!piece.mark) {
+          children.push(piece.node);
+          group = null;
+        } else if (group) {
+          piece.mark.properties["data-citation-adjacent"] = true;
+          group.children.push(piece.node);
+        } else {
+          group = { type: "element", tagName: "span", properties: { className: [styles.citationGroup] }, children: [piece.node] };
+          keepEnd(children, group.children);
+          children.push(group);
+        }
+      }
+      node.children = children;
+    };
+    for (const child of tree.children) if (child.type === "element") visit(child);
   };
 }
 
-/**
- * Assistant markdown: gfm, highlighted code with a language label and copy,
- * tables that scroll, settled citation numerals and a trailing live caret.
- * Source passage mapping shares the parser; saved previews stay literal.
- */
+/** Answer markdown, including citations outside the reader's text cursor. */
 export const MarkdownMessage = memo(function MarkdownMessage({
   content,
   citations,
@@ -300,27 +335,36 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   const active = usePaneIsActive();
   const fine = useSyncExternalStore(subscribePreviewInput, () => matchMedia("(hover: hover) and (pointer: fine)").matches, () => false);
   const byIndex = useMemo(() => new Map(citations.map(citation => [String(citation.ordinal), citation])), [citations]);
-  const cited = useMemo(
-    () =>
-      !live && citations.length
-        ? {
-            byIndex,
-            preview: citationPreview && active && fine,
-            passages: citationPassages,
-            revalidate,
-          }
-        : null,
-    [live, citations.length, byIndex, citationPreview, citationPassages, active, fine, revalidate],
-  );
+  const verbatim = useMemo(() => {
+    const quotes = new Map<string, string>();
+    if (!live && content) {
+      for (const { ordinal, target } of citations) {
+        if (target.kind === "resource" && target.reference.quote?.exact)
+          quotes.set(String(ordinal), target.reference.quote.exact);
+      }
+    }
+    const matches = new Map<string, ReturnType<typeof verbatimRuns>>();
+    return () => remarkVerbatim(quotes, (text, passages) => {
+      const key = JSON.stringify([text, passages]);
+      const found = matches.get(key);
+      if (found) return found;
+      const ranges = verbatimRuns(text, passages);
+      matches.set(key, ranges);
+      return ranges;
+    });
+  }, [citations, content, live]);
+  const cited = useMemo(() => ({
+    live, byIndex, passages: citationPassages, preview: !live && citationPreview && active && fine, revalidate,
+  }), [live, byIndex, citationPreview, citationPassages, active, fine, revalidate]);
   return (
     <div className={styles.prose}>
       <CitationContext value={cited}>
         <ReactMarkdown
-          remarkPlugins={cited ? [remarkGfm, remarkCitations, [remarkMessagePassages, passage]] : [remarkGfm, [remarkMessagePassages, passage]]}
-          rehypePlugins={[rehypeHighlight, rehypeMessagePassages, [rehypeCitationAdjacency, byIndex], [rehypeCaret, { live }]]}
+          remarkPlugins={[remarkGfm, remarkCitations, [remarkMessagePassages, passage], verbatim]}
+          rehypePlugins={[rehypeHighlight, rehypeMessagePassages, [rehypeCitationAdjacency, cited]]}
           components={components}
         >
-          {content}
+          {live ? liveText(content) : content}
         </ReactMarkdown>
       </CitationContext>
     </div>

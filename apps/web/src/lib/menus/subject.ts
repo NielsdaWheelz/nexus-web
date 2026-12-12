@@ -27,6 +27,7 @@ export type MessageThing = Readonly<{
   kind: "Message";
   ref: string;
   turn: Pick<Schema<"SearchMessageActionOwnerOut">, "run_id" | "user_message_id" | "can_retry" | "can_delete">;
+  retry: "Navigate" | (HereControl & { readonly verb: "RetryTurnHere" }) | null;
 }>;
 
 type FeedIdentity = Readonly<{ id: string; kind: Schema<"FeedIndexItemOut">["kind"]; title: string }>;
@@ -80,7 +81,7 @@ export type MenuOrigin = Readonly<{
   menuRect: DOMRectReadOnly | null;
   word: string;
 }>;
-export type HereChoice = Readonly<{ kind: "Here"; run: (origin: MenuOrigin) => void | Promise<void> }>;
+export type HereChoice = Readonly<{ kind: "Here"; run: (origin: MenuOrigin) => void | Promise<void>; checked?: boolean }>;
 
 type HereAddress = Readonly<{
   verb: VerbId;
@@ -90,7 +91,7 @@ type HereAddress = Readonly<{
 }>;
 
 export type HereControl = HereAddress & (
-  | { readonly kind: "Available"; readonly run: HereChoice["run"] }
+  | { readonly kind: "Available"; readonly run: HereChoice["run"]; readonly checked?: boolean }
   | { readonly kind: "Destination";
       readonly verb: "Open" | "BrowsePodcasts" | "BrowseFeeds" | "NoteHome" | "ReviewPosition" | "ReadingRecord" | "Imports" | "Downloads" | "Settings";
       readonly target: OpenTarget;

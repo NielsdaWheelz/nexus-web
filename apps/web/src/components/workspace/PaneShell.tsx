@@ -586,7 +586,7 @@ function PaneView({
             data-pane-content="true"
             data-pane-refresh-eligible={pull || undefined}
           >
-            <div ref={contentRef} className={styles.routeContent}>
+            <div ref={contentRef} className={styles.routeContent} data-find={findVisible || undefined}>
               {route.locator !== null && route.id !== "media" && route.id !== "note" && route.id !== "highlight" ? <WholeSourceArrival resourceRef={body?.resourceRef ?? null} paneRef={paneRef} /> : null}
               {children}
             </div>
@@ -603,7 +603,7 @@ function PaneView({
         </div> : null}
       </div>
       <Companion
-        resourceTitle={header.title}
+        resourceTitle={route.id === "librarian" ? label : header.title}
         paneId={paneId}
         presentation={presentation}
         isVisible={isPresented}

@@ -17,21 +17,27 @@ function acceptTurn(previous: Turn | null | undefined, turn: Turn): Turn {
 
 export function useTranscriptBodies(timeline: Timeline | null, adopted: readonly Turn[], demand: readonly string[], refresh: () => void) {
   const seeds = useMemo(() => new Map((timeline?.items ?? []).map(turn => [turn.run_id, turn])), [timeline]);
-  const accepted = useMemo(() => new Map(adopted.map(turn => [turn.run_id, turn])), [adopted]);
+  const accepted = useMemo(() => new Map(adopted.map(turn => [turn.run_id, { observation: null, turn }])), [adopted]);
   const active = useMemo(() => new Set(timeline?.order.map(key => key.run_id)), [timeline]);
   const wanted = JSON.stringify(demand);
-  const [state, setState] = useState<{ timeline: Timeline | null; wanted: string; ids: ReadonlySet<string>; rows: ReadonlyMap<string, Body> }>(() =>
-    ({ timeline, wanted, ids: new Set(demand), rows: new Map() }));
-  if (timeline !== state.timeline || wanted !== state.wanted) {
+  const ids = useMemo(() => {
+    const requested: string[] = JSON.parse(wanted);
+    return new Set([...requested, ...accepted.keys()]);
+  }, [wanted, accepted]);
+  const reconcile = (cached: ReadonlyMap<string, Body>) => {
     const rows = new Map<string, Body>();
-    for (const id of demand) {
-      const previous = state.rows.get(id);
+    for (const id of ids) {
+      const observed = cached.get(id);
+      const receipt = accepted.get(id);
+      const previous = observed?.turn && receipt ? { ...observed, turn: acceptTurn(receipt.turn, observed.turn) } : observed ?? receipt;
       const seed = seeds.get(id);
       if (seed) rows.set(id, { observation: timeline, turn: acceptTurn(previous?.turn, seed) });
-      else if (previous && active.has(id)) rows.set(id, previous);
+      else if (previous && (active.has(id) || accepted.has(id))) rows.set(id, previous);
     }
-    setState({ timeline, wanted, ids: new Set(demand), rows });
-  }
+    return { timeline, wanted, ids, rows };
+  };
+  const [state, setState] = useState(() => reconcile(new Map()));
+  if (timeline !== state.timeline || ids !== state.ids) setState(reconcile(state.rows));
   const [failed, setFailed] = useState<FailedRead | null>(null);
   const [defect, setDefect] = useState<{ error: unknown } | null>(null);
   const missing = demand.filter(id => active.has(id) && !seeds.has(id)
@@ -94,8 +100,9 @@ export function useTranscriptBodies(timeline: Timeline | null, adopted: readonly
     });
   }, []);
   const get = useCallback((id: string) => {
-    if (!active.has(id)) return accepted.get(id) ?? null;
-    return state.rows.get(id)?.turn ?? (state.rows.has(id) ? null : seeds.get(id) ?? null);
+    if (!active.has(id) && !accepted.has(id)) return null;
+    const observed = state.rows.get(id);
+    return observed ? observed.turn : seeds.get(id) ?? null;
   }, [active, accepted, state.rows, seeds]);
   if (defect) throw defect.error;
   return {

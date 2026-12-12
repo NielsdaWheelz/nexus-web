@@ -8,8 +8,10 @@ import Button from "@/components/ui/Button";
 import { useAuthenticatedAccount } from "@/lib/account/authenticatedAccount";
 import type { ServerValue } from "@/lib/api/serverState";
 import { codepointLength, codepointToUtf16 } from "@nexus/authored/codepoints";
+import { imprintOf, retryLabel } from "@/lib/chat/turnFace";
 import type { Timeline, Turn, TurnKey } from "@/lib/chat/wire";
 import { useChatDraft } from "@/lib/chat/drafts";
+import { paneVisibleBand } from "@/lib/panes/paneScroll";
 import { requirePaneRuntime, usePaneIsPresented, usePaneRuntime, usePaneRouter } from "@/lib/panes/paneRuntime";
 import { useSourceArrival, useArrivalFailure } from "@/lib/reader/sourceArrival";
 import { useHydratedBrowserTimeZone } from "@/lib/time/browserTimeZone";
@@ -27,6 +29,22 @@ const EMPTY_ORDER: readonly TurnKey[] = [];
 
 const READING_POSITION = definePaneVisitDataKey<{ queryKey: string; position: ChatReadingPosition | null }>("Librarian.ReadingPosition");
 
+export function useLibrarianFormats() {
+  const timeZone = useHydratedBrowserTimeZone();
+  return useMemo(() => {
+    if (timeZone === null) return null;
+    const daily = { timeZone, weekday: "long", day: "numeric", month: "long" } as const;
+    const short = new Intl.DateTimeFormat("en-GB", daily);
+    const dated = new Intl.DateTimeFormat("en-GB", { ...daily, year: "numeric" });
+    const year = new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric" });
+    return {
+      day: (date: Date) => (year.format(date) === year.format(new Date()) ? short : dated).format(date).toLowerCase(),
+      full: new Intl.DateTimeFormat("en-GB", { timeZone, dateStyle: "full", timeStyle: "long" }).format,
+      time: new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format,
+    };
+  }, [timeZone]);
+}
+
 export type LibrarianReveal = Readonly<{ runId: string | null; focusTranscript: boolean }>;
 
 /** React portals retain ancestry; only this scrollport's DOM can affect its reading place. */
@@ -35,24 +53,28 @@ function containsTarget(event: SyntheticEvent<HTMLElement>): boolean {
 }
 
 /** The timeline's mounted scroll owner; search mounts a separate result surface. */
-export default function LibrarianTranscript({ history, adopted, messageId, queryKey, retryBlocked, onRetry, scrollport, actionSlot, reveal, retireReveal }: {
+export default function LibrarianTranscript({ history, adopted, messageId, queryKey, retryBlocked, onRetry, scrollport, actionSlot, reveal, retireReveal,
+  admissionRunId, onAdmissionPresented, onHead }: {
   queryKey: string;
   messageId: string | null;
   history: ServerValue<Timeline>;
   adopted: readonly Turn[];
   retryBlocked: string | null;
-  onRetry(runId: string): void;
+  onRetry(runId: string, question: string): void;
   scrollport: HTMLDivElement;
   actionSlot: HTMLDivElement | null;
   reveal: LibrarianReveal | null;
   retireReveal(request: LibrarianReveal): void;
+  admissionRunId: string | null;
+  onAdmissionPresented(runId: string): void;
+  onHead(title: string | null): void;
 }) {
   const { accountId } = useAuthenticatedAccount();
   const runtime = requirePaneRuntime(usePaneRuntime(), "librarian transcript");
   const visible = usePaneIsPresented();
   const scope = `${accountId}:${runtime.visitId}:${queryKey}`;
   const router = usePaneRouter();
-  const timeZone = useHydratedBrowserTimeZone();
+  const formats = useLibrarianFormats();
   const { clearReveal, pendingReveal, entry: draftOwner } = useChatDraft(runtime.paneId);
   const region = useRef<HTMLDivElement>(null);
   const latestAction = useCallback((node: HTMLDivElement | null) => {
@@ -129,6 +151,50 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
       saveReadingPosition({ queryKey, position: scrollHandle.current?.captureReadingPosition() ?? null });
     }, view);
   scrollHandle.current = scroll.handle;
+  const { subscribeGeometry } = scroll.handle;
+  useLayoutEffect(() => {
+    if (!visible || !presented || admissionRunId === null) return;
+    const measure = () => {
+      const row = transcript.current?.querySelector(`[data-chat-run="${CSS.escape(admissionRunId)}"]`);
+      const question = row?.querySelector('[data-role="user"] [data-message-content]');
+      if (!row || !question || getComputedStyle(question).visibility !== "visible") return;
+      const bounds = question.getBoundingClientRect();
+      const slot = row.getBoundingClientRect();
+      const band = paneVisibleBand(scrollport);
+      if (bounds.width === 0 || Math.min(bounds.bottom, slot.bottom, band.bottom) <= Math.max(bounds.top, slot.top, band.top)) return;
+      unsubscribe();
+      onAdmissionPresented(admissionRunId);
+    };
+    const unsubscribe = subscribeGeometry(measure);
+    measure();
+    return unsubscribe;
+  }, [admissionRunId, onAdmissionPresented, presented, scrollport, subscribeGeometry, visible]);
+  useLayoutEffect(() => {
+    if (!visible || !presented) return;
+    let named: string | undefined;
+    const measure = () => {
+      const band = paneVisibleBand(scrollport);
+      const slot = band.bottom > band.top
+        ? Array.from(transcript.current?.querySelectorAll<HTMLElement>("[data-chat-run]") ?? []).find(row => {
+          const rect = row.getBoundingClientRect();
+          return rect.top < band.top && rect.bottom > band.top;
+        })
+        : undefined;
+      const question = slot?.querySelector('[data-role="user"] [data-message-content]');
+      const answer = slot?.querySelector('[data-role="assistant"] [data-message-content]')?.getBoundingClientRect();
+      const run = question && question.getBoundingClientRect().bottom <= band.top
+        && answer && answer.top <= band.top && answer.bottom > band.top ? slot?.dataset.chatRun : undefined;
+      if (run === named) return;
+      named = run;
+      onHead(run === undefined ? null : question?.textContent?.split(/\r?\n/, 1)[0].trim() || null);
+    };
+    measure();
+    const unsubscribe = subscribeGeometry(measure);
+    return () => {
+      unsubscribe();
+      if (named !== undefined) onHead(null);
+    };
+  }, [onHead, presented, scrollport, subscribeGeometry, visible]);
   const references = useLibrarianReferences({ scope, queryKey, turns, ready: history.status === "ready", port: scrollport, transcript, scroll: scroll.handle });
   const restoreReady = restoreId === null || bodies.get(restoreId) !== null || !order.some(key => key.run_id === restoreId)
     || bodies.unavailable(restoreId) || bodies.error(restoreId) !== null;
@@ -136,7 +202,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   useLayoutEffect(() => {
     const position = pendingPosition.current;
     if (!position || history.status !== "ready" || view.motion !== "still" || scroll.placementBlocked) return;
-    if (restoreReady && timeZone !== null) {
+    if (restoreReady && formats !== null) {
       if (!scroll.handle.restoreReadingPosition(position)) return;
       pendingPosition.current = null;
       setRestored(true);
@@ -144,13 +210,13 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
       // Land on the saved offset while the body containing the saved text line hydrates.
       approach.current = scroll.handle.restoreReadingPosition({ ...position, point: null });
     }
-  }, [history.status, restoreReady, timeZone, view.motion, scroll.handle, scroll.placementBlocked]);
+  }, [history.status, restoreReady, formats, view.motion, scroll.handle, scroll.placementBlocked]);
   const { toLatest } = scroll;
   const requestedTurn = revealId === null ? last : view.shown.find(key => key.run_id === revealId);
   const requestedBody = requestedTurn ? getBody(requestedTurn.run_id) : null;
   useLayoutEffect(() => {
     if ((!requested && (!observedIntent || draftOwner.getSnapshot().pendingReveal !== observedIntent))
-      || history.status !== "ready" || view.motion !== "still" || scroll.placementBlocked || timeZone === null
+      || history.status !== "ready" || view.motion !== "still" || scroll.placementBlocked || formats === null
       || ((requestedTurn !== undefined || revealId !== null) && requestedBody === null)
       || !toLatest(requestedTurn?.user_message_id ?? null)) return;
     if (requested?.focusTranscript && (document.activeElement === document.body || actionSlot?.contains(document.activeElement)))
@@ -158,7 +224,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
     if (reveal) retireReveal(reveal);
     if (observedIntent && observedIntent.runId === revealId) clearReveal(observedIntent.visitId, observedIntent.runId);
     setRequestedLatest(null);
-  }, [requested, observedIntent, draftOwner, history.status, view.motion, scroll.placementBlocked, scroll.spacer, timeZone, requestedTurn,
+  }, [requested, observedIntent, draftOwner, history.status, view.motion, scroll.placementBlocked, scroll.spacer, formats, requestedTurn,
     requestedBody, revealId, toLatest, actionSlot, reveal, retireReveal, clearReveal]);
   const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
@@ -189,7 +255,7 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
     scroll.handle.revealControl(target);
     setKeyboard(null);
   }, [hasKeyboardBody, keyboard, order, scroll.handle]);
-  const arrival = useSourceArrival({ ready: visible && !scroll.placementBlocked && history.status === "ready" && restoreReady && timeZone !== null, sourceIdentity: accountId, apply: async (target, context) => {
+  const arrival = useSourceArrival({ ready: visible && !scroll.placementBlocked && history.status === "ready" && restoreReady && formats !== null, sourceIdentity: accountId, apply: async (target, context) => {
     if (target.kind === "message_citation") {
       return references.revealEdge(target.message_id, target.edge_id, context) ? "Applied" : "Unavailable";
     }
@@ -214,12 +280,6 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   } });
   arrivalRef.current = arrival;
   useArrivalFailure(arrival.failure);
-  const formats = useMemo(() => timeZone === null ? null : {
-    day: new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short" }),
-    year: new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric" }),
-    full: new Intl.DateTimeFormat("en-GB", { timeZone, dateStyle: "full", timeStyle: "long" }),
-    time: new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
-  }, [timeZone]);
   const firstFailure = view.demand.find(id => bodies.error(id) !== null || bodies.unavailable(id));
   const placementTarget = readingPosition === null ? entry : null;
   const awaitingPlacement = history.status === "ready" && !presented;
@@ -227,9 +287,9 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
   useLayoutEffect(() => {
     if (!awaitingPlacement) return;
     if (order.length === 0) { setPresented(true); return; }
-    if (!restored || arrival.pending || timeZone === null) return;
+    if (!restored || arrival.pending || formats === null) return;
     return afterInitialPlacement(placementTarget, () => setPresented(true));
-  }, [awaitingPlacement, order.length, restored, arrival.pending, timeZone, placementTarget, afterInitialPlacement]);
+  }, [awaitingPlacement, order.length, restored, arrival.pending, formats, placementTarget, afterInitialPlacement]);
   const waiting = history.status === "loading" || awaitingPlacement && order.length > 0;
   return <div ref={region} role="region" tabIndex={-1} aria-label="librarian conversation"
     onFocusCapture={event => { if (containsTarget(event)) references.interactions.onFocusCapture(event); }}
@@ -247,12 +307,14 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
         const turn = bodies.get(key.run_id);
         const measured = turn !== null && formats !== null;
         const date = new Date(key.created_at);
-        const previous = rank === 0 ? null : new Date(view.shown[rank - 1].created_at);
+        const before = view.shown[rank - 1];
+        const after = view.shown[rank + 1];
+        const previous = before ? bodies.get(before.run_id) : null;
+        const next = after ? bodies.get(after.run_id) : null;
         const error = key.run_id === firstFailure ? bodies.error(key.run_id) : null;
-        const label = formats?.day.format(date).toLowerCase() ?? "";
-        const year = formats?.year.format(date);
-        const newYear = previous === null || formats?.year.format(previous) !== year;
-        const newDay = newYear || (formats !== null && previous !== null && label !== formats.day.format(previous).toLowerCase());
+        const label = formats?.day(date) ?? "";
+        const newDay = !before || formats?.day(new Date(before.created_at)) !== label;
+        const imprint = turn ? imprintOf(turn) : "";
         return <div key={key.run_id} style={{ marginBlockStart: gap }}>
           <div ref={view.observe} className={styles.turnSlot} data-chat-run={key.run_id}
             data-after-first={rank !== 0 || undefined} data-chat-measured={measured || undefined}
@@ -260,10 +322,12 @@ export default function LibrarianTranscript({ history, adopted, messageId, query
             style={measured && view.motion === "still" ? undefined : { height, overflow: "clip" }}>
             {turn && formats
               ? <ChatTurn turn={turn} passage={passage}
-                  day={newDay ? { label: newYear ? `${label} ${year}` : label, full: formats.full.format(date) } : null}
-                  time={formats.time.format(date)} refresh={history.revalidate} revalidateMenu={revalidateMenu}
+                  day={newDay ? { label, full: formats.full(date) } : null}
+                  imprint={newDay || (previous !== null && imprintOf(previous) !== imprint) ? imprint : ""}
+                  retry={retryLabel(turn, view.shown, formats)} retried={next?.retry_of_run_id === turn.run_id}
+                  time={formats.time(date)} refresh={history.revalidate} revalidateMenu={revalidateMenu}
                   onInspect={scroll.handle.inspectDisclosure}
-                  onRetry={() => onRetry(turn.run_id)} retryBlocked={retryBlocked} inlineAttachments={references.inlineAttachments}
+                  onRetry={() => onRetry(turn.run_id, turn.user_message.content)} retryBlocked={retryBlocked} inlineAttachments={references.inlineAttachments}
                   citationPassages={references.passagesByMessage.get(turn.assistant_message.id) ?? EMPTY_CITATION_PASSAGES}
                   onReadTurn={bodies.adopt} onRevealReferences={references.reveal} />
               : error ? <Failed error={error} noun="messages" retry={{ run: bodies.retry, busy: false }} />

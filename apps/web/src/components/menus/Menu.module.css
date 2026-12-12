@@ -74,12 +74,12 @@
 
 .row:any-link { color: var(--ink); transition: none; }
 .row:focus-visible { outline: none; }
-.row[aria-current="location"] .word { font-weight: 650; }
+.row:is([aria-current="location"], [aria-checked="true"], [aria-pressed="true"]) .word { font-weight: 650; }
 @media (any-pointer: coarse) {
   .panel .row { min-block-size: var(--size-xl); }
 }
 .sheet .row,
-.turnedSheet .row { min-block-size: 48px; }
+.turnedSheet .row { min-block-size: 48px; touch-action: manipulation; }
 
 .word,
 .title,

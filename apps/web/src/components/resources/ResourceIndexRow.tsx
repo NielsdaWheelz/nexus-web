@@ -109,7 +109,7 @@ export default function ResourceIndexRow({
       cover: remoteArtwork(summary?.show?.image_url ?? (body.kind === "named" ? body.image_url : null)) },
     thing: ownerMedia ? { kind: "Media", summary: ownerMedia, href: `/media/${ownerMedia.media_id}`,
       playbackSource: null, knownDescriptor: null }
-      : library ? { kind: "Library", library } : message ? { kind: "Message", ref: item.action_ref, turn: message } : feed ?? { kind: "Ref" },
+      : library ? { kind: "Library", library } : message ? { kind: "Message", ref: item.action_ref, turn: message, retry: "Navigate" } : feed ?? { kind: "Ref" },
     open: pane && href ? { originPaneId: pane.paneId, target: { href, labelHint: item.label } } : null,
     link: itemLinkSource(item), here: [],
     revalidate: seededOwner ? retainedOwner.retry

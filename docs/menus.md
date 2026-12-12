@@ -176,7 +176,7 @@ this is the whole catalog: each kind's verbs in slot order, with the fact that s
 
 a failed authored commit blocks the authored writes: `saving failed.` (`useAuthoredActions.ts:94`).
 
-**message.** record: the turn's `ChatRunResponse`. verbs: retry (`can_retry`; navigates to the librarian at the message); danger: delete turn… (`can_delete`).
+**message.** record: the turn's `ChatRunResponse`. from search and nexus, `retry answer` (`can_retry`) navigates to the message. the transcript owns its local `retry` for the captured turn. danger: delete turn… (`can_delete`).
 
 **upload** (a tab-local intake line). record: `IntakeLine` (`lib/imports/intake.tsx:103`).
 - use: retry upload, after a failed upload.
@@ -196,7 +196,7 @@ a failed authored commit blocks the authored writes: `saving failed.` (`useAutho
 | --- | --- |
 | outline row | open (a checked sign, whose click opens nothing) · answer to the note above · select item · collapse · expand · remove from this page / unlink from “x” · view creation (`OutlineEditorRow.tsx:176-185`, `ResourceOutlineRow.tsx:414-421`) |
 | nexus result | open matching passage (unavailable → blocked) · show excerpt (`NexusRow.tsx:184-201`) |
-| chat turn | copy question (`ChatTurn.tsx:236`) |
+| chat turn | copy answer · copy question · references · how it was made, as specified in [the colloquy](colloquy.md) |
 | passage (the dock's `more`) | copy passage · share · adjust selection or relocate · delete highlight… (`SelectionDock.tsx:404-417`) |
 | queue entry | move to next · move earlier · move later (order) · remove from queue (`QueuePanel.tsx:66-75`) |
 | a list with a playback source | play from here (`project.tsx:879-883`) |
@@ -206,6 +206,8 @@ a failed authored commit blocks the authored writes: `saving failed.` (`useAutho
 | header | the pane's own verbs, moved as they are from `PaneShell.tsx:410-453`, with their own blocked reasons (`:421-436`) **(owner)**; the `drawing` choice (`SurfaceHeader.tsx:142`) becomes two set verbs, `show drawing` and `hide drawing` |
 
 the journal day's menu is its page's menu: `open page` is `go` and `edit title` is `rename`. a card's `open note` is `go`.
+
+the colloquy keeps its approved words during the cutover. their [catalog conflict](issues/menus-colloquy-words.md) remains open.
 
 ## capability and content
 

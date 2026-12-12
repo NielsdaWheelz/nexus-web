@@ -51,7 +51,7 @@ function placeRows(title: string, here: readonly HereRow[]): Row[] {
     const projected = row.kind === "Blocked" ? blockedRow(verb, row.reason, key, word)
       : actionRow(title, verb, row.kind === "Destination"
         ? { kind: "Go", target: row.target, disposition: "Follow", beside: row.beside }
-        : row.kind === "Review" ? row.choice : { kind: "Here", run: row.run }, key, word);
+        : row.kind === "Review" ? row.choice : { kind: "Here", run: row.run, checked: row.checked }, key, word);
     return { ...projected, slot: projected.slot === "Go" ? "Here" : projected.slot, current };
   });
 }
@@ -82,9 +82,11 @@ export function verbs(subject: Subject, device: Device): Menu | null {
     case "Library": libraryChoices(thing, device, add); break;
     case "Capture": addPins(thing.ref, subject.head.title, device, device.busy(thing.ref), { selection: "publication", blocked: null }, add); break;
     case "Message": {
-      const { ref, turn } = thing;
+      const { ref, turn, retry } = thing;
       const { title } = subject.head;
-      if (turn.can_retry) add("RetryAnswer", { kind: "Resource", act: "RetryTurn", ref, title, questionId: turn.user_message_id }, device.admissionReason);
+      if (retry === "Navigate") {
+        if (turn.can_retry) add("RetryAnswer", { kind: "Resource", act: "RetryTurn", ref, title, questionId: turn.user_message_id }, device.admissionReason);
+      } else if (retry) rows.push(...placeRows(title, [retry]));
       if (turn.can_delete) add("DeleteTurn", { kind: "Resource", act: "DeleteTurn", ref, title, runId: turn.run_id },
         busyReason(device.busy(ref), "DeleteTurn", device.admissionReason));
       break;
