@@ -511,7 +511,7 @@ nothing in core imports shell, and no store imports menus.
 
 ranks run in order. adoption changes of one rank share no file, and every crossing is named. each rank leaves `./scripts/test` and the android bundle green and the product coherent, with its own red, green, refactor and adversarial review evidence. each rank hard-cuts its own surfaces.
 
-s and k merge as they qualify. a through z stack on the merged kernel and land as one cutover after verification **(owner, 2026-12-10)**. main carries the kernel pilot until that cutover. record each adoption's raw delta and menu counts. the integrated diff from k must delete at least 3,007 client lines and 450 server lines, including the seven planned net-negative adoptions and the z cut. apply the same counting scope throughout.
+s and k merge as they qualify. a through z stack on the merged kernel and land as one cutover after verification **(owner, 2026-12-10)**. main carries the kernel pilot until that cutover. record each adoption's raw delta and menu counts. the integrated cutover must delete at least 3,007 client lines and 450 server lines, including the seven planned net-negative adoptions and the z cut. count the cutover against the exact main revision it includes. report the fixed-k tree comparison separately so changes that landed on main while the cutover was in flight stay visible. use `apps/web` and `python/nexus` for both comparisons.
 
 | rank · change | owns | output | planned net lines |
 | --- | --- | --- | --- |
@@ -642,6 +642,7 @@ on `8a3857d5c`, all four signed retry runs issued an extra linked transcript rea
 - **the popover does not fade in.** it is legible in its first frame; only scale animates. cost: a slightly harder entrance.
 - **menu sheets enter at their final position.** even short menus clear the first-paint and two-frame requirements. the shared sheet keeps swipe, back, keyboard geometry and its other consumers' entrance.
 - **gate the integrated cutover (owner, 2026-12-10).** keep rank-level evidence. the final menu caps and line-deletion gate apply after z, when the legacy prepared-menu lifecycle can leave. cost: main receives a through z in one change.
+- **charge the cutover for its own deletions (2026-12-12).** keep the thresholds and the fixed-k comparison. the deletion gate compares with the exact main tree included in the candidate. fixed-k shows how much the whole application changed since k, including other projects that landed in the meantime.
 - **choosers for the todo (owner).** cost: one more tap to set a due date.
 - **destinations get the menu (owner).** cost: opening a destination beside takes one more tap.
 - **`subscribe…`, `unsubscribe…`, `remove items…`, `remove from all…` and a feed's `remove from “x”…` stay dialogs.** they ask real questions or load their own facts.
