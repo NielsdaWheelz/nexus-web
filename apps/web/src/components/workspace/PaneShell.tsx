@@ -497,6 +497,7 @@ function PaneView({
 
   // The whole control stack retreats with the mobile bar; visible Find holds it.
   const hasVisibleControls = Boolean(
+    body?.head ||
     (hasLine && (!isMobile || unfolded || route.sections.length > 0)) || findVisible || fieldVisible,
   );
   useMobileChromeSurface(chromeRef, isActive && isMobile && hasVisibleControls);
@@ -566,6 +567,15 @@ function PaneView({
                   {collation ? <CollationLine collation={collation} /> : null}
                 </div>
               ) : null}
+              {body?.head ? (
+                <div
+                  className={`${styles.controlRow} ${compact.compact}`}
+                  role="group"
+                  aria-label={body.head.label}
+                >
+                  {body.head.content}
+                </div>
+              ) : null}
               {query?.kind === "Collation" && words && fieldVisible ? <FieldRow key={source} className={`${styles.controlRow} ${compact.compact}`}
                 role={words.onSubmit ? "search" : undefined} aria-label={words.onSubmit ? words.label : undefined}
                 onSubmit={words.onSubmit ? event => { event.preventDefault(); words.onSubmit?.(); } : undefined}>
@@ -620,7 +630,7 @@ function PaneView({
             data-pane-content="true"
             data-pane-refresh-eligible={pull || undefined}
           >
-            <div ref={contentRef} className={styles.routeContent}>
+            <div ref={contentRef} className={styles.routeContent} data-find={findVisible || undefined}>
               {route.locator !== null && route.id !== "media" && route.id !== "note" && route.id !== "highlight" ? <WholeSourceArrival resourceRef={body?.resourceRef ?? null} paneRef={paneRef} /> : null}
               {children}
             </div>

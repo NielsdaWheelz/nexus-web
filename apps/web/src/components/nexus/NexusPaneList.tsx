@@ -1,6 +1,7 @@
 "use client";
 
 // The phone's pane drag: gesture ownership, sortable rows and one spoken outcome.
+import { HOLD_MS, HOLD_SLOP_PX } from "@/lib/ui/hold";
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, closestCenter, useDndContext, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -58,7 +59,7 @@ export function NexusPaneDrag({ controller, scrollport, children }: {
   controllerRef.current = controller;
   const dragged = controller.reorder.draggingPaneId;
   const row = controller.groups.find(group => group.id === "Open")?.rows.find(item => item.key === `Pane:${dragged}`);
-  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 8 } }), useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }));
+  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 8 } }), useSensor(TouchSensor, { activationConstraint: { delay: HOLD_MS, tolerance: HOLD_SLOP_PX } }));
   useLayoutEffect(() => {
     retired.current = false;
     return () => {

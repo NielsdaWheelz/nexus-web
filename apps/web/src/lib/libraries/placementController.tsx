@@ -41,6 +41,7 @@ import { getModalForTarget, onOverlayStack, OverlayContext, subscribeOverlayStac
 export interface LibraryPlacementOpenOptions {
   readonly anchor: ReturnFocusTarget;
   readonly returnFocusFallback: ReturnFocusTarget | null;
+  readonly positionRect?: DOMRectReadOnly | null;
 }
 interface LibraryPlacementSession {
   readonly key: number;
@@ -513,6 +514,7 @@ export function LibraryPlacementControllerProvider({ children }: { children: Rea
     <PickerSurface slipContent={slipContent} active={external !== null || session !== null} title="libraries"
       focusKey={session !== null ? `stored:${session.key}` : external?.key}
       anchor={session?.options.anchor ?? external?.options.anchor ?? (() => null)}
+      positionRect={session?.options.positionRect ?? external?.options.positionRect}
       returnFocusFallback={session?.options.returnFocusFallback ?? external?.options.returnFocusFallback ?? undefined}
       onClose={() => { externalRef.current = null; setExternal(null); setSession(null); }}>
       {session !== null ? <PlacementEditor scrollRef={slipContent} targets={session.targets} /> : external !== null ? <DestinationChooser scrollRef={slipContent} context={JSON.stringify([external.key, external.target])} chosen={[]}

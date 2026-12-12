@@ -276,6 +276,7 @@ async function openStore(accountId: string, usable: Promise<void>): Promise<Auth
   }
   window.addEventListener("pagehide", close);
   return {
+    wake: () => { replication?.wake(); },
     withCommand: work => navigator.locks.request(`nexus-authored-command-${accountId}`, async () => {
       if (closed) throw new Error("authored store closed");
       const locks = await navigator.locks.query();

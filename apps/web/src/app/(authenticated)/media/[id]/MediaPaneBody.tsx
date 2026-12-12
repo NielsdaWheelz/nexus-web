@@ -47,7 +47,7 @@ import { MediaFacts, MediaTitle } from "@/components/media/MediaIdentity";
 import ResourceMetadata from "@/components/resources/ResourceMetadata";
 import { bibliographyMetadata } from "@/lib/resources/metadata";
 import type { MediaSummary } from "@/lib/media/mediaSummary";
-import { usePaneFreeServerValue, type ServerValue } from "@/lib/api/serverState";
+import { usePaneFreeServerValue, useSettled, type ServerValue } from "@/lib/api/serverState";
 import { assertNever } from "@/lib/assertNever";
 import type { ApiJson } from "@/lib/api/wire";
 import { localRange, readingPublicationIdentity, sourceUnit, type CursorSnapshot } from "@/lib/documentReader/model";
@@ -103,7 +103,7 @@ import { usePostSaveStates } from "@/lib/media/xPostSaves";
 import EvidencePane from "./evidence/EvidencePane";
 import type { EvidenceActions } from "./evidence/EvidenceRow";
 import type { EvidenceOpenRequest } from "./evidence/EvidenceRow";
-import { matches as matchesEvidence } from "./evidence/model";
+import { matches as matchesEvidence, near } from "./evidence/model";
 import type { ReaderDestination } from "@/lib/documentReader/location";
 import {
   hostedProgress,
@@ -521,6 +521,15 @@ function MediaPane({ record, lease, overlay }: {
     else if (sourceAbsent) store.bind(null, null);
   }, [apparatusVersion, doc, sourceAbsent, store]);
   const annotations = useSyncExternalStore(store.subscribe, store.getState, store.getState);
+  const readingViewport = useReaderState(reader, (s) => s.viewport);
+  const restedViewport = useSettled(readingViewport, 150);
+  useEffect(() => {
+    const remote = annotations.remote;
+    const current = reader.getState().document;
+    if (!readingViewport || readingViewport !== restedViewport || remote.status !== "ready" || current.status !== "ready" ||
+      remote.data.identity !== current.doc.identity || readingViewport.identity !== current.doc.identity) return;
+    store.wantNotes(near(remote.data.evidence.roots, current.doc, current.structure, readingViewport));
+  }, [annotations.remote, reader, readingViewport, restedViewport, store]);
   useFailedReadRepair(observing && annotations.remoteRead.failed, annotations.remoteRead.running, () => {
     if (liveObservation.current && document.visibilityState === "visible") store.refresh();
   });
@@ -799,10 +808,14 @@ function MediaPane({ record, lease, overlay }: {
     if (requestVisit.current !== runtime.visitId) return;
     // Clear only a pending evidence arrival, including its initial map wait.
     if (pendingEvidenceArrival.current && !pendingEvidenceArrival.current.aborted) clearArrival();
-    if (item) void requestEvidence(item, null);
-    else latestOpenRequest.current?.onResolved(null);
+    if (item) {
+      const remote = store.getState().remote;
+      const owner = remote.status === "ready" ? remote.data.evidence.roots.find(root => root.content.kind === "SourceReference" && matchesEvidence(root, item)) : undefined;
+      if (owner) store.pressNote(owner.ref);
+      void requestEvidence(item, null);
+    } else latestOpenRequest.current?.onResolved(null);
     requestSecondarySurface("resource-connections");
-  }, [clearArrival, requestEvidence, requestSecondarySurface, runtime.visitId]);
+  }, [clearArrival, requestEvidence, requestSecondarySurface, runtime.visitId, store]);
   const canQuote = media.capabilities?.can_quote === true;
   const marks = annotations.local.status === "ready" ? annotations.decorations.marks : null;
   // the host knows its own title and a part's source title; other owners keep their stubs.
@@ -855,6 +868,8 @@ function MediaPane({ record, lease, overlay }: {
       sourceContext: media.kind !== "text_part",
       mediaLabel: media.title,
       refresh: store.refresh,
+      wantNotes: store.wantNotes,
+      pressNote: store.pressNote,
     }),
     [annotate, closeNoteEdit, hover, hovered, media.kind, media.title, noteEdit, relocate, store],
   );
@@ -972,6 +987,7 @@ function MediaPane({ record, lease, overlay }: {
         reader={reader}
         head={head}
         isMobile={isMobile}
+        lang={media.language ?? undefined}
         showCaptureTitle={false}
         failure={(error, retry) => isApiError(error) ? <Failed error={error} noun="this document’s contents" retry={retry} /> : null}
         saveFailure={positionFeedback.saveFailure}

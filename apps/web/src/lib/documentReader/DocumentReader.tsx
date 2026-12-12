@@ -138,6 +138,7 @@ export interface DocumentReaderViewProps {
   /** Host-owned running head; absent means no row or reserved height. */
   readonly head?: { readonly label: string; readonly content: ReactNode };
   readonly isMobile: boolean;
+  readonly lang?: string;
   /** Passive source position; never a reader navigation command. */
   readonly playback: { readonly identity: string; readonly unit: string; readonly warm: boolean } | null;
   readonly decorations?: Decorations;
@@ -339,6 +340,9 @@ export default function DocumentReaderView(
       className={styles.frame}
       tabIndex={-1}
       data-reader-kind={publication.status === "ready" ? publication.doc.kind : undefined}
+      data-form={publication.status === "ready" && publication.doc.kind === "text"
+        ? ({ epub: "book", web: "essay", transcript: "talk" } as const)[publication.doc.format]
+        : undefined}
     >
       {props.head ? <div className={`${styles.head} ${compact.compact}`} role="group" aria-label={props.head.label}>
         <div className={styles.measure}>{props.head.content}</div>

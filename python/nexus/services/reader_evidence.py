@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import zlib
 from dataclasses import dataclass
-from itertools import batched, chain
+from itertools import batched
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -23,9 +23,7 @@ from nexus.schemas.reader_document_map import (
     ReaderDirectFactOut,
     ReaderDocumentMapMarkerOut,
     ReaderEvidenceAnchorOut,
-    ReaderEvidenceCountsOut,
     ReaderEvidenceHighlightOut,
-    ReaderEvidenceOut,
     ReaderEvidenceResolutionOut,
     ReaderEvidenceResolvedOut,
     ReaderEvidenceResourceOut,
@@ -40,7 +38,7 @@ from nexus.schemas.resource_items import (
     SourceTargetOut,
     UnavailableSourceLocationOut,
 )
-from nexus.services.reader_apparatus import ReaderApparatusResponse, apparatus_resolution
+from nexus.services.reader_apparatus import ReaderApparatusResponse, apparatus_resolution, note_mark
 from nexus.services.reader_document import AdmittedReading
 from nexus.services.reader_evidence_markers import build_markers
 from nexus.services.reader_locations import (
@@ -55,13 +53,7 @@ from nexus.services.resource_items.evidence import (
     resolve_reader_citation_targets,
     resolve_resource_source_targets,
 )
-from nexus.services.resource_items.items import (
-    excerpt,
-    passage_label,
-    passage_link_revision,
-    resource_items_out,
-    source_attributions,
-)
+from nexus.services.resource_items.items import passage_link_revision, resource_items_out
 from nexus.services.resource_items.locations import media_passages
 from nexus.services.resource_items.routing import activations_from_resolved_passages
 
@@ -71,7 +63,6 @@ ReaderMarkerOrder = tuple[float, str, str]
 
 @dataclass(frozen=True, slots=True)
 class ReaderEvidenceProjection:
-    evidence: ReaderEvidenceOut
     roots: list[tuple[ReaderRootOrder, bytes]]
     markers: list[tuple[ReaderMarkerOrder, bytes]]
 
@@ -135,13 +126,9 @@ def build_reader_evidence(
     connected_apparatus: dict[str, ReaderEvidenceRootOut] = {}
     connected_order: dict[str, int] = {}
     source_count = 0
-    apparatus_source = None
-    source_batches = batched(apparatus.items, 128)
-    first_batch = next(source_batches, ()) if apparatus.status in ("ready", "partial") else ()
-    if first_batch:
+    if apparatus.status in ("ready", "partial"):
         owner = ResourceRef("media", media_id)
-        apparatus_source = source_attributions(db, viewer_id=viewer_id, refs=[owner]).get(owner.uri)
-        for batch in chain((first_batch,), source_batches):
+        for batch in batched(apparatus.items, 128):
             refs = [ResourceRef("reader_apparatus_item", item.id) for item in batch]
             passages = media_passages(
                 db,
@@ -166,19 +153,16 @@ def build_reader_evidence(
                     page_count=page_count,
                 )
                 marker_anchor_id = item.source_ref.get("marker_id")
-                selection = excerpt((item.body_text or "")[:601])
+                mark = note_mark(item, media_kind)
                 passage = passages.get(item.resource_ref)
                 root = ReaderEvidenceRootOut(
                     ref=item.resource_ref,
                     content=ReaderEvidenceSourceReferenceOut(
                         resource_ref=item.resource_ref,
                         action_ref=owner.uri,
-                        label=passage_label(selection.text),
-                        excerpt=selection,
+                        label=f"footnote {mark}" if mark else "footnote",
                         activation=activations[item.resource_ref],
-                        location_label=(item.label or None)
-                        if apparatus_source is not None
-                        else None,
+                        mark=mark,
                         stable_key=item.stable_key,
                         apparatus_kind=item.kind,
                         confidence=item.confidence,
@@ -329,7 +313,6 @@ def build_reader_evidence(
         add_direct_fact(root, connection)
 
     standalone_count = len(packed_roots)
-    counts = {"highlights": 0, "citations": standalone_count, "links": 0, "machine_links": 0}
     roots_out = list(roots.values())
     for index, (key, root) in enumerate(roots.items()):
         slot = connected_order.get(
@@ -341,20 +324,6 @@ def build_reader_evidence(
                 zlib.compress(root.model_dump_json().encode(), level=1),
             )
         )
-        facets: set[str] = set()
-        if isinstance(root.content, ReaderEvidenceHighlightOut):
-            facets.add("highlights")
-        elif isinstance(root.content, ReaderEvidenceSourceReferenceOut):
-            facets.add("citations")
-        for fact in root.direct_facts:
-            if fact.origin == "citation" and fact.ordinal is not None:
-                facets.add("citations")
-            elif fact.origin in ("assistant", "discovery"):
-                facets.add("machine_links")
-            else:
-                facets.add("links")
-        for facet in facets:
-            counts[facet] += 1
     packed_markers.extend(
         (
             (marker.position, marker.kind, marker.item_id),
@@ -362,15 +331,7 @@ def build_reader_evidence(
         )
         for marker in markers_for(embeds, roots_out)
     )
-    return ReaderEvidenceProjection(
-        evidence=ReaderEvidenceOut(
-            apparatus_source=apparatus_source,
-            roots=[],
-            counts=ReaderEvidenceCountsOut(**counts),
-        ),
-        roots=packed_roots,
-        markers=packed_markers,
-    )
+    return ReaderEvidenceProjection(roots=packed_roots, markers=packed_markers)
 
 
 def _resource_resolution(

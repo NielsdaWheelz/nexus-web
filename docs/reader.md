@@ -1,6 +1,6 @@
 # the reader: three hard cuts
 
-baseline `2320c0ce0`. [the science](reading-science.md) · [nine audits](reader-research/) · [specimen](https://claude.ai/artifact/Dr6Q9f4PwASyVxkWMWJYMT). the owner approved the verdict on 2026-12-09 and ruled the fourteen answers at the end the same day. two rounds of adversarial review followed, the second by another model, and each contract was revised against its own; what they cut and corrected is in each contract's costs. the owner ruled answers 15 to 18 on what the first round reopened, and 19 to 33 on what the second opened. answer 34, on 2026-12-10, cut the position's capture rows. the page's prs 1 to 5 and the coordinates' 1 and 2 have landed.
+baseline `2320c0ce0`. [the science](reading-science.md) · [nine audits](reader-research/) · [specimen](https://claude.ai/artifact/Dr6Q9f4PwASyVxkWMWJYMT). the owner approved the verdict on 2026-12-09 and ruled the fourteen answers at the end the same day. two rounds of adversarial review followed, the second by another model, and each contract was revised against its own; what they cut and corrected is in each contract's costs. the owner ruled answers 15 to 18 on what the first round reopened, and 19 to 33 on what the second opened. answer 34, on 2026-12-10, cut the position's capture rows. the page's prs 1 to 6 and the coordinates' 1 to 3 have landed.
 
 **the verdict.** the reader core (`lib/documentReader`) is nine weeks old and stays. three debts are rewritten: a column of generic web prose inside private-press chrome; five things that move the reader and no one that owns it; two programs that must compute the same text and do not. the address space, `(fragment, code-point offset)` into canonical text plus a quote, stays.
 
@@ -26,7 +26,7 @@ baseline `2320c0ce0`. [the science](reading-science.md) · [nine audits](reader-
 
 the page's first six prs land first: they are visible and delete the most. the position's owner lands before the turn and the cursor, so both are built once, on its `shift`. the coordinates' first three prs run beside the page and the owner; its server, its cut and its client release together, last.
 
-`page 1–6 → the position's measurement → position 2 → page 7 → page 8 → page 9`. the measurement is not a pr; [the position's proof](reader-position.md#proof-and-delivery) says what it runs and what it must name before position 2 is written. `position 3` follows page 7 and coordinates 3; `position 6` is the position's last. positions 1, 4 and 5 are cut (answer 34). coordinates: `1 → 2 → 3`, then `4 → 5`, with 5 after page 8.
+`page 1–6 → the position's measurement → the cold-open fix → the unchanged reload → position 2 → page 7 → page 8 → page 9`. the measurement is not a pr; [the position's proof](reader-position.md#proof-and-delivery) says what it ran and what it named. the cold-open fix is one small pr against [its record](issues/reader-cold-open-paints-the-wrong-place.md), so position 2's journeys land on painted text. the unchanged reload is one small pr against [its record](issues/reader-reloads-unchanged-after-first-sync.md): it removes a rebuild of the text surface from every open that loads the page, and it is the trigger journey 4 was written from. `position 3` follows page 7 and coordinates 3; `position 6` is the position's last. positions 1, 4 and 5 are cut (answer 34). coordinates: `1 → 2 → 3`, then `4 → 5`, with 5 after page 8.
 
 the fore-edge plan (`fore-edge/2-instrument`) claims a turn after page 4 and before page 6, with all of the position's prs after it. the index has not admitted it. its pr 2 and position 2 both edit both pane bodies, `scrollport.ts`, `DocumentReader.tsx` and the two surfaces. if its turn holds, its pr 2 deletes the capture's footer marker before position 2 is written. if it slips, the second to land resolves (rule 2).
 
@@ -92,11 +92,11 @@ the fore-edge plan (`fore-edge/2-instrument`) claims a turn after page 4 and bef
 
 ## not yet verified
 
-- no count, rehearsal or journey has run yet. every number in the contracts about the corpus is a prediction, and the coordinates' cut rests on two of them: that no capture or transcript fragment changes in text or tree, and that every stored fragment has a fixed point.
+- no count or rehearsal has run yet; of the journeys, only the position's journey 4 has run: in its first form on the base, on the emulator and desk chromium, and its forced case in the injection round. it was red. every number in the contracts about the corpus is a prediction, and the coordinates' cut rests on two of them: that no capture or transcript fragment changes in text or tree, and that every stored fragment has a fixed point.
 - the specimen's dark and solar rooms have not been looked at on a handset.
-- the reviews read the code; nobody has run the present reader against the journeys to confirm each is red.
+- the reviews read the code; of the journeys, the present reader has been run only against the position's journey 4, in its first form and in the injection round's forced case, and it was red.
 - the second round's code citations were checked against this checkout by a separate pass: none in the coordinates' review was wrong, one in the page's was stale, and of the position's none was wrong and seven were partly right; the pass found a writer that review missed, the pane canvas. the design advice was weighed, not proved.
-- the position's model was rerun: 215,995 states, eight mutations, each caught. the two traces the review claimed against the first model are now two of those mutations. the model still has one pane and no layout.
+- the position's model was rerun after its measurement: 450,591 states, ten mutations, each caught. the two traces the review claimed against the first model are two of those mutations, and the measured undo is two more. the model still has one pane, and its layout has no pixels.
 - whether a restored webview keeps the history mark that makes a link fresh once is unknown until the position's journey 6 runs.
 
 ## non-goals
@@ -116,7 +116,7 @@ a study loop. css multicolumn or paginated layout. reflowed pdf or a dark pdf pa
 2. **the wire.** the text rule ships now as a second shared rust rule. windowed delivery and identity across refresh become amendments to migration rows.
 3. **size.** one step, resolved per device class. step 0 is 21px on a desk and 18px on a phone; floors 19 and 14.
 4. **colour.** the page follows the room. the reader theme is deleted.
-5. **settings.** size only. one face; leading, measure and hyphenation are derived; focus dimming is deleted and the paragraph cursor replaces it.
+5. **settings.** size only. one face. leading and measure are derived. hyphenation is held. focus dimming is deleted and the paragraph cursor replaces it.
 6. **writing panes** follow the same step, floor included.
 7. **face.** literata.
 8. **phone paging.** a tap in the lower third turns the page; a tap elsewhere toggles chrome.

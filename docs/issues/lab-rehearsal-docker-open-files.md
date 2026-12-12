@@ -88,3 +88,16 @@ the clean android checkout `rehearsal-dztd8925` had the same holder after the
 package, private adb and emulator teardown. the separate static rehearsal
 removed its checkout. the reopened reports and cleanup receipts are named
 in the [seat qualification](../seat.md#qualification-notes).
+
+on 2026-12-10 the footnote red, green and candidate browser labs removed
+their owned runtimes. pid `5791` still held their detached source. the
+candidate lab `20261210-104628-3e0bebd2d86d` retained
+`rehearsal-nadt3110/checkout`. all three checksum manifests were reopened
+and verified under `~/.local/state/dev-server/evidence/nexus-footnotes/`.
+after macbook rebooted, the handles cleared. the four completed footnote
+browser and online checkouts were removed after a fresh clean-state check
+and evidence revalidation. see `post-reboot-cleanup/receipt.json` in that
+same evidence directory.
+the second reboot released five more completed footnote browser and
+offline checkouts. their removal and reopened evidence are recorded in
+`second-reboot-cleanup/receipt.json`.

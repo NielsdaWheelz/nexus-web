@@ -18,6 +18,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { formatClock } from "@/lib/formatClock";
 import { readerType } from "@/lib/reader/typography";
 import { useTypeKey } from "@/lib/theme/size";
 import HtmlRenderer from "@/components/HtmlRenderer";
@@ -27,7 +28,7 @@ import { isInteractiveTarget } from "@/lib/ui/eventTarget";
 import { workspaceTargetActivationIntent, type TargetActivationEvent } from "@/lib/ui/targetActivation";
 import type { DocumentReaderViewProps } from "../DocumentReader";
 import { ArticleContentNotice } from "../chrome/ArticleContentNotice";
-import { clock, groupUnits, sourceTarget, type Placement, type Structure, type TextDocument, type TextUnit } from "../model";
+import { groupUnits, sourceTarget, type Placement, type Structure, type TextDocument, type TextUnit } from "../model";
 import type { NavOutcome } from "../navigator";
 import type { ReaderRuntime, SurfaceHandle } from "../runtime";
 import { useReaderSelection } from "../selection";
@@ -35,10 +36,12 @@ import { measureScrollport, nextFrame, useScrollport } from "../scrollport";
 import { createTextFind, type TextFind } from "./find";
 import { createTextGeometry, type TextGeometry } from "./geometry";
 import { createPainter, type Painter } from "./paint";
-import { readerLinkTarget } from "./linkTarget";
+import { bindReaderLinks, readerLinkTarget, type ReaderLinkBinding } from "./linkTarget";
 import { activateReaderDestination, ReaderLink } from "../navigation";
-import type { ReaderDestination } from "../location";
 import styles from "../documentReader.module.css";
+
+const BREAK_TEXT = /^[\s*⁂∗✱✲✳✻✽❧☙·•◦~#§†‡—–-]*$/u;
+const BOOK_WRAPPERS = new Set(["DIV", "SECTION", "ARTICLE", "MAIN", "HEADER", "FOOTER", "ASIDE", "NAV"]);
 
 export default function TextSurface({
   runtime,
@@ -57,6 +60,15 @@ export default function TextSurface({
 }) {
   const { identity, format, units, length, ranges } = doc;
   const unitTree = useMemo(() => groupUnits(units), [units]);
+  const speakerShown = useMemo(() => {
+    const shown = new Set<string>();
+    let previous: string | null = null;
+    for (const unit of units) {
+      if (unit.speaker && unit.speaker !== previous) shown.add(unit.id);
+      previous = unit.speaker;
+    }
+    return shown;
+  }, [units]);
   const postContext = useId();
   const inputs = useRef({ doc, structure });
   inputs.current = { doc, structure };
@@ -72,13 +84,31 @@ export default function TextSurface({
   const viewRef = useRef(view);
   viewRef.current = view;
   const hovered = useRef("");
-  const linkDestinations = useRef(new WeakMap<HTMLAnchorElement, ReaderDestination>());
+  const linkDestinations = useRef(new WeakMap<HTMLAnchorElement, ReaderLinkBinding>());
   const [embeds, setEmbeds] = useState<
     readonly (readonly [string, HTMLElement])[]
   >([]);
   const { decorations, activePassage, isMobile } = view;
   const typeKey = useTypeKey();
   const embedded = view.renderEmbed !== undefined || doc.embeds.some((embed) => embed.provider === "x") || unitTree.byEmbed.size > 0;
+
+  // Stamp the rendered paragraphs before the surface measures the ready publication.
+  useLayoutEffect(() => {
+    if (format !== "epub") return;
+    const root = column.current!;
+    for (const p of root.querySelectorAll(":scope > [data-reader-unit] > [data-reader-text] p:not([data-document-embed-ui] *)")) {
+      const text = p.textContent ?? "";
+      p.toggleAttribute("data-break", text.length <= 32 && !p.querySelector("img, svg") && BREAK_TEXT.test(text));
+    }
+    const chapterStarts = new Set(doc.sections.flatMap(({ at }) => at?.offset === 0 ? [at.unit] : []));
+    let before: Element | null = null;
+    for (const unit of root.querySelectorAll<HTMLElement>(":scope > [data-reader-unit]")) {
+      unit.toggleAttribute("data-flush-start", !before?.matches("p:not([data-break])") || chapterStarts.has(unit.dataset.readerUnit!));
+      let last = unit.querySelector(":scope > [data-reader-text] > [data-rendered-html]")?.lastElementChild ?? null;
+      while (last?.lastElementChild && BOOK_WRAPPERS.has(last.tagName)) last = last.lastElementChild;
+      before = last;
+    }
+  }, [identity, format, units, doc.sections]);
 
   const measure = useCallback((cause: "Observation" | "Geometry") => {
     const capture = geometry.current?.capture();
@@ -263,6 +293,7 @@ export default function TextSurface({
       if (isX) placeholder.setAttribute("data-reader-x-slot", "");
       const slot = document.createElement("div");
       slot.setAttribute("data-document-embed-ui", "");
+      slot.lang = "";
       placeholder.append(slot);
       return [id, slot] as const;
     });
@@ -274,36 +305,14 @@ export default function TextSurface({
   }, [identity, unitTree, embedded]);
 
   const apparatusDestination = view.apparatusDestination;
-  useLayoutEffect(() => {
-    const changes: { link: HTMLAnchorElement; href: string; rich: string | null; role: string | null; tabIndex: string | null }[] = [];
-    const bound = linkDestinations.current;
-    for (const link of column.current!.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+  useLayoutEffect(() => bindReaderLinks(column.current!, linkDestinations.current, (link) => {
       const note = link.matches("[data-reader-apparatus-item-id]") ? link : link.querySelector<HTMLElement>("[data-reader-apparatus-item-id]");
       const target = readerLinkTarget(link);
-      const portable=target?sourceTarget(doc,target):null;
-      const destination = note && apparatusDestination ? apparatusDestination(note.dataset.readerApparatusItemId!) : portable ? { source_identity: identity, target:portable } : null;
-      if (!destination) continue;
-      changes.push({ link, href: link.getAttribute("href")!, rich: link.getAttribute("data-workspace-rich-target"), role: link.getAttribute("role"), tabIndex: link.getAttribute("tabindex") });
-      bound.set(link, destination);
-      link.setAttribute("data-workspace-rich-target", "true");
-      const href = runtime.navigation?.href(destination);
-      if (href) link.setAttribute("href", href);
-      else if (runtime.navigation) {
-        // A destination beyond the host's URL bound still supports local inspection.
-        // Never leave a raw hash that would give native activation another target.
-        link.removeAttribute("href");
-        link.setAttribute("role", "link");
-        link.setAttribute("tabindex", "0");
-      }
-    }
-    return () => { for (const { link, href, rich, role, tabIndex } of changes) {
-      link.setAttribute("href", href);
-      if (rich === null) link.removeAttribute("data-workspace-rich-target"); else link.setAttribute("data-workspace-rich-target", rich);
-      if (role === null) link.removeAttribute("role"); else link.setAttribute("role", role);
-      if (tabIndex === null) link.removeAttribute("tabindex"); else link.setAttribute("tabindex", tabIndex);
-      bound.delete(link);
-    } };
-  }, [apparatusDestination, identity, runtime, units,doc]);
+      const portable = target ? sourceTarget(doc, target) : null;
+      const destination = note && apparatusDestination ? apparatusDestination(note.dataset.readerApparatusItemId!)
+        : portable ? { source_identity: identity, target: portable } : null;
+      return destination ? { destination, href: runtime.navigation?.href(destination) ?? null } : null;
+    }, runtime.navigation !== null), [apparatusDestination, identity, runtime, units, doc]);
 
   function openLink(event: TargetActivationEvent & { readonly target: EventTarget | null }) {
     const element = event.target instanceof Element ? event.target : null;
@@ -318,7 +327,7 @@ export default function TextSurface({
       if (activation.kind === "Open") viewRef.current.onApparatus(note.dataset.readerApparatusItemId!, note.getBoundingClientRect(), "activate", activation.intent);
       return true;
     }
-    const destination = link && linkDestinations.current.get(link);
+    const destination = link && linkDestinations.current.get(link)?.destination;
     if (destination) activateReaderDestination(runtime, destination, event, undefined, enter);
     return link !== null;
   }
@@ -414,6 +423,7 @@ export default function TextSurface({
                 {view.renderPostActions?.(unit)}
               </div>
             </div> : null}
+            {unit.speaker && speakerShown.has(unit.id) ? <p className={styles.speaker}>{unit.speaker}</p> : null}
             {unit.time ? (
               <p className={styles.time}>
                 {view.onSeekTime ? (
@@ -426,20 +436,19 @@ export default function TextSurface({
                       view.onSeekTime?.(unit.time!.startMs);
                     }}
                   >
-                    {clock(unit.time.startMs)}
+                    {formatClock(unit.time.startMs / 1000)}
                   </ReaderLink>
                 ) : (
                   <span aria-current={playback !== null ? "time" : undefined}
-                    aria-label={playback !== null ? "playback position" : undefined}>{clock(unit.time.startMs)}</span>
+                    aria-label={playback !== null ? "playback position" : undefined}>{formatClock(unit.time.startMs / 1000)}</span>
                 )}
-                {unit.speaker ? ` · ${unit.speaker}` : null}
               </p>
             ) : null}
-            <div data-reader-text="">
+            <div data-reader-text="" lang={unit.xPost?.parent_unit_id == null ? view.lang : undefined}>
               <HtmlRenderer htmlSanitized={unit.html} headingLevelOffset={1} />
             </div>
             {doc.embeds.filter((embed) => embed.locator.unit_id === unit.id && !embeds.some(([id]) => id === embed.occurrence_key)).map((embed) =>
-              <div key={embed.occurrence_key} data-reader-metadata="" data-document-embed-ui="" className={styles.postMeta}>
+              <div key={embed.occurrence_key} data-reader-metadata="" data-document-embed-ui="" lang="" className={styles.postMeta}>
                 {renderEmbed(embed.occurrence_key)}
               </div>)}
             {renderCitations(citations, unit.xPost?.source_url ?? doc.title)}

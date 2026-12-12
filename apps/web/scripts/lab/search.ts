@@ -586,6 +586,7 @@ try {
     const highlight = CSS.highlights.get("source-inspection");
     if (!highlight) return false;
     return [...highlight].some(span => {
+      if (!span.startContainer.parentElement?.getAttribute("data-paints")?.split(" ").includes("source-inspection")) return false;
       const startUnit = span.startContainer.parentElement?.closest("[data-reader-unit]");
       const endUnit = span.endContainer.parentElement?.closest("[data-reader-unit]");
       if (startUnit?.getAttribute("data-reader-unit") !== fragment || endUnit !== startUnit) return false;
@@ -665,6 +666,7 @@ try {
     if (!texts.some(text => text.includes(inside)) || texts.some(text => text.includes(neighbour))) return false;
     const highlight = CSS.highlights.get("source-inspection");
     return highlight !== undefined && [...highlight].some(span => {
+      if (!span.startContainer.parentElement?.getAttribute("data-paints")?.split(" ").includes("source-inspection")) return false;
       if (!span.startContainer.isConnected || !span.endContainer.isConnected) return false;
       const unit = span.startContainer.parentElement?.closest("[data-reader-unit]");
       if (!unit || span.endContainer.parentElement?.closest("[data-reader-unit]") !== unit || !active.contains(unit)) return false;

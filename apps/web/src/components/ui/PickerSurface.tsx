@@ -8,7 +8,7 @@ import * as Icon from "@/lib/ui/icons";
 // would move the control the press meant to reach). Content owns its semantics
 // and initial focus; the surface owns placement and the existing overlay layer.
 
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import Button from "@/components/ui/Button";
 import MobileSheet from "@/components/ui/MobileSheet";
@@ -29,6 +29,7 @@ export default function PickerSurface({
   inline = false,
   onClose,
   anchor,
+  positionRect,
   returnFocusFallback,
   returnFocusOnOutside,
   skipReturnFocus,
@@ -53,6 +54,8 @@ export default function PickerSurface({
   readonly onClose: () => void;
   /** Positions the panel and takes focus back on close. */
   readonly anchor: ReturnFocusTarget;
+  /** A desktop picker replacing a menu starts at that menu's rectangle. */
+  readonly positionRect?: DOMRectReadOnly | null;
   readonly returnFocusFallback?: ReturnFocusTarget;
   /** Outside dismissal returns focus to the anchor, even when the press lands elsewhere. */
   readonly returnFocusOnOutside?: boolean;
@@ -83,12 +86,14 @@ export default function PickerSurface({
   const regionRef = useRef<HTMLDivElement>(null);
   const target = desktop ? anchor() : null;
   const anchorEl = target === null || target instanceof HTMLElement ? target : target.element;
-  const panel = useAnchoredPosition<HTMLDivElement>(anchorEl, {
+  const menuRect = useMemo(() => positionRect ? DOMRect.fromRect(positionRect) : null, [positionRect]);
+  const position = menuRect ?? anchorEl;
+  const panel = useAnchoredPosition<HTMLDivElement>(position, {
     enabled: desktop,
-    placement,
+    placement: menuRect ? "at" : placement,
     align,
     flip,
-    keepAnchorVisible: true,
+    keepAnchorVisible: menuRect === null,
   });
   useCollectionLayout(regionRef, region);
   useCollectionLayout(panel.ref, desktop);
@@ -150,7 +155,7 @@ export default function PickerSurface({
   }
   return (
     <>
-      {desktop && anchorEl && container
+      {desktop && position && container
         ? createPortal(
             <div
               id={panelId}

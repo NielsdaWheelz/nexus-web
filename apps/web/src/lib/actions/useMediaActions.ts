@@ -8,7 +8,7 @@ import { ACTION_CATALOG, admissionReason } from "@/lib/actions/catalog";
 import { useActionRuntime, useBusyActionIds } from "@/lib/actions/ResourceActionsProvider";
 import { usePlaybackSource } from "./playbackSource";
 import { projectLecternAction, projectPlaybackAction } from "@/lib/actions/project";
-import { compareRevision } from "@/lib/collections/order";
+import { lecternMembershipIntent } from "@/lib/lectern/lectern";
 import { useLibraryPlacementController } from "@/lib/libraries/placementController";
 import type { MediaSubject } from "@/lib/media/mediaSummary";
 import type { PlayerDescriptor } from "@/lib/player/playerRuntime";
@@ -31,10 +31,7 @@ export function useMediaActions(subject: MediaSubject, knownDescriptor: PlayerDe
   const busy = useBusyActionIds(ref);
   const { read, itemsById, receipts, pending } = ctx.lectern;
   const request = mediaId === null ? undefined : pending.get(mediaId);
-  const receipt = mediaId === null ? undefined : receipts.get(mediaId);
-  const newerReceipt = receipt !== undefined && (read.status !== "ready" || compareRevision(receipt.order_revision, read.data.order_revision) > 0);
   const sharedItem = mediaId === null ? null : itemsById.get(mediaId) ?? null;
-  const present = newerReceipt ? receipt.present : read.status === "ready" ? sharedItem !== null : null;
   const sharedDescriptor = sharedItem?.activation.kind === "FooterAudio" ? sharedItem.activation.descriptor : null;
   const descriptor = knownDescriptor ?? sharedDescriptor;
   const creatingLibrary = subject.kind === "External" && placement.hasPendingExternalCreation(subject.target);
@@ -68,7 +65,7 @@ export function useMediaActions(subject: MediaSubject, knownDescriptor: PlayerDe
     });
   }
   if (mediaId !== null) {
-    const intent = present === null ? null : present ? "Remove" : "Ensure";
+    const intent = lecternMembershipIntent(read, receipts.get(mediaId), sharedItem !== null);
     const projected = projectLecternAction({ mediaId, title, intent, blocked: null, ctx, busy, run });
     const label = projected.label;
     actions.push({ controlKey: "LecternMembership", hasPopup: null, id: "LecternMembership", menuLabel: label, accessibleLabel: `${label}: ${title}`,

@@ -1,6 +1,6 @@
 # the press room's second ink is faint
 
-**problem.** in the press room `--ink-muted` (`#a3a3a8`) on `--surface-canvas` (`#0e0e10`) reads APCA Lc 52. apparatus set in it (times, speakers, post metadata, the running head's numbers) is small text, which wants Lc 60.
+**problem.** in the press room `--ink-muted` (`#a3a3a8`) on `--surface-canvas` (`#0e0e10`) reads APCA Lc 52. small apparatus set in it wants Lc 60. a time that seeks is in the accent. a time that cannot seek uses the muted ink, as do post metadata and the running head's numbers.
 
 **impact.** small apparatus in the dark room is harder to read than the same text in the light room (Lc 83) or the solar room (Lc 60).
 

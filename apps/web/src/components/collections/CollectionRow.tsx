@@ -1,6 +1,13 @@
 "use client";
 
 import { useCallback, useRef, type AnimationEventHandler, type ComponentProps, type ReactNode } from "react";
+import { useThingMenu } from "@/components/menus/useThingMenu";
+import { useSortableContact } from "@/components/sortable/SortableList";
+import Glyphs from "@/components/menus/Glyphs";
+import { usePlaybackSource } from "@/lib/actions/playbackSource";
+import { useMediaRevalidate } from "@/lib/media/MediaSummaryProvider";
+import type { Subject } from "@/lib/menus/subject";
+import { directLinkSource } from "@/lib/resourceGraph/links";
 import ResourceActions from "@/components/resources/ResourceActions";
 import { ResourceIndexTitle } from "@/components/resources/ResourceType";
 import FeedMenu from "@/components/feeds/FeedMenu";
@@ -69,12 +76,30 @@ export default function CollectionRow({
   const touch = useTouchCapable();
   const moreRef = useRef<HTMLButtonElement>(null);
   const primaryControlRef = useRef<HTMLSpanElement>(null);
+  const retryMedia = useMediaRevalidate();
+  const playbackSource = usePlaybackSource();
   const setMore = useCallback((node: HTMLButtonElement | null) => { moreRef.current = node; }, []);
   const returnFocus = () => moreRef.current?.isConnected && moreRef.current.getClientRects().length
     ? moreRef.current : findPaneCollectionRowFocusTarget(paneId, row.id);
   const successFocus = podcast?.target.kind === "Discovery" ? () => null : afterRemoval;
   const actionFocus = { get trigger() { return moreRef.current; }, returnFocus, afterRemoval: successFocus };
   useActionFocusRecovery(primaryControlRef, returnFocus);
+  const stored = media?.subject.kind === "Stored" ? media.subject.summary : null;
+  const href = row.primary.kind === "link" ? row.primary.href : null;
+  const migrated = parsed?.scheme === "media" && !occurrenceActions?.length;
+  const menuSubject: Subject | null = migrated ? {
+    head: { title: row.title.text, cover: remoteArtwork(row.artwork?.imageUrl ?? null),
+      byline: row.contributors.map(credit => credit.credited_name).join(", ") || null },
+    thing: stored && href ? { kind: "Media", summary: stored, playbackSource, href, knownDescriptor: media?.knownDescriptor ?? null } : { kind: "Ref" },
+    open: paneId && href ? { originPaneId: paneId, target: { href, labelHint: row.title.text } } : null,
+    link: directLinkSource(row.resourceRef, row.title.text),
+    here: [],
+    revalidate: () => { if (parsed) retryMedia([parsed.id]); },
+  } : null;
+  const dragContact = useSortableContact();
+  const { thing: menuEvents, more: menuTrigger } = useThingMenu(() => menuSubject, {
+    dragContact, returnFocus: () => returnFocus() ?? afterRemoval(),
+  });
   const title = row.title.segments
     ? <EmphasisSegments segments={row.title.segments} emphasisClassName={styles.mark} /> : row.title.text;
   const primary = typeLabel !== null && row.primary.kind !== "static"
@@ -86,7 +111,11 @@ export default function CollectionRow({
   ];
   const menuAvailable = rowActionsAvailable && Boolean(row.resourceRef || podcast !== null || sections.some((section) => section.actions.length > 0));
   const menuLabel = `more actions for ${row.title.text}${attention ? `: ${attention}` : ""}`;
-  const more = rowActionsAvailable && media?.subject.kind === "External" ? <ExternalMediaMenu
+  const useNewMenu = rowActionsAvailable && menuSubject !== null;
+  const more = useNewMenu ? <>
+    <OverflowMenuButton {...menuTrigger} ref={setMore} data-row-actions-control="" aria-label={menuLabel} />
+    {attention ? <span className={styles.attentionMark} aria-hidden="true">!</span> : null}
+  </> : rowActionsAvailable && media?.subject.kind === "External" ? <ExternalMediaMenu
     subject={media.subject} subjectKey={`collection:${row.id}`}
     triggerRef={moreRef} returnFocus={returnFocus}
   /> : rowActionsAvailable && podcast !== null && row.resourceRef === null ? <FeedMenu
@@ -120,7 +149,7 @@ export default function CollectionRow({
     case "Title": content = { kind: "Title" }; break;
     default: assertNever(row.presentation);
   }
-  const rootProps = { className, onAnimationEnd, "aria-current": row.selected ? "true" as const : undefined,
+  const rootProps = { ...(useNewMenu ? menuEvents : {}), className, onAnimationEnd, "aria-current": row.selected ? "true" as const : undefined,
     "aria-posinset": listPosition ? listPosition.index + 1 : undefined, "aria-setsize": listPosition?.count,
     "data-collection-row-id": row.id, "data-collection-item-kind": row.kind };
   if (layout === "Wall") {
@@ -145,7 +174,9 @@ export default function CollectionRow({
     controls={<>
       {row.kind === "note" && row.workDateMark ? <time className={styles.workDate} dateTime={row.workDateMark.date} aria-hidden="true">{row.workDateMark.label}</time> : null}
       {primaryControl ? <span ref={primaryControlRef} data-row-primary-control="">{primaryControl}</span> : null}
-      {row.resourceActions && rowActionsAvailable ? <ResourceActions subject={row.resourceActions} density="Row" returnFocus={returnFocus} afterRemoval={successFocus} /> : null}
+      {useNewMenu && menuSubject ? <Glyphs subject={menuSubject}
+        show={["Play", "Pause", "Resume", "Replay", "AddToLectern", "RemoveFromLectern", "CheckLectern", "RetryLectern", "AddToAll"]}
+        returnFocus={returnFocus} /> : row.resourceActions && rowActionsAvailable ? <ResourceActions subject={row.resourceActions} density="Row" returnFocus={returnFocus} afterRemoval={successFocus} /> : null}
       {more}
     </>}
   />;

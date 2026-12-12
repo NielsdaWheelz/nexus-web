@@ -1,9 +1,12 @@
 "use client";
 
+import { HOLD_MS, HOLD_SLOP_PX } from "@/lib/ui/hold";
 import {
   Fragment,
+  createContext,
   memo,
   useCallback,
+  useContext,
   useLayoutEffect,
   useRef,
   useState,
@@ -67,16 +70,19 @@ type Drag = {
   readonly titleLineClamp: string;
   readonly titleWraps: boolean;
   readonly epoch: number | null;
+  phase: "Armed" | "Moving";
   point: Point;
   release: Point | null;
 };
 type Press = Pick<Drag, "id" | "ids" | "revision" | "scopeKey" | "port" | "epoch"> & {
-  readonly pointerId: number;
-  readonly pointerType: string;
+  readonly contact: PointerEvent;
   touchId: number | null;
   invalidated: boolean;
   readonly releasePin: () => void;
 };
+
+const SortableContact = createContext<(event: PointerEvent) => boolean>(() => false);
+export const useSortableContact = () => useContext(SortableContact);
 
 function point(event: Event): Point | null {
   if (event instanceof MouseEvent) return { x: event.clientX, y: event.clientY };
@@ -117,9 +123,10 @@ const Row = memo(function Row({ item, enabled, dragging, renderItem, nodes, posi
 });
 
 /** One registered actor binds the admitted row before the unchanged sensor starts. */
-function GestureSurface({ rootRef, begin, canActivate, children }: {
+function GestureSurface({ rootRef, begin, admitted, canActivate, children }: {
   readonly rootRef: RefObject<HTMLDivElement | null>;
   readonly begin: (event: ReactPointerEvent<HTMLDivElement>) => HTMLLIElement | null;
+  readonly admitted: (event: PointerEvent) => boolean;
   readonly canActivate: (event: MouseEvent | TouchEvent) => boolean;
   readonly children: ReactNode;
 }) {
@@ -143,7 +150,7 @@ function GestureSurface({ rootRef, begin, canActivate, children }: {
     onTouchStart={event => {
       if (canActivate(event.nativeEvent)) draggable.listeners?.onTouchStart?.(event);
     }}>
-    {children}
+    <SortableContact.Provider value={admitted}>{children}</SortableContact.Provider>
   </div>;
 }
 
@@ -167,6 +174,7 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
   const root = useRef<HTMLDivElement>(null);
   const nodes = useRef(new Map<string, HTMLLIElement>()).current;
   const held = useRef<Press | null>(null);
+  const admitted = useCallback((event: PointerEvent) => held.current?.contact === event, []);
   const current = useRef({ items, order });
   useLayoutEffect(() => { current.current = { items, order }; });
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -184,7 +192,7 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
   const overlay = useOverlayContainer();
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: HOLD_MS, tolerance: HOLD_SLOP_PX } }),
   );
   useLayoutEffect(() => { painted.current = destination; }, [destination]);
 
@@ -194,6 +202,7 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
     const session = active.current;
     if (!session) return;
     active.current = null;
+    if (session.phase === "Armed") return;
     painted.current = null;
     setDrag(null);
     setDestination(null);
@@ -237,7 +246,7 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
         (event.pointerType !== "mouse" && event.pointerType !== "touch") ||
         latest.order.state.kind !== "Ready" || latest.items.length < 2 || !port || !visible() ||
         !acceptsTarget(node, event.target)) return null;
-    held.current = { id, pointerId: event.pointerId, pointerType: event.pointerType, port,
+    held.current = { id, contact: event.nativeEvent, port,
       scopeKey: latest.order.scopeKey, revision: latest.order.state.revision,
       ids: latest.items.map((item) => item.id), touchId: null, invalidated: false,
       epoch: readGeometry()?.epoch ?? null, releasePin: indexWindow.pin(id) };
@@ -249,10 +258,10 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
     const node = press ? nodes.get(press.id) : null;
     if (!press || !node || press.invalidated || event.defaultPrevented || !acceptsTarget(node, event.target)) return false;
     if (event instanceof MouseEvent) {
-      if (press.pointerType !== "mouse" || event.button !== 0 ||
+      if (press.contact.pointerType !== "mouse" || event.button !== 0 ||
           event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
     } else {
-      if (press.pointerType !== "touch" || event.touches.length !== 1) return false;
+      if (press.contact.pointerType !== "touch" || event.touches.length !== 1) return false;
       press.touchId = event.touches[0]!.identifier;
     }
     return true;
@@ -261,18 +270,18 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
   useLayoutEffect(() => {
     const added = (event: PointerEvent) => {
       const press = held.current;
-      if (press?.pointerType === "touch" && event.pointerType === "touch" &&
-          event.pointerId !== press.pointerId) invalidate();
+      if (press?.contact.pointerType === "touch" && event.pointerType === "touch" &&
+          event.pointerId !== press.contact.pointerId) invalidate();
     };
     const released = (event: PointerEvent) => {
-      if (event.pointerId !== held.current?.pointerId) return;
+      if (event.pointerId !== held.current?.contact.pointerId) return;
       if (event.type === "pointercancel") invalidate();
       else if (active.current) active.current.release = point(event);
       held.current?.releasePin(); held.current = null;
     };
     const contact = (event: TouchEvent) => {
       const press = held.current;
-      if (press?.pointerType === "touch" && (event.touches.length !== 1 ||
+      if (press?.contact.pointerType === "touch" && (event.touches.length !== 1 ||
           (press.touchId !== null && event.touches[0]?.identifier !== press.touchId))) invalidate();
     };
     const blurred = () => { invalidate(); held.current?.releasePin(); held.current = null; };
@@ -378,20 +387,27 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
     }, (error: unknown) => setDefect({ error }));
   };
 
+  const reveal = (session: Drag) => {
+    session.phase = "Moving";
+    setDrag(session);
+    setDestination(null);
+    setAnnouncement(`moving “${session.title}”, position ${session.ids.indexOf(session.id) + 1} of ${session.ids.length}.`);
+  };
+
   const start = (event: DragStartEvent) => {
     const press = held.current;
     if (!press) return;
     // Claim the physical gesture before asking whether its snapshot still lives.
-    suppressPointerReleaseClick(press.pointerId);
-    if (press.pointerType === "touch") press.port.dispatchEvent(new Event(TOUCH_DRAG_CLAIMED));
+    suppressPointerReleaseClick(press.contact.pointerId);
+    const touch = press.contact.pointerType === "touch";
+    if (touch) press.port.dispatchEvent(new Event(TOUCH_DRAG_CLAIMED));
     const latest = current.current;
     const id = press.id;
     const node = nodes.get(id);
     const title = node?.querySelector<HTMLElement>("[data-row-title]");
     const port = press.port;
     const origin = point(event.activatorEvent);
-    if (press.invalidated || press.id !== id || !valid(press) ||
-        latest.order.state.kind !== "Ready" || latest.items.length < 2 ||
+    if (press.invalidated || !valid(press) ||
         !node || !title || !port.isConnected || !origin ||
         !acceptsTarget(node, event.activatorEvent.target)) return;
     const source = node.getBoundingClientRect();
@@ -399,10 +415,10 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
     const titleRect = title.getBoundingClientRect();
     const session: Drag = {
       id, title: latest.items.find((item) => item.id === id)!.title.text,
-      ids: latest.items.map((item) => item.id), revision: latest.order.state.revision,
-      scopeKey: latest.order.scopeKey, port, scrollTop: port.scrollTop,
+      ids: press.ids, revision: press.revision,
+      scopeKey: press.scopeKey, port, scrollTop: port.scrollTop,
       epoch: press.epoch,
-      origin, point: origin, release: null, source,
+      phase: "Armed", origin, point: origin, release: null, source,
       titleBox: { left: titleRect.left - source.left, top: titleRect.top - source.top,
         width: titleRect.width, height: titleRect.height },
       titleStyle: {
@@ -417,9 +433,7 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
       titleLineClamp: font.webkitLineClamp,
     };
     active.current = session;
-    setDrag(session);
-    setDestination(null);
-    setAnnouncement(`moving “${session.title}”, position ${session.ids.indexOf(id) + 1} of ${session.ids.length}.`);
+    if (!touch) reveal(session);
   };
   const moved = (event: DragMoveEvent) => {
     const session = active.current;
@@ -428,6 +442,10 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
     // Core includes ancestor scroll in delta; pointer coordinates do not.
     session.point = { x: session.origin.x + event.delta.x,
       y: session.origin.y + event.delta.y - (session.port.scrollTop - session.scrollTop) };
+    if (session.phase === "Armed") {
+      if (Math.hypot(session.point.x - session.origin.x, session.point.y - session.origin.y) <= HOLD_SLOP_PX) return;
+      reveal(session);
+    }
     showDestination(session);
   };
 
@@ -500,6 +518,7 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
       onDragEnd={() => {
         const session = active.current;
         if (!session) return;
+        if (session.phase === "Armed") { active.current = null; return; }
         if (!session.release) return cancel();
         const target = locate(session, session.release);
         const shown = painted.current;
@@ -511,7 +530,7 @@ export default function SortableList({ items, order, renderItem, ariaLabel, busy
         move(session.id, shown.beforeId);
       }}
     >
-      <GestureSurface rootRef={root} begin={begin} canActivate={canActivate}>
+      <GestureSurface rootRef={root} begin={begin} admitted={admitted} canActivate={canActivate}>
         <ResourceList ref={listRef} ariaLabel={ariaLabel} busy={busy || indexWindow.plan.kind === "Measure"} windowed={indexWindow.plan.kind !== "Intrinsic"} measuring={indexWindow.plan.kind === "Measure"}>
           {(indexWindow.plan.kind === "Measure" ? [{ id: indexWindow.plan.sampleId, index: 0, gapBeforePx: 0 }] : indexWindow.plan.slots).map(slot => {
             const item = items[slot.index];

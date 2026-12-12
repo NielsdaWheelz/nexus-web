@@ -33,6 +33,7 @@ export default function MobileSheet({
   children,
   handleLabel,
   renderHeader,
+  stationaryEntrance = false,
   ...modal
 }: Omit<ModalProps, "open"> & {
   readonly active: boolean;
@@ -40,6 +41,7 @@ export default function MobileSheet({
   readonly className?: string;
   readonly handleLabel?: string;
   readonly renderHeader?: (input: { readonly requestDismiss: () => void }) => ReactNode;
+  readonly stationaryEntrance?: boolean;
   /** "soft" for in-context companion sheets. */
   readonly scrim?: "default" | "soft";
   /** The panel's id; also its interaction scope. */
@@ -67,12 +69,12 @@ export default function MobileSheet({
       scope={panelId}
       backdropClassName={[scrim === "soft" ? styles.softBackdrop : styles.backdrop, heightLimit === "available" && styles.available].filter(Boolean).join(" ")}
       backdropStyle={{ top: visualViewportTopPx, bottom: keyboardBottomInsetPx }}
-      className={[styles.panel, heightLimit === "available" && styles.available, fillHeight && styles.fillHeight, flushBottom && styles.flushBottom, className].filter(Boolean).join(" ")}
+      className={[styles.panel, stationaryEntrance && styles.stationary, heightLimit === "available" && styles.available, fillHeight && styles.fillHeight, flushBottom && styles.flushBottom, className].filter(Boolean).join(" ")}
     >
       {(requestDismiss) => (
         <>
           <SheetHeader ariaLabel={ariaLabel} handleLabel={handleLabel} renderHeader={renderHeader} requestDismiss={requestDismiss} />
-          <div ref={content} className={styles.content}>{children}</div>
+          <div ref={content} data-sheet-content className={styles.content}>{children}</div>
         </>
       )}
     </ModalFrame>
