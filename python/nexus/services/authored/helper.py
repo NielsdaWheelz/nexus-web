@@ -24,17 +24,12 @@ SCRIPT = (
 ) / "node/authored/helper.mjs"
 
 
-_node_path: str | None = None
-
-
-def node_binary(run: RunProcess = run_sync) -> str:
-    """Resolve the installed runtime behind a trusted toolchain shim, once."""
-    global _node_path
-    if _node_path is None:
-        resolved = run(["node", "-p", "process.execPath"], None, None)
-        resolved.check_returncode()
-        _node_path = resolved.stdout.decode().strip()
-    return _node_path
+def _node_command(*args: str) -> list[str]:
+    """The launcher supplies its selected node executable on PATH."""
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("Node.js executable is unavailable")
+    return [node, "--max-old-space-size=128", str(SCRIPT), *args]
 
 
 def merge(account_id: UUID, states: Corpus, changes: list[Change]) -> MergeResult:
@@ -57,7 +52,7 @@ def call(value: dict[str, Any], *, run: RunProcess = run_sync) -> Any:
         ensure_ascii=False,
     )
     result = run(
-        [node_binary(run), "--max-old-space-size=128", str(SCRIPT)],
+        _node_command(),
         payload.encode(),
         {"NODE_ENV": "production", "PATH": "/usr/local/bin:/usr/bin:/bin"},
     )
@@ -103,7 +98,7 @@ def source_windows(
         shutil.copyfileobj(events, source)
         source.seek(0)
         result = run(
-            [node_binary(run), "--max-old-space-size=128", str(SCRIPT), "--source-windows"],
+            _node_command("--source-windows"),
             source,
             {"NODE_ENV": "production", "PATH": "/usr/local/bin:/usr/bin:/bin"},
         )
