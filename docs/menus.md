@@ -124,7 +124,7 @@ this is the whole catalog: each kind's verbs in slot order, with the fact that s
 | about | metadata… | chooser | always. retry metadata moves inside it |
 | about | open source · download original | navigate | `verbs.source_url` · `verbs.has_file` |
 | about | refresh source | create | `verbs.refresh`. its `"Blocked"` arm dims it with the given reason. a pending admission shows `retry`, or `reload` for a stale build (`project.tsx:670-691`) |
-| about | retry source · repair source · repair search | create | `verbs.recovery`. a creator's offer is shown blocked |
+| about | retry source processing · repair source · repair search | create | `verbs.recovery`. a creator's offer is shown blocked |
 | danger | reset progress… | destroy | `verbs.progress_resettable` |
 | danger | remove from all… | chooser | a feed entry in the viewer's All (`verbs.feed_entry = "InAll"`). it opens the existing `RemoveFeedEntry` dialog, which reads its own facts and asks |
 | danger | remove from nexus… | destroy | not a feed entry. without `verbs.can_delete` → blocked: `only its owner can remove it.` |
