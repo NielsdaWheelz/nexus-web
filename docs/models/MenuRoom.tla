@@ -92,7 +92,13 @@ Choose(ticket) ==
   /\ Close
   /\ UNCHANGED <<visits, modal, sequence, retirement>>
 
+(* Both bounded admissions are spent and the host is resting. *)
+ExhaustedIdle ==
+  /\ visits = 2 /\ sequence = 2 /\ modal = 0 /\ menu = Empty /\ retirement = 0
+  /\ UNCHANGED vars
+
 Next ==
+  \/ ExhaustedIdle
   \/ EnterModal \/ (\E mode \in Modes, pane \in 0..1 : Open(mode, pane)) \/ Turn \/ ReplaceOpener \/ Redraw
   \/ (\E reenter \in BOOLEAN : LeaveModal(reenter)) \/ DrainRetirement \/ Escape
   \/ (\E ticket \in 1..2 : Choose(ticket))
