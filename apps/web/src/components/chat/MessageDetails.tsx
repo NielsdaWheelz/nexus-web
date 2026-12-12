@@ -12,8 +12,7 @@ import { truncateText } from "@/lib/display/format";
 import styles from "./MessageDetails.module.css";
 
 /** The run's recorded identity, attached references and observed actions. */
-const MessageDetails = memo(function MessageDetails({ id, message, actions, open, undone, trigger, onInspect }: {
-  id: string;
+const MessageDetails = memo(function MessageDetails({ message, actions, open, undone, trigger, onInspect }: {
   message: Message;
   actions: readonly MessageAction[];
   open: boolean;
@@ -35,7 +34,7 @@ const MessageDetails = memo(function MessageDetails({ id, message, actions, open
     }
   });
   if (open && !inspected) setInspected(true);
-  return <section ref={panel} id={id} className={styles.panel} hidden={!open} aria-label="message details" aria-live="off"
+  return <section ref={panel} className={styles.panel} hidden={!open} aria-label="message details" aria-live="off"
     onFocusCapture={(event) => {
       focused.current = {
         element: event.target,

@@ -7,7 +7,7 @@ import type { TurnKey } from "@/lib/chat/wire";
 import { getOverlayOpeners } from "@/lib/ui/overlay";
 import { paneVisibleBand } from "@/lib/panes/paneScroll";
 
-const ESTIMATED_TURN_HEIGHT = 160;
+const ESTIMATED_TURN_HEIGHT = 128;
 
 function firstAfter(ends: readonly number[], offset: number): number {
   let low = 0, high = ends.length;

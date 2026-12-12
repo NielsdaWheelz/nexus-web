@@ -15,3 +15,10 @@ resolve when lab admission probes candidate layouts under their existing
 locks, can use a healthy slot beside a bound one, and reports occupied ports
 when all layouts are unavailable. reproduce by binding the first port of a
 free slot on loopback and launching the ordinary lab with another slot free.
+
+on 2026-12-10, the colloquy browser rehearsal `20261210-130749-e356a7b5424f`
+acquired slot 2 and stopped before its driver on 31014. docker showed
+`supabase_kong_lab-auth-256c74b76cb9` still listening there. a disposable
+launcher held the unavailable slot's lock without deleting that container.
+the unchanged lab then ran on another slot. this is operator evidence, not
+an allocator fix.

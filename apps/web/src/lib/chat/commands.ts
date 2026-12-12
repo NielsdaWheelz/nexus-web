@@ -14,9 +14,10 @@ import { failureOf, rejected, refusal, type AcceptedReceipt, type Refusal, type 
 
 export type DraftRequest = Omit<RunCreateRequest, "expected_deletion_revision">;
 export type CommandDefect = Readonly<{ error: unknown; occurrence: number }>;
+type AdmissionOrigin = { readonly runId: string; readonly viewId: string; readonly visitId: string };
 export type ChatCommand =
-  | { readonly kind: "Send"; readonly request: DraftRequest; readonly runId: string; readonly viewId: string }
-  | { readonly kind: "RetryTurn"; readonly sourceRunId: string; readonly selection: Selection; readonly runId: string; readonly viewId: string }
+  | (AdmissionOrigin & { readonly kind: "Send"; readonly request: DraftRequest })
+  | (AdmissionOrigin & { readonly kind: "RetryTurn"; readonly sourceRunId: string; readonly question: string; readonly selection: Selection })
   | { readonly kind: "DeleteTurn"; readonly runId: string; readonly viewId: string };
 export type CommandOutcome =
   | { readonly kind: "Settled" | "Pending" | "Handled" }
@@ -75,6 +76,7 @@ export function revokeChatPreparation(accountId: string, viewId: string) {
  * Acceptance releases admission immediately; generation is the server's FIFO. */
 function createCommands(accountId: string) {
   let state: CommandState = IDLE_COMMAND;
+  let presentedRunId: string | null = null;
   let defect: CommandDefect | null = null;
   let occurrence = 0;
   let catalogRevision = 0;
@@ -84,7 +86,11 @@ function createCommands(accountId: string) {
   let pending: { command: ChatCommand; body: string | null; uncertain: boolean; attempt: number; controller: AbortController; prefix: Promise<CommandKey> | null; accepted: ((receipt: AcceptedReceipt) => void) | null } | null = null;
   const listeners = new Set<() => void>();
   const emit = () => { for (const listener of listeners) listener(); };
-  const set = (value: CommandState) => { state = value; emit(); };
+  const set = (value: CommandState) => {
+    state = value;
+    if (value.kind === "Idle") presentedRunId = null;
+    emit();
+  };
   const active = () => !retired && (typeof window === "undefined" || currentAccount === accountId);
   const settle = () => { pending = null; };
   const reportDefect = (error: unknown) => {
@@ -163,6 +169,13 @@ function createCommands(accountId: string) {
     isActive: active,
     canExecute: () => active() && state.kind === "Idle" && flight === null,
     getSnapshot: () => state,
+    getPresentedQuestion: () => presentedRunId,
+    acknowledgeQuestion(runId: string) {
+      if (state.kind !== "Busy" || state.command.kind === "DeleteTurn"
+        || state.command.runId !== runId || presentedRunId === runId) return;
+      presentedRunId = runId;
+      emit();
+    },
     getCatalogRevision: () => catalogRevision,
     // Each chat catalog read stamps the foreground and rejection revision. A failed read
     // retains the earlier accepted stamp, including while another tuple is edited.
@@ -188,7 +201,7 @@ function createCommands(accountId: string) {
       if (state.kind !== "Busy" || state.phase !== "Preparing" || pending?.command.viewId !== viewId) return;
       pending.controller.abort(); settle();
     },
-    clear() { retired = true; pending?.controller.abort(); pending = null; state = IDLE_COMMAND; emit(); listeners.clear(); },
+    clear() { retired = true; pending?.controller.abort(); pending = null; set(IDLE_COMMAND); listeners.clear(); },
   };
 }
 

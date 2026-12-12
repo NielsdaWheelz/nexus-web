@@ -647,7 +647,7 @@ function PaneView({
         </div> : null}
       </div>
       <Companion
-        resourceTitle={header.title}
+        resourceTitle={route.id === "librarian" ? label : header.title}
         paneId={paneId}
         presentation={presentation}
         isVisible={isPresented}
