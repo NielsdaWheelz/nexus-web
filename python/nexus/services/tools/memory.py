@@ -53,7 +53,12 @@ from pydantic import (
     model_validator,
 )
 from universal_memory import MemoryError, collect_ready_view, render_nexus_ready_view
-from universal_memory.policy import RESULT_BYTES, canonical_json
+from universal_memory.policy import (
+    PAIRING_PROJECTION,
+    PAIRING_PROJECTION_HEADER,
+    RESULT_BYTES,
+    canonical_json,
+)
 from universal_memory.tools import (
     MEMORY_OPEN_SPEC,
     MEMORY_READ_SPECS,
@@ -241,10 +246,11 @@ async def _call_memory(
         if (
             response.status_code != 200
             or "mcp-session-id" in response.headers
+            or response.headers.get(PAIRING_PROJECTION_HEADER) != str(PAIRING_PROJECTION)
             or response.headers.get("content-type", "").partition(";")[0].strip().lower()
             != "application/json"
         ):
-            raise MemoryError("unsupported")  # this server is stateless JSON, never SSE
+            raise MemoryError("unsupported")
         try:
             received = jsonrpc_message_adapter.validate_json(await response.aread(), by_name=False)
         except ValidationError:
@@ -257,7 +263,10 @@ async def _call_memory(
     try:
         async with httpx2.AsyncClient(
             transport=httpx2.AsyncHTTPTransport(uds=socket, trust_env=False),
-            headers={"authorization": "Bearer " + config.bearer.get_secret_value()},
+            headers={
+                "authorization": "Bearer " + config.bearer.get_secret_value(),
+                PAIRING_PROJECTION_HEADER: str(PAIRING_PROJECTION),
+            },
             timeout=HTTP_TIMEOUT,
             follow_redirects=False,
             trust_env=False,
@@ -353,7 +362,7 @@ def unavailable_orientation(code: str) -> str:
 
 
 async def read_orientation(config: MemoryClientConfig) -> str:
-    """Read one complete bounded snapshot; the caller owns the chat/processor grant."""
+    """Assemble the bounded briefing, keeping its explicit browse handle."""
 
     try:
         async with asyncio.timeout(HTTP_TIMEOUT_SECONDS):
@@ -408,8 +417,8 @@ def family(config: MemoryClientConfig | None) -> ToolFamily:
     revisions = {
         MEMORY_OPEN_SPEC.id: "nexus-shared-memory-open-v5",
         MEMORY_SEARCH_SPEC.id: "nexus-shared-memory-search-v4",
-        MEMORY_VIEW_SPEC.id: "nexus-shared-memory-view-v6",
-        MEMORY_ZOOM_SPEC.id: "nexus-shared-memory-zoom-v4",
+        MEMORY_VIEW_SPEC.id: "nexus-shared-memory-view-v7",
+        MEMORY_ZOOM_SPEC.id: "nexus-shared-memory-zoom-v5",
     }
     bindings = []
     for spec in specs:
