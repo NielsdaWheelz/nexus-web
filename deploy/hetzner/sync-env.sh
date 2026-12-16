@@ -151,7 +151,7 @@ import sys
 
 from nexus.services.tools.memory import load_memory_client_config
 from nexus.services.memory_capture import load_memory_capture_config
-from universal_memory.policy import canonical_json
+from nexus.schemas.memory import canonical_json
 from dotenv import dotenv_values
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -186,21 +186,13 @@ if capture is not None and (
     config is None
     or (config.owner_user_id, config.capture, config.admit)
     != (capture.owner_user_id, capture.capture, capture.admit)
-    or config.unix_socket != capture.unix_socket
 ):
     raise SystemExit("memory client and publisher declarations disagree")
-value = (
-    None
-    if config is None
-    else config.model_dump(mode="json", exclude_defaults=True) | {
-        "bearer": config.bearer.get_secret_value() if config.bearer is not None else None
-    }
-)
-Path(sys.argv[2]).write_text(canonical_json(value) + "\n")
-value = None if capture is None else capture.model_dump(mode="json", exclude_defaults=True) | {
-    "bearer": capture.bearer.get_secret_value()
-}
-Path(sys.argv[4]).write_text(canonical_json(value) + "\n")
+if config is not None and capture is not None and config.unix_socket == capture.unix_socket:
+    raise SystemExit("memory client and publisher must use distinct sockets")
+for path, declaration in ((sys.argv[2], config), (sys.argv[4], capture)):
+    value = declaration.model_dump(mode="json") if declaration is not None else None
+    Path(path).write_text(canonical_json(value) + "\n")
 PY
 memory_digest="$(sha256sum "$MEMORY" | cut -d' ' -f1)"
 printf '\nNEXUS_MEMORY_CLIENT_CONFIG_FILE=/etc/nexus/memory-config/%s.json\n' \

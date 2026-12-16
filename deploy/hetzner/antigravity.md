@@ -108,7 +108,7 @@ keep `useG1Credits=false`, terminal sandboxing enabled,
 `toolPermission="request-review"` and `agentMode=""` in the
 read-only settings. use the fully isolated host profile, whose auth state is
 visible only to `nexus-agi`. the signed-in runs used kernel `dfc64d2e`,
-provider-runtime `5fb2db1b` and universal-memory `0c69480f`; signed-in
+provider-runtime `5fb2db1b` and the memory client `0c69480f`. signed-in
 candidate evidence includes the native sessions `af34dd7c` (librarian),
 `cfb808db` (changed) and `46f4064a` (confirmed). app-owned writes, undo,
 queue settlement and evidence remain with nexus. the candidate account and

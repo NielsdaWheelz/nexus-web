@@ -1,6 +1,6 @@
 """Owner-only shared memory: the private client config, the MCP call and the tool bindings.
 
-Production runs without a config (``null``): every memory tool is unavailable and no
+Without a config (``null``), every memory tool is unavailable and no
 plan grants one. Generation core grants a memory plan only to the config's owner, in a
 chat, on a processor chain the config allows; the handler re-checks the owner.
 """
@@ -8,9 +8,9 @@ chat, on a processor chain the config allows; the handler re-checks the owner.
 from __future__ import annotations
 
 import asyncio
-import re
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Self
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 from xml.sax.saxutils import escape
 
@@ -25,6 +25,7 @@ from llm_tools import (
     ToolFamily,
     ToolSpec,
     Unavailable,
+    canonical_json_bytes,
 )
 from mcp import ClientSession
 from mcp.client.streamable_http import StreamableHTTPError, streamable_http_client
@@ -33,6 +34,8 @@ from mcp.types import (
     CONNECTION_CLOSED,
     INTERNAL_ERROR,
     REQUEST_TIMEOUT,
+    CallToolRequest,
+    CallToolRequestParams,
     CallToolResult,
     Implementation,
     JSONRPCError,
@@ -41,89 +44,32 @@ from mcp.types import (
     TextContent,
     jsonrpc_message_adapter,
 )
-from pydantic import (
-    AnyHttpUrl,
-    BaseModel,
-    ConfigDict,
-    Field,
-    JsonValue,
-    SecretStr,
-    TypeAdapter,
-    ValidationError,
-    model_validator,
-)
-from universal_memory import MemoryError, collect_ready_view, render_nexus_ready_view
-from universal_memory.policy import RESULT_BYTES, canonical_json
-from universal_memory.tools import (
-    MEMORY_OPEN_SPEC,
+from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
+
+from nexus.schemas.memory import Closed, SocketPath, ViewPage
+from nexus.services.tools.memory_specs import (
     MEMORY_READ_SPECS,
     MEMORY_SAVE_NOTE_SPEC,
-    MEMORY_SEARCH_SPEC,
     MEMORY_VIEW_SPEC,
-    MEMORY_ZOOM_SPEC,
+    RESULT_BYTES,
     MemoryToolFailure,
 )
-from universal_memory.types import ViewPage
+from nexus.services.tools.memory_view import render_view
 
 if TYPE_CHECKING:
     from nexus.services.tools.run import Call
 
 HTTP_TIMEOUT_SECONDS = 20.0
 HTTP_TIMEOUT = httpx2.Timeout(HTTP_TIMEOUT_SECONDS, connect=10.0)
-BEARER_PATTERN = re.compile(r"jmem_[0-9a-f]{64}")
 
 
-def valid_memory_transport(url: AnyHttpUrl, unix_socket: Path | None) -> bool:
-    if url.scheme == "https":
-        return unix_socket is None
-    return url.host in ("localhost", "127.0.0.1", "[::1]") and (
-        unix_socket is None or unix_socket.is_absolute()
-    )
-
-
-class MemoryClientConfig(BaseModel):
-    """The private deployment file: one owner, one endpoint, one bearer, its processors."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True, hide_input_in_errors=True)
-
-    client: Literal["nexus-owner"]
+class MemoryClientConfig(Closed):
     owner_user_id: UUID
-    mcp_url: AnyHttpUrl
-    bearer: SecretStr | None = Field(repr=False)
+    unix_socket: SocketPath
     connect: bool
     admit: bool
     capture: bool
-    processors: tuple[str, ...] = Field(max_length=16)
-    unix_socket: Path | None = None
-
-    @model_validator(mode="after")
-    def valid_client(self) -> Self:
-        url = self.mcp_url
-        if (
-            url.path != "/v1/mcp/"
-            or url.username is not None
-            or url.password is not None
-            or url.query is not None
-            or url.fragment is not None
-            or not valid_memory_transport(url, self.unix_socket)
-            or len(str(url).encode()) > 4096
-        ):
-            raise ValueError("memory endpoint must be private HTTPS or local HTTP /v1/mcp/")
-        if (self.bearer is not None) != self.connect or (
-            self.bearer is not None
-            and BEARER_PATTERN.fullmatch(self.bearer.get_secret_value()) is None
-        ):
-            raise ValueError("invalid memory bearer")
-        if (
-            len(self.processors) != len(set(self.processors))
-            or any(
-                not value.strip() or value != value.strip() or len(value.encode()) > 256
-                for value in self.processors
-            )
-            or (self.connect and "Nexus" not in self.processors)
-        ):
-            raise ValueError("invalid memory processor declaration")
-        return self
+    processors: tuple[str, ...]
 
     def allows(self, owner_user_id: UUID, processors: tuple[str, ...]) -> bool:
         return (
@@ -143,29 +89,41 @@ def load_memory_client_config(path: Path | None) -> MemoryClientConfig | None:
         raise RuntimeError("invalid private memory client configuration") from None
 
 
+class _UnsupportedReply(Exception): ...
+
+
+async def _check_response(response: httpx2.Response) -> None:
+    # The SDK follows same-origin redirects independently of httpx.
+    if not response.is_success:
+        raise _UnsupportedReply
+    content_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if "mcp-session-id" in response.headers or content_type == "text/event-stream":
+        raise _UnsupportedReply
+    sent = jsonrpc_message_adapter.validate_json(response.request.content, by_name=False)
+    if not isinstance(sent, JSONRPCRequest):
+        return  # notifications carry no result
+    if response.status_code != 200 or content_type != "application/json":
+        raise _UnsupportedReply
+    received = jsonrpc_message_adapter.validate_json(await response.aread(), by_name=False)
+    if not isinstance(received, (JSONRPCResponse, JSONRPCError)) or received.id != sent.id:
+        raise _UnsupportedReply
+
+
 def _http_failure(status: int) -> MemoryToolFailure:
-    if status == 401:
-        return MemoryToolFailure(code="unauthorized")
     if status == 403:
         return MemoryToolFailure(code="forbidden")
     if status == 429:
         return MemoryToolFailure(code="rate_limited")
-    return MemoryToolFailure(code="unavailable" if 500 <= status < 600 else "unsupported")
+    return MemoryToolFailure(code="unavailable" if status >= 500 else "unsupported")
 
 
-def _boundary_failure(error: BaseException) -> MemoryToolFailure | None:
-    """Classify known remote failures; a group containing a defect/cancel stays intact."""
-
-    if isinstance(error, BaseExceptionGroup):
+def _boundary_failure(error: Exception) -> MemoryToolFailure | None:
+    # The MCP transport runs in an anyio task group. Keep unrelated defects visible.
+    if isinstance(error, ExceptionGroup):
         failures = tuple(_boundary_failure(child) for child in error.exceptions)
-        first = failures[0]
-        if first is None or any(failure is None for failure in failures):
+        if None in failures:
             return None
-        if any(failure is not None and failure.code != first.code for failure in failures):
-            return MemoryToolFailure(code="unavailable")
-        return first
-    if isinstance(error, MemoryError):
-        return MemoryToolFailure.model_validate({"code": error.code})
+        return failures[0] if len(set(failures)) == 1 else MemoryToolFailure(code="unavailable")
     if isinstance(error, httpx2.HTTPStatusError):
         return _http_failure(error.response.status_code)
     if isinstance(error, MCPError):
@@ -177,9 +135,7 @@ def _boundary_failure(error: BaseException) -> MemoryToolFailure | None:
     if isinstance(
         error,
         (
-            httpx2.NetworkError,
-            httpx2.TimeoutException,
-            httpx2.RemoteProtocolError,
+            httpx2.HTTPError,
             StreamableHTTPError,
             anyio.EndOfStream,
             anyio.BrokenResourceError,
@@ -187,153 +143,96 @@ def _boundary_failure(error: BaseException) -> MemoryToolFailure | None:
         ),
     ):
         return MemoryToolFailure(code="unavailable")
-    if isinstance(error, (ValidationError, httpx2.DecodingError, httpx2.SSEError)):
+    if isinstance(error, (_UnsupportedReply, ValidationError)) or (
+        isinstance(error, RuntimeError)
+        and str(error).startswith("Unsupported protocol version from the server:")
+    ):
         return MemoryToolFailure(code="unsupported")
     return None
 
 
-async def _call_memory(
-    config: MemoryClientConfig, spec: ToolSpec[Any, Any, Any], arguments: dict[str, JsonValue]
-) -> Any:
+def _check_size(envelope: dict[str, JsonValue]) -> None:
+    try:
+        size = len(canonical_json_bytes(envelope))
+    except ValueError as error:
+        raise _UnsupportedReply from error
+    if size > RESULT_BYTES:
+        raise _UnsupportedReply
+
+
+async def _call_memory[T: BaseModel](
+    config: MemoryClientConfig, spec: ToolSpec[Any, T, Any], arguments: dict[str, JsonValue]
+) -> T:
     """One protocol session per call; a call is never resent."""
 
-    assert config.bearer is not None, "a connected client owns its read/save credential"
+    submitted = False
+    hook_failure: MemoryToolFailure | None = None
 
-    async def read_request(request: httpx2.Request) -> None:
-        # SDK redirects copy streams without caching request.content.
-        await request.aread()
+    async def track_submission(request: httpx2.Request) -> None:
+        nonlocal submitted
+        sent = jsonrpc_message_adapter.validate_json(request.content, by_name=False)
+        if isinstance(sent, JSONRPCRequest) and sent.method == "tools/call":
+            submitted = True
 
     async def check_response(response: httpx2.Response) -> None:
-        if response.request.method != "POST":
-            return
-        # The SDK discards these statuses and can log private malformed bodies.
+        # The SDK can swallow notification errors and report only a closed stream.
+        nonlocal hook_failure
         if response.status_code >= 400:
-            raise MemoryError(_http_failure(response.status_code).code)
-        if 300 <= response.status_code < 400:
-            location = response.headers.get("location")
-            if response.status_code not in (307, 308) or location is None:
-                raise MemoryError("unsupported")
-            url = response.request.url
-            try:
-                target = url.join(location)
-            except httpx2.InvalidURL:
-                raise MemoryError("unsupported") from None
-            same_origin = (url.scheme, url.host, url.port) == (
-                target.scheme,
-                target.host,
-                target.port,
-            )
-            https_upgrade = (
-                url.host == target.host
-                and url.scheme == "http"
-                and url.port is None
-                and target.scheme == "https"
-                and target.port is None
-            )
-            if target.userinfo or not (same_origin or https_upgrade):
-                raise MemoryError("unsupported")
-            return  # let the SDK follow its supported method-preserving redirect
-        if response.status_code == 202:
-            return  # the SDK distinguishes notification acknowledgement from a lost reply
-        sent = jsonrpc_message_adapter.validate_json(response.request.content, by_name=False)
-        if not isinstance(sent, JSONRPCRequest):
-            return  # notification replies carry no result, including 200/204
-        if (
-            response.status_code != 200
-            or "mcp-session-id" in response.headers
-            or response.headers.get("content-type", "").partition(";")[0].strip().lower()
-            != "application/json"
-        ):
-            raise MemoryError("unsupported")  # this server is stateless JSON, never SSE
+            hook_failure = _http_failure(response.status_code)
+            response.raise_for_status()
         try:
-            received = jsonrpc_message_adapter.validate_json(await response.aread(), by_name=False)
-        except ValidationError:
-            raise MemoryError("unsupported") from None
-        if not isinstance(received, (JSONRPCResponse, JSONRPCError)) or received.id != sent.id:
-            raise MemoryError("unsupported")
+            await _check_response(response)
+        except (_UnsupportedReply, ValidationError):
+            hook_failure = MemoryToolFailure(code="unsupported")
+            raise
 
-    submitted = False
-    socket = str(config.unix_socket) if config.unix_socket is not None else None
     try:
-        async with httpx2.AsyncClient(
-            transport=httpx2.AsyncHTTPTransport(uds=socket, trust_env=False),
-            headers={"authorization": "Bearer " + config.bearer.get_secret_value()},
-            timeout=HTTP_TIMEOUT,
-            follow_redirects=False,
-            trust_env=False,
-            event_hooks={"request": [read_request], "response": [check_response]},
-        ) as http:
-            async with streamable_http_client(str(config.mcp_url), http_client=http) as (
+        async with (
+            httpx2.AsyncClient(
+                transport=httpx2.AsyncHTTPTransport(uds=str(config.unix_socket), trust_env=False),
+                timeout=HTTP_TIMEOUT,
+                follow_redirects=False,
+                trust_env=False,
+                event_hooks={"request": [track_submission], "response": [check_response]},
+            ) as http,
+            streamable_http_client("http://memory.local/v1/mcp/", http_client=http) as (
                 read,
                 write,
-            ):
-                async with ClientSession(
-                    read,
-                    write,
-                    client_info=Implementation(name="nexus-owner", version="1"),
-                    read_timeout_seconds=HTTP_TIMEOUT_SECONDS,
-                ) as client:
-                    try:
-                        await client.initialize()
-                    except RuntimeError as error:
-                        # This one pinned-SDK handshake failure has no concrete type.
-                        if not str(error).startswith(
-                            "Unsupported protocol version from the server:"
-                        ):
-                            raise
-                        raise MemoryError("unsupported") from None
-                    name = str(spec.id).replace(".", "_")
-                    tools = await client.list_tools()
-                    if not any(
-                        tool.name == name and tool.output_schema is None for tool in tools.tools
-                    ):
-                        raise MemoryError("unsupported")
-                    submitted = True
-                    result = await client.call_tool(
-                        name, arguments, allow_input_required=True, allow_claimed=True
-                    )
-        if (
-            not isinstance(result, CallToolResult)
-            or result.structured_content is not None
-            or len(result.content) != 1
-            or not isinstance(result.content[0], TextContent)
+            ),
+            ClientSession(
+                read,
+                write,
+                client_info=Implementation(name="nexus-owner", version="1"),
+                read_timeout_seconds=HTTP_TIMEOUT_SECONDS,
+            ) as client,
         ):
-            raise MemoryError("unsupported")
-        try:
-            size = len(
-                canonical_json(
-                    result.model_dump(mode="json", exclude_none=True, by_alias=True)
-                ).encode()
+            await client.initialize()
+            # call_tool implicitly fetches the remote schema. Our local spec owns decoding.
+            result = await client.send_request(
+                CallToolRequest(
+                    params=CallToolRequestParams(
+                        name=str(spec.id).replace(".", "_"), arguments=arguments
+                    )
+                ),
+                CallToolResult,
             )
-        except UnicodeEncodeError:
-            raise MemoryError("unsupported") from None
-        if size > RESULT_BYTES:
-            raise MemoryError("unsupported")
+        _check_size(result.model_dump(mode="json", exclude_none=True, by_alias=True))
+        if len(result.content) != 1 or not isinstance(result.content[0], TextContent):
+            raise _UnsupportedReply
         body = result.content[0].text
+        # Match run._complete after decoding has filled in any omitted defaults.
         if result.is_error:
-            failure = MemoryToolFailure.model_validate_json(body, strict=True)
-            raise MemoryError(failure.code)
-        return TypeAdapter(spec.success_type).validate_json(body, strict=True)
-    except (
-        MemoryError,
-        httpx2.HTTPStatusError,
-        httpx2.NetworkError,
-        httpx2.TimeoutException,
-        httpx2.RemoteProtocolError,
-        httpx2.DecodingError,
-        httpx2.SSEError,
-        MCPError,
-        StreamableHTTPError,
-        anyio.EndOfStream,
-        anyio.BrokenResourceError,
-        anyio.ClosedResourceError,
-        ValidationError,
-        BaseExceptionGroup,
-    ) as error:
-        failure = _boundary_failure(error)
+            failure = MemoryToolFailure.model_validate_json(body)
+            _check_size({"type": "Failure", "error": failure.model_dump(mode="json")})
+            raise DeclaredToolFailure(failure, actual_attempts=0)
+        value = spec.success_type.model_validate_json(body, strict=True)
+        _check_size({"type": "Success", "value": value.model_dump(mode="json")})
+        return value
+    except Exception as error:
+        failure = hook_failure if hook_failure is not None else _boundary_failure(error)
         if failure is None:
             raise
-        if submitted and spec is MEMORY_SAVE_NOTE_SPEC:
+        if submitted and spec is MEMORY_SAVE_NOTE_SPEC and failure.code == "unavailable":
             failure = failure.model_copy(
                 update={
                     "notice": failure.notice
@@ -352,33 +251,32 @@ def unavailable_orientation(code: str) -> str:
     )
 
 
+async def _view_pages(config: MemoryClientConfig) -> AsyncIterator[ViewPage]:
+    page = await _call_memory(config, MEMORY_VIEW_SPEC, {})
+    yield page
+    while page.cursor is not None:
+        page = await _call_memory(config, MEMORY_VIEW_SPEC, {"cursor": page.cursor})
+        yield page
+
+
 async def read_orientation(config: MemoryClientConfig) -> str:
     """Read one complete bounded snapshot; the caller owns the chat/processor grant."""
 
     try:
         async with asyncio.timeout(HTTP_TIMEOUT_SECONDS):
-
-            async def next_page(cursor: str) -> ViewPage:
-                return await _call_memory(config, MEMORY_VIEW_SPEC, {"cursor": cursor})
-
-            first = await _call_memory(config, MEMORY_VIEW_SPEC, {})
             try:
-                view = await collect_ready_view(first, next_page)
+                return await render_view(_view_pages(config))
             except DeclaredToolFailure as error:
                 if (
                     not isinstance(error.error, MemoryToolFailure)
                     or error.error.code != "stale_view"
                 ):
                     raise
-                first = await _call_memory(config, MEMORY_VIEW_SPEC, {})
-                view = await collect_ready_view(first, next_page)
-            return render_nexus_ready_view(view)
+                return await render_view(_view_pages(config))
     except DeclaredToolFailure as error:
         assert isinstance(error.error, MemoryToolFailure)
         return unavailable_orientation(error.error.code)
-    except MemoryError as error:
-        return unavailable_orientation(error.code)
-    except ValidationError:
+    except ValueError:
         return unavailable_orientation("unsupported")
     except TimeoutError:
         return unavailable_orientation("unavailable")
@@ -405,18 +303,14 @@ def family(config: MemoryClientConfig | None) -> ToolFamily:
     """The memory bindings: available when configured and connected; saves when admitted."""
 
     specs = (*MEMORY_READ_SPECS, MEMORY_SAVE_NOTE_SPEC)
-    revisions = {
-        MEMORY_OPEN_SPEC.id: "nexus-shared-memory-open-v5",
-        MEMORY_SEARCH_SPEC.id: "nexus-shared-memory-search-v4",
-        MEMORY_VIEW_SPEC.id: "nexus-shared-memory-view-v6",
-        MEMORY_ZOOM_SPEC.id: "nexus-shared-memory-zoom-v4",
-    }
     bindings = []
     for spec in specs:
-        if config is None:
-            execute: Any = Unavailable("shared memory is not configured")
-        elif not config.connect or (spec is MEMORY_SAVE_NOTE_SPEC and not config.admit):
-            execute = Unavailable("shared memory is not connected or admitted")
+        if (
+            config is None
+            or not config.connect
+            or (spec is MEMORY_SAVE_NOTE_SPEC and not config.admit)
+        ):
+            execute: Any = Unavailable("shared memory is not connected or admitted")
         else:
             execute = Available(_handler(spec, config))
         bindings.append(
@@ -424,7 +318,7 @@ def family(config: MemoryClientConfig | None) -> ToolFamily:
                 spec=spec,
                 execute=execute,
                 replay_policy=ReplayPolicy.ReDispatchable,
-                implementation_revision=revisions.get(spec.id, "nexus-shared-memory-v3"),
+                implementation_revision="nexus-memory-uds-v1",
                 policy_epoch=PolicyEpoch("nexus-shared-memory-v1"),
                 policy_inputs={},
             )

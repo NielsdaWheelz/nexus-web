@@ -29,14 +29,21 @@ x-codex-egress-conf: &codex-egress-conf |
       }
   }
 
-x-memory-socket: &memory-socket
+x-memory-read: &memory-read
   type: bind
-  source: /run/jarvis-nexus-memory
-  target: /run/nexus-memory
+  source: /run/memory/nexus-read
+  target: /run/memory/read
   read_only: true
   bind:
-    # A host without the proxy can still run with memory disabled.
-    create_host_path: true
+    create_host_path: false
+
+x-memory-ingest: &memory-ingest
+  type: bind
+  source: /run/memory/nexus-ingest
+  target: /run/memory/ingest
+  read_only: true
+  bind:
+    create_host_path: false
 
 services:
   postgres:
@@ -159,7 +166,7 @@ services:
       default: {}
     group_add: ["28080"]
     volumes:
-      - *memory-socket
+      - *memory-read
       - nexus_codex_run:/tmp/codex-daemon-10001:ro
       - type: bind
         source: ${NEXUS_MEMORY_CLIENT_CONFIG_FILE:?publish the private memory declaration}
@@ -220,9 +227,7 @@ services:
 
   worker-interactive:
     image: ${WORKER_IMAGE:?set an immutable candidate digest}
-    group_add:
-      - "10002"
-      - "28080"
+    group_add: ["10002", "28080"]
     cgroup_parent: system-nexus.slice
     restart: unless-stopped
     mem_reservation: 128m
@@ -248,7 +253,7 @@ services:
       nexus-codex-agent-host:
         condition: service_started
     volumes:
-      - *memory-socket
+      - *memory-read
       - nexus_codex_run:/tmp/codex-daemon-10001
       # Empty on disabled installations. The agent credential store is never mounted.
       - /run/nexus-antigravity:/run/nexus-antigravity
@@ -309,9 +314,9 @@ services:
       nexus-codex-agent-host:
         condition: service_started
     # 10002 lets the opt-in metadata research bind its Antigravity bridge.
-    group_add: ["10002", "28080"]
+    group_add: ["10002", "28081"]
     volumes:
-      - *memory-socket
+      - *memory-ingest
       - /var/lib/nexus/parser-tmp:/var/lib/nexus/parser-tmp
       - nexus_codex_run:/tmp/codex-daemon-10001
       # Empty on disabled installations. The agent credential store is never mounted.

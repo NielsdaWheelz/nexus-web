@@ -10,14 +10,28 @@ x-memory-config: &memory-config
 
 services:
   worker-interactive:
+    group_add: ["10002", "28080"]
     environment:
       MEMORY_CLIENT_CONFIG_PATH: /run/secrets/nexus-memory-client.json
     volumes:
       - *memory-config
+      - type: bind
+        source: /run/memory/nexus-read
+        target: /run/memory/read
+        read_only: true
+        bind:
+          create_host_path: false
   worker-background:
+    group_add: ["10002", "28081"]
     environment:
       MEMORY_CAPTURE_CONFIG_PATH: /run/secrets/nexus-memory-capture.json
     volumes:
+      - type: bind
+        source: /run/memory/nexus-ingest
+        target: /run/memory/ingest
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${NEXUS_MEMORY_CAPTURE_CONFIG_FILE:?set the memory publisher configuration file}
         target: /run/secrets/nexus-memory-capture.json
