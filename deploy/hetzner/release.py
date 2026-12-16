@@ -1184,7 +1184,6 @@ def release(
     workspace: Path,
     *,
     initialize_native_host: bool,
-    enroll_retained_memory: tuple[UUID, int, int, int] | None,
 ) -> None:
     candidate = preflight(source_sha, workspace, deploying=True)
     note("validating the candidate Compose manifest with every release profile")
@@ -1291,17 +1290,6 @@ else:
         raise Failure("postgres requires pg15 with preloaded pg_search 0.26.2 available")
     migrate(candidate)
     runtime_access(candidate, running=False)
-
-    if enroll_retained_memory is not None:
-        owner, count, next_seq, deletion_revision = enroll_retained_memory
-        note("enrolling retained librarian turns with writers stopped")
-        receipt = compose(
-            candidate,
-            "run --rm --no-deps --no-TTY worker-background nexus memory-capture-enroll-retained "
-            f"{owner} --expect-count {count} --expect-next-seq {next_seq} "
-            f"--expect-deletion-revision {deletion_revision}",
-        )
-        note(receipt.strip())
 
     start(candidate)
     assert_resource_limits(candidate)
@@ -1550,12 +1538,6 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="explicit first installation of native identity after stopped writers and backup",
     )
-    parser.add_argument(
-        "--enroll-retained-memory",
-        nargs=4,
-        metavar=("OWNER", "COUNT", "NEXT_SEQ", "DELETION_REVISION"),
-        help="explicit first capture enrollment including the reviewed retained librarian turns",
-    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--profile-lectern",
@@ -1576,11 +1558,7 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     source_sha: str | None = arguments.source_sha
     if arguments.profile_lectern is not None:
-        if (
-            source_sha is not None
-            or arguments.initialize_native_host
-            or arguments.enroll_retained_memory is not None
-        ):
+        if source_sha is not None or arguments.initialize_native_host:
             parser.error("--profile-lectern takes no source SHA or release options")
         return profile_lectern(arguments.profile_lectern)
     if source_sha is not None and SHA.fullmatch(source_sha) is None:
@@ -1589,17 +1567,6 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("original-cohort restoration takes no candidate SHA")
     if arguments.initialize_native_host and (arguments.check or arguments.restore_original):
         parser.error("--initialize-native-host applies only to a release")
-    retained = None
-    if arguments.enroll_retained_memory is not None:
-        if arguments.check or arguments.restore_original:
-            parser.error("--enroll-retained-memory applies only to a release")
-        owner, count, next_seq, revision = arguments.enroll_retained_memory
-        try:
-            retained = (UUID(owner), int(count), int(next_seq), int(revision))
-        except ValueError:
-            parser.error("retained memory enrollment needs an owner UUID and three integers")
-        if min(retained[1:]) < 1:
-            parser.error("the retained count, next sequence and deletion revision must be positive")
     if not arguments.check and not arguments.restore_original and source_sha is None:
         parser.error("a release requires its source SHA")
     with tempfile.TemporaryDirectory(prefix="nexus-release.") as temporary:
@@ -1632,7 +1599,6 @@ def main(argv: list[str] | None = None) -> int:
                     str(source_sha),
                     Path(temporary),
                     initialize_native_host=arguments.initialize_native_host,
-                    enroll_retained_memory=retained,
                 )
     return 0
 

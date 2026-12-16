@@ -23,7 +23,6 @@ from llm_tools import (
     ToolSpec,
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from universal_memory.tools import MEMORY_READ_SPECS, MEMORY_SAVE_NOTE_SPEC
 
 from nexus.db.models import MediaKind
 from nexus.schemas.assistant_writes import MachineAuthorshipOut
@@ -47,6 +46,7 @@ from nexus.services.media_read_map import _MAX_MAP_SECTIONS, READ_DOCUMENT_MAX_C
 from nexus.services.resource_items.capabilities import app_search_scope_hint
 from nexus.services.search.policy import FOREGROUND_SEARCH_SECONDS
 from nexus.services.search.query import SEARCH_FORMATS, SEARCH_KINDS, MediaFormat, SearchKind
+from nexus.services.tools.memory_specs import MEMORY_READ_SPECS, MEMORY_SAVE_NOTE_SPEC
 
 type ResultKind = Literal["retrieval", "navigation", "mutation"]
 type ContributorRole = Annotated[

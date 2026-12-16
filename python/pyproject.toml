@@ -17,7 +17,6 @@ dependencies = [
     "httpx>=0.28.0",
     "openai==2.53.0",
     "mcp==2.3.0",
-    "universal-memory==0.1.0",
     "structlog>=24.1.0",
     "lxml>=5.0.0",
     "numpy>=2.5.3",
@@ -52,13 +51,11 @@ build-backend = "hatchling.build"
 packages = ["nexus"]
 
 [tool.uv]
-# Keep the Nexus tool-runtime pin while adopting the shared ready-view codec.
 override-dependencies = [
     "llm-tools @ git+https://github.com/NielsdaWheelz/llm-tools.git@8989f3afdcc640f775bd0cc9e7a0b4c246f10e57",
 ]
 
 [tool.uv.sources]
-universal-memory = { git = "https://github.com/NielsdaWheelz/universal-memory.git", rev = "27a077bfd544e90461c1fd8faabdcddc4ac26189" }
 provider-runtime = { git = "https://github.com/NielsdaWheelz/llm-calling.git", rev = "77a94598d100a7bb8f9ef4de54c6d3d03acedbe7" }
 llm-agent-kernel = { git = "https://github.com/NielsdaWheelz/llm-agent-kernel.git", rev = "f18ac39c605e17c18bffc0b80c6f31efa5b1fa0e" }
 

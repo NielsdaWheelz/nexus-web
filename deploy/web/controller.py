@@ -51,18 +51,7 @@ def main() -> int:
         action="store_true",
         help="explicit first installation of native identity after stopped writers and backup",
     )
-    parser.add_argument(
-        "--enroll-retained-memory",
-        nargs=4,
-        metavar=("OWNER", "COUNT", "NEXT_SEQ", "DELETION_REVISION"),
-        help="explicit first capture enrollment including the reviewed retained librarian turns",
-    )
     arguments = parser.parse_args()
-    backend_options = []
-    if arguments.initialize_native_host:
-        backend_options.append("--initialize-native-host")
-    if arguments.enroll_retained_memory is not None:
-        backend_options.extend(("--enroll-retained-memory", *arguments.enroll_retained_memory))
     signal.signal(signal.SIGTERM, interrupt)
     stage = "preflight"
     backend_started = False
@@ -215,7 +204,7 @@ def main() -> int:
                     "-B",
                     str(ROOT / "deploy/hetzner/release.py"),
                     source,
-                    *backend_options,
+                    *(("--initialize-native-host",) if arguments.initialize_native_host else ()),
                 ),
                 timeout=None,  # the backend owner bounds its own phases, including backup lock wait.
             )
