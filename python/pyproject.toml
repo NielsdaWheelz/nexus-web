@@ -16,7 +16,7 @@ dependencies = [
     "httpcore>=1.0.9",
     "httpx>=0.28.0",
     "openai==2.53.0",
-    "mcp==2.3.0",
+    "httpx2>=2.13.1",
     "structlog>=24.1.0",
     "lxml>=5.0.0",
     "numpy>=2.5.3",

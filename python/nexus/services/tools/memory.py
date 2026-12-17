@@ -1,20 +1,13 @@
-"""Owner-only shared memory: the private client config, the MCP call and the tool bindings.
-
-Without a config (``null``), every memory tool is unavailable and no
-plan grants one. Generation core grants a memory plan only to the config's owner, in a
-chat, on a processor chain the config allows; the handler re-checks the owner.
-"""
+"""owner-only shared memory over the configured unix socket."""
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 from xml.sax.saxutils import escape
 
-import anyio
 import httpx2
 from llm_tools import (
     Available,
@@ -26,41 +19,19 @@ from llm_tools import (
     ToolSpec,
     Unavailable,
     canonical_json_bytes,
+    prompt_json_text,
 )
-from mcp import ClientSession
-from mcp.client.streamable_http import StreamableHTTPError, streamable_http_client
-from mcp.shared.exceptions import MCPError
-from mcp.types import (
-    CONNECTION_CLOSED,
-    INTERNAL_ERROR,
-    REQUEST_TIMEOUT,
-    CallToolRequest,
-    CallToolRequestParams,
-    CallToolResult,
-    Implementation,
-    JSONRPCError,
-    JSONRPCRequest,
-    JSONRPCResponse,
-    TextContent,
-    jsonrpc_message_adapter,
-)
-from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
+from pydantic import BaseModel, JsonValue, TypeAdapter
 
-from nexus.schemas.memory import Closed, SocketPath, ViewPage
+from nexus.schemas.memory import Closed, MemoryToolFailure, SocketPath, ViewResult
 from nexus.services.tools.memory_specs import (
     MEMORY_READ_SPECS,
     MEMORY_SAVE_NOTE_SPEC,
     MEMORY_VIEW_SPEC,
-    RESULT_BYTES,
-    MemoryToolFailure,
 )
-from nexus.services.tools.memory_view import render_view
 
 if TYPE_CHECKING:
     from nexus.services.tools.run import Call
-
-HTTP_TIMEOUT_SECONDS = 20.0
-HTTP_TIMEOUT = httpx2.Timeout(HTTP_TIMEOUT_SECONDS, connect=10.0)
 
 
 class MemoryClientConfig(Closed):
@@ -89,157 +60,58 @@ def load_memory_client_config(path: Path | None) -> MemoryClientConfig | None:
         raise RuntimeError("invalid private memory client configuration") from None
 
 
-class _UnsupportedReply(Exception): ...
-
-
-async def _check_response(response: httpx2.Response) -> None:
-    # The SDK follows same-origin redirects independently of httpx.
-    if not response.is_success:
-        raise _UnsupportedReply
-    content_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
-    if "mcp-session-id" in response.headers or content_type == "text/event-stream":
-        raise _UnsupportedReply
-    sent = jsonrpc_message_adapter.validate_json(response.request.content, by_name=False)
-    if not isinstance(sent, JSONRPCRequest):
-        return  # notifications carry no result
-    if response.status_code != 200 or content_type != "application/json":
-        raise _UnsupportedReply
-    received = jsonrpc_message_adapter.validate_json(await response.aread(), by_name=False)
-    if not isinstance(received, (JSONRPCResponse, JSONRPCError)) or received.id != sent.id:
-        raise _UnsupportedReply
-
-
-def _http_failure(status: int) -> MemoryToolFailure:
-    if status == 403:
-        return MemoryToolFailure(code="forbidden")
-    if status == 429:
-        return MemoryToolFailure(code="rate_limited")
-    return MemoryToolFailure(code="unavailable" if status >= 500 else "unsupported")
-
-
-def _boundary_failure(error: Exception) -> MemoryToolFailure | None:
-    # The MCP transport runs in an anyio task group. Keep unrelated defects visible.
-    if isinstance(error, ExceptionGroup):
-        failures = tuple(_boundary_failure(child) for child in error.exceptions)
-        if None in failures:
-            return None
-        return failures[0] if len(set(failures)) == 1 else MemoryToolFailure(code="unavailable")
-    if isinstance(error, httpx2.HTTPStatusError):
-        return _http_failure(error.response.status_code)
-    if isinstance(error, MCPError):
-        return MemoryToolFailure(
-            code="unavailable"
-            if error.code in (CONNECTION_CLOSED, REQUEST_TIMEOUT, INTERNAL_ERROR)
-            else "unsupported"
-        )
-    if isinstance(
-        error,
-        (
-            httpx2.HTTPError,
-            StreamableHTTPError,
-            anyio.EndOfStream,
-            anyio.BrokenResourceError,
-            anyio.ClosedResourceError,
-        ),
-    ):
-        return MemoryToolFailure(code="unavailable")
-    if isinstance(error, (_UnsupportedReply, ValidationError)) or (
-        isinstance(error, RuntimeError)
-        and str(error).startswith("Unsupported protocol version from the server:")
-    ):
-        return MemoryToolFailure(code="unsupported")
-    return None
-
-
-def _check_size(envelope: dict[str, JsonValue]) -> None:
-    try:
-        size = len(canonical_json_bytes(envelope))
-    except ValueError as error:
-        raise _UnsupportedReply from error
-    if size > RESULT_BYTES:
-        raise _UnsupportedReply
-
-
 async def _call_memory[T: BaseModel](
-    config: MemoryClientConfig, spec: ToolSpec[Any, T, Any], arguments: dict[str, JsonValue]
+    config: MemoryClientConfig,
+    spec: ToolSpec[Any, T, Any],
+    arguments: dict[str, JsonValue],
+    deadline: float | None = None,
 ) -> T:
-    """One protocol session per call; a call is never resent."""
-
-    submitted = False
-    hook_failure: MemoryToolFailure | None = None
-
-    async def track_submission(request: httpx2.Request) -> None:
-        nonlocal submitted
-        sent = jsonrpc_message_adapter.validate_json(request.content, by_name=False)
-        if isinstance(sent, JSONRPCRequest) and sent.method == "tools/call":
-            submitted = True
-
-    async def check_response(response: httpx2.Response) -> None:
-        # The SDK can swallow notification errors and report only a closed stream.
-        nonlocal hook_failure
-        if response.status_code >= 400:
-            hook_failure = _http_failure(response.status_code)
-            response.raise_for_status()
-        try:
-            await _check_response(response)
-        except (_UnsupportedReply, ValidationError):
-            hook_failure = MemoryToolFailure(code="unsupported")
-            raise
-
+    endpoint = "notes" if spec is MEMORY_SAVE_NOTE_SPEC else spec.id.removeprefix("memory.")
+    timeout = 10.0
+    if deadline is not None:
+        # The fence consumed part of the tool budget. Reserve time to report a lost receipt.
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            raise TimeoutError
+        timeout = min(timeout, remaining * 0.9)
     try:
         async with (
+            asyncio.timeout(timeout),
             httpx2.AsyncClient(
                 transport=httpx2.AsyncHTTPTransport(uds=str(config.unix_socket), trust_env=False),
-                timeout=HTTP_TIMEOUT,
-                follow_redirects=False,
+                timeout=timeout,
                 trust_env=False,
-                event_hooks={"request": [track_submission], "response": [check_response]},
             ) as http,
-            streamable_http_client("http://memory.local/v1/mcp/", http_client=http) as (
-                read,
-                write,
-            ),
-            ClientSession(
-                read,
-                write,
-                client_info=Implementation(name="nexus-owner", version="1"),
-                read_timeout_seconds=HTTP_TIMEOUT_SECONDS,
-            ) as client,
         ):
-            await client.initialize()
-            # call_tool implicitly fetches the remote schema. Our local spec owns decoding.
-            result = await client.send_request(
-                CallToolRequest(
-                    params=CallToolRequestParams(
-                        name=str(spec.id).replace(".", "_"), arguments=arguments
-                    )
-                ),
-                CallToolResult,
+            response = await http.post(f"http://memory.local/v1/{endpoint}", json=arguments)
+        if response.status_code == 200:
+            value = spec.success_type.model_validate_json(response.content)
+            # SQL integers and expanded defaults must fit the tool ledger's canonical JSON.
+            result = canonical_json_bytes(
+                {"type": "Success", "value": value.model_dump(mode="json")}
             )
-        _check_size(result.model_dump(mode="json", exclude_none=True, by_alias=True))
-        if len(result.content) != 1 or not isinstance(result.content[0], TextContent):
-            raise _UnsupportedReply
-        body = result.content[0].text
-        # Match run._complete after decoding has filled in any omitted defaults.
-        if result.is_error:
-            failure = MemoryToolFailure.model_validate_json(body)
-            _check_size({"type": "Failure", "error": failure.model_dump(mode="json")})
-            raise DeclaredToolFailure(failure, actual_attempts=0)
-        value = spec.success_type.model_validate_json(body, strict=True)
-        _check_size({"type": "Success", "value": value.model_dump(mode="json")})
-        return value
-    except Exception as error:
-        failure = hook_failure if hook_failure is not None else _boundary_failure(error)
-        if failure is None:
-            raise
-        if submitted and spec is MEMORY_SAVE_NOTE_SPEC and failure.code == "unavailable":
-            failure = failure.model_copy(
-                update={
-                    "notice": failure.notice
-                    + " no success receipt; this save may already have committed."
-                }
-            )
-        raise DeclaredToolFailure(failure, actual_attempts=0) from None
+            if len(result) > spec.limits.max_output_bytes:
+                raise ValueError("memory result exceeds tool limit")
+            return value
+        failure = MemoryToolFailure.model_validate_json(response.content)
+    except (httpx2.HTTPError, TimeoutError):
+        failure = MemoryToolFailure(code="unavailable")
+    except ValueError:
+        failure = MemoryToolFailure(code="unsupported")
+    if spec is MEMORY_SAVE_NOTE_SPEC and failure.code in ("unavailable", "timeout", "unsupported"):
+        failure = MemoryToolFailure(
+            code=failure.code, notice="no success receipt; this save may already have committed."
+        )
+    raise DeclaredToolFailure(failure, actual_attempts=0) from None
+
+
+def render_view(view: ViewResult) -> str:
+    body = prompt_json_text(view.model_dump(mode="json", exclude_unset=True))
+    return (
+        '<shared_memory status="ready">\n'
+        "backlog counts do not establish capture freshness.\n"
+        f"{escape(body)}\n</shared_memory>"
+    )
 
 
 def unavailable_orientation(code: str) -> str:
@@ -251,35 +123,12 @@ def unavailable_orientation(code: str) -> str:
     )
 
 
-async def _view_pages(config: MemoryClientConfig) -> AsyncIterator[ViewPage]:
-    page = await _call_memory(config, MEMORY_VIEW_SPEC, {})
-    yield page
-    while page.cursor is not None:
-        page = await _call_memory(config, MEMORY_VIEW_SPEC, {"cursor": page.cursor})
-        yield page
-
-
 async def read_orientation(config: MemoryClientConfig) -> str:
-    """Read one complete bounded snapshot; the caller owns the chat/processor grant."""
-
     try:
-        async with asyncio.timeout(HTTP_TIMEOUT_SECONDS):
-            try:
-                return await render_view(_view_pages(config))
-            except DeclaredToolFailure as error:
-                if (
-                    not isinstance(error.error, MemoryToolFailure)
-                    or error.error.code != "stale_view"
-                ):
-                    raise
-                return await render_view(_view_pages(config))
+        return render_view(await _call_memory(config, MEMORY_VIEW_SPEC, {}))
     except DeclaredToolFailure as error:
         assert isinstance(error.error, MemoryToolFailure)
         return unavailable_orientation(error.error.code)
-    except ValueError:
-        return unavailable_orientation("unsupported")
-    except TimeoutError:
-        return unavailable_orientation("unavailable")
 
 
 def _handler(spec: ToolSpec[Any, Any, Any], config: MemoryClientConfig) -> Any:
@@ -288,13 +137,13 @@ def _handler(spec: ToolSpec[Any, Any, Any], config: MemoryClientConfig) -> Any:
         await call.database.commit()  # a live chat; its locks release before the call
         if chat is None or call.principal != config.owner_user_id:
             raise DeclaredToolFailure(MemoryToolFailure(code="forbidden"), actual_attempts=0)
-        arguments: dict[str, JsonValue] = value.model_dump(mode="json")
+        arguments: dict[str, JsonValue] = value.model_dump(mode="json", exclude_none=True)
         if spec is MEMORY_SAVE_NOTE_SPEC:
             arguments |= {
                 "submission_id": str(call.id),
                 "native_conversation_id": str(call.principal),
             }
-        return await _call_memory(config, spec, arguments)
+        return await _call_memory(config, spec, arguments, call.deadline)
 
     return handler
 
@@ -318,7 +167,7 @@ def family(config: MemoryClientConfig | None) -> ToolFamily:
                 spec=spec,
                 execute=execute,
                 replay_policy=ReplayPolicy.ReDispatchable,
-                implementation_revision="nexus-memory-uds-v1",
+                implementation_revision="nexus-memory-uds-v2",
                 policy_epoch=PolicyEpoch("nexus-shared-memory-v1"),
                 policy_inputs={},
             )

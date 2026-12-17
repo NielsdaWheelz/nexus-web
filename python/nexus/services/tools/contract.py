@@ -715,7 +715,6 @@ PRESENTATION: Mapping[str, tuple[ResultKind, str]] = {
     "memory.open": ("navigation", "open memory evidence"),
     "memory.view": ("navigation", "read memory"),
     "memory.zoom": ("navigation", "inspect memory sources"),
-    "memory.date": ("navigation", "check source dates"),
     "memory.save_note": ("mutation", "save memory note"),
 }
 SPECS: Mapping[str, ToolSpec[Any, Any, Any]] = {
