@@ -34,7 +34,6 @@ from nexus.schemas.live_reference import QuestionAttachment, SavedRetrievalTarge
 from nexus.schemas.memory import Closed, SocketPath, canonical_json
 from nexus.services.chat.deletion import lock_revision
 from nexus.services.tools.memory import (
-    HTTP_TIMEOUT,
     MemoryClientConfig,
     load_memory_client_config,
 )
@@ -221,12 +220,8 @@ def _publish(http: httpx2.Client, row: MemoryExport) -> str | None:
             "/v1/ingest",
             json={
                 "stream": f"nexus/{owner}",
-                "conversation": {
-                    "provider": "nexus",
-                    "host": "nexus",
-                    "profile": "nexus-owner",
-                    "native_id": owner,
-                },
+                "conversation": {"provider": "nexus", "native_id": owner},
+                "projection_version": 1,
                 "events": batch,
             },
         )
@@ -272,7 +267,7 @@ def run_job(*, payload: Mapping[str, Any], context: JobExecutionContext) -> Mapp
     with httpx2.Client(
         base_url="http://memory.local",
         transport=httpx2.HTTPTransport(uds=str(config.unix_socket), trust_env=False),
-        timeout=HTTP_TIMEOUT,
+        timeout=httpx2.Timeout(20.0, connect=10.0),
         follow_redirects=False,
         trust_env=False,
     ) as http:

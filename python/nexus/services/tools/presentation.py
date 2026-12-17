@@ -235,7 +235,6 @@ def project(
             | "memory.open"
             | "memory.view"
             | "memory.zoom"
-            | "memory.date"
         ):
             pass  # these name no retained target: verb, status and failure are the receipt
         case _:
